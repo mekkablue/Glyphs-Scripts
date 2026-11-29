@@ -635,7 +635,8 @@ def ogonekContour(width, height, thin, thick, tip=1.0):
 	(the axis x=0 is its center), from which both edges curve down and to the left into a bowl that is as thick as the thickest
 	on the left, and a tip that comes back up at the right edge of the bounding box, cut horizontally as thin as the thinnest.
 	The curves at the bottom right can be cut off at the parameter `tip` (1 is the full tip): the outer one at tip, the inner one,
-	which runs the other way, at 1 - tip, and a straight line connects the cuts.
+	which runs the other way, at 1 - tip. Then both are stretched to the right edge of the bounding box, the inner one a bit more, so
+	that the straight line that connects the cuts is as long as the thinnest.
 	"""
 	width = max(width, 2.0 * thick + 30.0)
 	right = thin / 2.0
@@ -664,6 +665,15 @@ def ogonekContour(width, height, thin, thick, tip=1.0):
 	tip = min(max(tip, 0.05), 1.0)
 	outerKept = splitCubic(*[(x, y) for x, y, _ in outerRight], tip)[0]  # from the lowest point to the cut
 	innerKept = splitCubic(*[(x, y) for x, y, _ in innerRight], 1.0 - tip)[1]  # from the cut to the lowest point of the inside
+
+	def stretched(points, factor):
+		return [(bottomX + (x - bottomX) * factor, y) for x, y in points]  # horizontally, away from the lowest point, which stays
+
+	# the cut curves are stretched to the right edge of the bounding box; the inner one a bit more, to where the straight cut
+	# between the two is as long as the thinnest (it gets as steep as it has to be for that):
+	outerKept = stretched(outerKept, (right - bottomX) / max(outerKept[3][0] - bottomX, 1e-6))
+	across = math.sqrt(max(thin ** 2 - (innerKept[0][1] - outerKept[3][1]) ** 2, 0.0))
+	innerKept = stretched(innerKept, max(outerKept[3][0] - across - bottomX, 1e-6) / max(innerKept[0][0] - bottomX, 1e-6))
 	nodes += outerLeft  # up to the lowest point of the bowl
 	nodes += [(outerKept[1][0], outerKept[1][1], True), (outerKept[2][0], outerKept[2][1], True), (outerKept[3][0], outerKept[3][1], False)]
 	nodes += [(innerKept[0][0], innerKept[0][1], False)]  # the tip is cut straight, between the two cuts (horizontal for tip = 1)
@@ -968,12 +978,12 @@ class MarkMaker(mekkaObject):
 		addField("hungarumlautUpright", "° more upright", 4, "Angle compensation: both strokes of the hungarumlaut are this many degrees more upright than the acute, so that the pair does not look as if it were falling over.", 0, 30)
 		addField("hungarumlautRightUpright", "° right more upright", 2, "Shape compensation: the right stroke of the hungarumlaut is this many degrees more upright than the left one.", 0, 30)
 
-		tooltipText = "The ogonek: how much of the curves at its bottom right is kept. The outer curve is cut off at this fraction of its length, the inner curve at the same place (the opposing parameter), and a straight line connects the cuts."
+		tooltipText = "The ogonek: how much of the curves at its bottom right is kept. The outer curve is cut off at this fraction of its length, the inner curve at the same place (the opposing parameter). Both are stretched to the right edge of the bounding box, the inner one a bit more, so that the straight line connecting them is as long as the thinnest."
 		makeLabel("ogonekLabel", "Ogonek", tooltipText)
 		self.w.ogonekShortLabel = vanilla.TextBox("auto", "short tip", sizeStyle="small")
 		self.w.ogonekShortLabel.setToolTip(tooltipText)
 		self.w.ogonekTip = vanilla.Slider("auto", minValue=5, maxValue=100, value=100, callback=self.SavePreferences, sizeStyle="small")
-		self.w.ogonekTip.setToolTip("Tip of the ogonek: the curves at its bottom right are cut off at this percentage of their length, the outer one at t, the inner one at 1 - t, and a straight line connects the cuts. 100 is the full tip, which comes back up to the top of the tip.")
+		self.w.ogonekTip.setToolTip("Tip of the ogonek: the curves at its bottom right are cut off at this percentage of their length, the outer one at t, the inner one at 1 - t. Both are then stretched to the right edge of the bounding box, the inner one a bit more, so that the straight line connecting them is as long as the thinnest. 100 is the full tip, which comes back up to the top of the tip.")
 		self.w.ogonekFullLabel = vanilla.TextBox("auto", "full tip", sizeStyle="small")
 		self.w.ogonekFullLabel.setToolTip(tooltipText)
 
