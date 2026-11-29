@@ -1,6 +1,6 @@
 # MenuTitle: Mark Maker
 __doc__ = """
-Draws the 12 combining marks that correspond to the legacy marks (gravecomb, acutecomb, circumflexcomb, caroncomb, brevecomb, ringcomb, tildecomb, dieresiscomb, dotaccentcomb, hungarumlautcomb, cedillacomb, ogonekcomb) from a few measurements. All marks above the letter are centered on one line above the x-height (see the diacritics standards at learn.microsoft.com/typography), with _top on the x-height and top on the upper edge of the mark; cedilla and ogonek hang from the baseline with _bottom/_ogonek and bottom/ogonek. Optionally also .case and .narrow variants and the legacy marks as auto-aligned composites. Acute, grave, hungarumlaut, circumflex, caron and tilde come in three styles, the round shapes have curvature fields.
+Draws the 13 combining marks that correspond to the legacy marks (gravecomb, acutecomb, circumflexcomb, caroncomb, brevecomb, ringcomb, tildecomb, dieresiscomb, dotaccentcomb, hungarumlautcomb, macroncomb, cedillacomb, ogonekcomb) from a few measurements. All marks above the letter are centered on one line above the x-height (see the diacritics standards at learn.microsoft.com/typography), with _top on the x-height and top on the upper edge of the mark; cedilla and ogonek hang from the baseline with _bottom/_ogonek and bottom/ogonek. Optionally also .case and .narrow variants and the legacy marks as auto-aligned composites. Acute, grave, hungarumlaut, circumflex, caron and tilde come in three styles, the round shapes have curvature fields.
 """
 
 import math
@@ -34,6 +34,7 @@ MARKS = (
 	("dieresis", "dieresiscomb", "top", True),
 	("dotaccent", "dotaccentcomb", "top", False),
 	("hungarumlaut", "hungarumlautcomb", "top", False),
+	("macron", "macroncomb", "top", False),
 	("cedilla", "cedillacomb", "bottom", False),
 	("ogonek", "ogonekcomb", "bottom", False),
 )
@@ -41,18 +42,19 @@ MARKS = (
 ANCHOR_NAMES = {"cedilla": ("_bottom", "bottom"), "ogonek": ("_ogonek", "ogonek")}
 DEFAULT_ANCHOR_NAMES = ("_top", "top")
 
-# Width, height and angle are set for the breve, the tilde and the acute; all other marks derive from them:
+# Width, height and angle are set for the macron, the tilde and the acute; all other marks derive from them:
 ACUTE_HEIGHT = 1.5  # acute, grave and hungarumlaut: height relative to the height field
-HUNGARUMLAUT_SPAN = 0.6  # bounding box of both strokes of the hungarumlaut, relative to the width field
-CHEVRON_HEIGHT = 1.25  # circumflex and caron: height relative to the height field (their width is the width field)
-BREVE_HEIGHT = 1.0  # breve: height relative to the height field (its width is the width field)
-TILDE_WIDTH = 1.1  # tilde: width relative to the width field (its height is the height field)
-RING_DIAMETER = 0.55  # ring: outer diameter relative to the width field
-DIERESIS_SPAN = 0.7  # dieresis: bounding box of both dots, relative to the width field
+HUNGARUMLAUT_SPAN = 0.6  # bounding box of both strokes of the hungarumlaut, relative to the macron width
+CHEVRON_HEIGHT = 1.25  # circumflex and caron: height relative to the height field (their width follows from the angle)
+BREVE_WIDTH = 1.0  # breve: width relative to the macron width
+BREVE_HEIGHT = 1.0  # breve: height relative to the height field
+TILDE_WIDTH = 1.1  # tilde: width relative to the macron width (its height is the height field)
+RING_DIAMETER = 0.55  # ring: outer diameter relative to the macron width
+DIERESIS_SPAN = 0.7  # dieresis: bounding box of both dots, relative to the macron width
 CEDILLA_HEIGHT = 1.4  # cedilla: height relative to the height field
-CEDILLA_WIDTH = 0.5  # cedilla: width relative to the width field
+CEDILLA_WIDTH = 0.5  # cedilla: width relative to the macron width
 OGONEK_HEIGHT = 1.2  # ogonek: height relative to the height field
-OGONEK_WIDTH = 0.4  # ogonek: width relative to the width field
+OGONEK_WIDTH = 0.4  # ogonek: width relative to the macron width
 
 KAPPA = 0.5522847498  # Bézier handle length for circles, relative to the radius
 TILDE_HANDLE_START = 0.33  # Bézier handle length of the slope of the tilde (fraction of a quarter wave) that approximates a sine wave
@@ -428,24 +430,28 @@ def breveContours(width, height, thinnest, thickest, curvatureOuter, curvatureIn
 	return [oriented(outer + inner)]
 
 
-def tildeEnd(style, x, cutLength, slope):
-	"""The upper and the lower corner of the cut at an end of the wave, where its center line crosses y=0 rising with this slope."""
+def tildeEnd(style, x, y, cutLength, slope):
+	"""The upper and the lower corner of the cut at an end of the wave, where its center line is at (x, y), rising with this slope."""
 	if style == 2:  # vertical cut
-		return (x, cutLength / 2.0), (x, -cutLength / 2.0)
+		return (x, y + cutLength / 2.0), (x, y - cutLength / 2.0)
 	if style == 0:  # horizontal cut
-		return (x - cutLength / 2.0, 0.0), (x + cutLength / 2.0, 0.0)
+		return (x - cutLength / 2.0, y), (x + cutLength / 2.0, y)
 	norm = math.hypot(1.0, slope)  # across the stroke
-	return (x - cutLength / 2.0 * slope / norm, cutLength / 2.0 / norm), (x + cutLength / 2.0 * slope / norm, -cutLength / 2.0 / norm)
+	return (x - cutLength / 2.0 * slope / norm, y + cutLength / 2.0 / norm), (x + cutLength / 2.0 * slope / norm, y - cutLength / 2.0 / norm)
 
 
-def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner):
+def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0):
 	amplitude = max((height - thinnest) / 2.0, 1.0)  # the crest reaches amplitude + thinnest/2
 	quarter = waveWidth / 4.0
+	closure = min(max(closure, -1.8 * amplitude), 1.8 * amplitude)
+	# the ends are closure/2 below and above the middle. Crest, trough and the middle stay where they are, so the curves keep their
+	# extremes on nodes; the steepness of the ends follows from how far they have to rise to the crest and from the trough:
 	slope = 2 * math.pi * amplitude / waveWidth
+	endSlope = slope * (amplitude + closure / 2.0) / amplitude
 	start = TILDE_HANDLE_START * quarter
 	# both ends are cut as thin as the thinnest; the middle of the wave is the thickest:
-	leftUpper, leftLower = tildeEnd(style, -waveWidth / 2.0, thinnest, slope)
-	rightUpper, rightLower = tildeEnd(style, waveWidth / 2.0, thinnest, slope)
+	leftUpper, leftLower = tildeEnd(style, -waveWidth / 2.0, -closure / 2.0, thinnest, endSlope)
+	rightUpper, rightLower = tildeEnd(style, waveWidth / 2.0, closure / 2.0, thinnest, endSlope)
 
 	def edge(sign, leftEnd, rightEnd):
 		"""Nodes of the upper (+1) or lower (-1) edge, left to right. The curve on the outer side of a bend is the outer one."""
@@ -455,21 +461,21 @@ def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, c
 		zero = (0.0, sign * thickest / 2.0)
 		trough = (quarter, -amplitude + sign * thinnest / 2.0)
 		return [
-			(leftEnd[0], leftEnd[1], False), (leftEnd[0] + start, leftEnd[1] + slope * start, True),
+			(leftEnd[0], leftEnd[1], False), (leftEnd[0] + start, leftEnd[1] + endSlope * start, True),
 			(crest[0] - crestHandle, crest[1], True), (crest[0], crest[1], False), (crest[0] + crestHandle, crest[1], True),
 			(zero[0] - start, zero[1] + slope * start, True), (zero[0], zero[1], False), (zero[0] + start, zero[1] - slope * start, True),
 			(trough[0] - troughHandle, trough[1], True), (trough[0], trough[1], False), (trough[0] + troughHandle, trough[1], True),
-			(rightEnd[0] - start, rightEnd[1] - slope * start, True), (rightEnd[0], rightEnd[1], False),
+			(rightEnd[0] - start, rightEnd[1] - endSlope * start, True), (rightEnd[0], rightEnd[1], False),
 		]
 
 	return oriented(edge(1, leftUpper, rightUpper) + list(reversed(edge(-1, leftLower, rightLower))))
 
 
-def tildeContours(style, width, height, thinnest, thickest, curvatureOuter, curvatureInner):
+def tildeContours(style, width, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0):
 	"""A sine wave of one period: thickest in the center, thinnest at the crest, the trough and both ends, which are cut as the style says."""
 	waveWidth = width
 	for _ in range(6):  # the cuts at the ends change the width, so the wave is corrected until the bounding box fits
-		contour = tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner)
+		contour = tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure)
 		minX, _, maxX, _ = bounds([contour])
 		waveWidth += width - (maxX - minX)
 	return [contour]
@@ -622,12 +628,15 @@ def markContours(markName, settings):
 		contours = chevronContours(style, height * CHEVRON_HEIGHT, settings["chevronAngle"], leftEnd, rightEnd, thickest, settings["miter"], settings["kneeCap"], width=settings["chevronWidth"])
 		if markName == "caron":  # the caron is the circumflex upside down
 			contours = [mirrorVertically(contour) for contour in contours]
+	elif markName == "macron":
+		barHeight = max(thinnest, 2.0)  # the macron is as high as the thinnest
+		contours = [oriented(rectangle(-width / 2.0, -barHeight / 2.0, width / 2.0, barHeight / 2.0))]
 	elif markName == "breve":
 		outer = settings["breveCurvature"]
-		contours = breveContours(width, height * BREVE_HEIGHT, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
+		contours = breveContours(width * BREVE_WIDTH, height * BREVE_HEIGHT, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
 	elif markName == "tilde":
 		outer = settings["tildeCurvature"]
-		contours = tildeContours(style, width * TILDE_WIDTH, height, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
+		contours = tildeContours(style, width * TILDE_WIDTH, height, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["tildeClosure"])
 	elif markName == "ring":
 		outer = settings["ringCurvature"]
 		contours = ringContours(width * RING_DIAMETER, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
@@ -760,6 +769,7 @@ class MarkMaker(mekkaObject):
 		"ringCurvature": 58,
 		"cedillaCurvature": 58,
 		"tildeCurvature": 36,
+		"tildeClosure": 0,
 		"breveCurvature": 58,
 		"uprightDots": True,
 		"sidebearing": 50,
@@ -782,7 +792,7 @@ class MarkMaker(mekkaObject):
 
 		self.w.descriptionText = vanilla.TextBox(
 			"auto",
-			"Draws the combining marks for the legacy marks, centered on one line above the x-height. Breve width, tilde height and acute angle set the proportions of all other marks.",
+			"Draws the combining marks for the legacy marks, centered on one line above the x-height. Macron width, tilde height and acute angle set the proportions of all other marks.",
 			sizeStyle="small",
 			selectable=True,
 		)
@@ -806,15 +816,15 @@ class MarkMaker(mekkaObject):
 
 		tooltipText = "Thinnest and thickest stroke of the marks, in units. Preset from the first horizontal and vertical stem of the current master. The thickest is at least 1 unit more than the thinnest."
 		makeLabel("strokesLabel", "Strokes", tooltipText)
-		self.thinnestFormatter = addField("thinnest", "thinnest", fallbackThinnest, "Thinnest stroke in units: the ends of the breve, the crest, trough and both ends of the tilde, the top and bottom of the ring, the bowl of the cedilla and the upstroke of circumflex and caron if they are asymmetric. Smaller than the thickest.", 0, 998)
+		self.thinnestFormatter = addField("thinnest", "thinnest", fallbackThinnest, "Thinnest stroke in units: the height of the macron, the ends of the breve, the crest, trough and both ends of the tilde, the top and bottom of the ring, the bowl of the cedilla and the upstroke of circumflex and caron if they are asymmetric. Smaller than the thickest.", 0, 998)
 		self.thickestFormatter = addField("thickest", "thickest", fallbackThickest, "Thickest stroke in units: acute, grave, hungarumlaut, the bottom of the breve, the middle of the tilde, the sides of the ring, the stems of cedilla and ogonek, and the downstroke of circumflex and caron if they are asymmetric. At least 1 unit more than the thinnest.", 1, 999)
 		self.w.resetStrokes = UpdateButton("auto", callback=self.resetStrokes)
 		self.w.resetStrokes.setToolTip("Resets thinnest and thickest to the first horizontal and vertical stem of the current master.")
 
-		tooltipText = "Measurements of the marks above the letters. Distance: from the x-height to the center line, on which all of them are vertically centered. Width: of the breve (the other marks derive from it). Height: of the tilde (the others derive from it). Angle: of the acute against the italic angle (grave and hungarumlaut derive from it)."
+		tooltipText = "Measurements of the marks above the letters. Distance: from the x-height to the center line, on which all of them are vertically centered. Width: of the macron (the other marks derive from it). Height: of the tilde (the others derive from it). Angle: of the acute against the italic angle (grave and hungarumlaut derive from it)."
 		makeLabel("marksLabel", "Marks", tooltipText)
 		addField("distance", "Distance", 160, "Distance from the x-height to the center line, in units: the vertical centers of all marks above the letter sit on this line, so the acute and grave are centered on it, and the other marks with them.", 0)
-		addField("width", "Width", 380, "Width of the breve in units, bounding box included. Tilde, ring, dieresis, hungarumlaut, cedilla and ogonek derive their width from it. The width of circumflex and caron follows from their angle (only the .narrow ones follow this width).", 20)
+		addField("width", "Width", 380, "Width of the macron in units; its height is the thinnest. All other marks derive their width from it: breve, tilde, ring, dieresis, hungarumlaut, cedilla and ogonek. The width of circumflex and caron follows from their angle (only the .narrow ones follow this width).", 20)
 		addField("height", "Height", 160, "Height of the tilde in units, bounding box included. Breve, circumflex, caron, acute, grave, hungarumlaut, cedilla and ogonek derive their height from it.", 20)
 		addField("angle", "Angle", 20, "Angle of the acute in degrees, clockwise from vertical, relative to the italic angle: slanted masters slant it further. The grave is its mirror image, and the hungarumlaut has two acutes. In the Vertical style it is the angle of the left segment, in the Horizontal style the stroke leans like this, in the Rotated style the trapezoid is rotated by it.", 0, 60)
 
@@ -830,13 +840,13 @@ class MarkMaker(mekkaObject):
 		tooltipText = "Measurements of the .case marks, like those of the Marks row. Distance: from the cap height to the center line. Only used if .case is ticked."
 		makeLabel("caseLabel", ".case", tooltipText)
 		addField("caseDistance", "Distance", 100, "Distance from the cap height to the center line of the .case marks, in units. Uppercase accents are usually closer to the letters.", 0)
-		addField("caseWidth", "Width", 380, "Width of the .case breve in units; the other .case marks derive from it.", 20)
+		addField("caseWidth", "Width", 380, "Width of the .case macron in units; the other .case marks derive their width from it.", 20)
 		addField("caseHeight", "Height", 160, "Height of the .case tilde in units; the other .case marks derive from it.", 20)
 		addField("caseAngle", "Angle", 20, "Angle of the .case acute in degrees from vertical, relative to the italic angle.", 0, 60)
 
 		tooltipText = "Width of the .narrow marks. Only used if .narrow is ticked."
 		makeLabel("narrowLabel", ".narrow", tooltipText)
-		addField("narrowWidth", "Width", 300, "Width of the .narrow breve in units; the other .narrow marks (dieresis, caron, circumflex, tilde) derive from it. Distance, height and angle are those of the Marks row.", 20)
+		addField("narrowWidth", "Width", 300, "Width of the .narrow macron in units, from which the .narrow marks (dieresis, breve, caron, circumflex, tilde) derive their width. Distance, height and angle are those of the Marks row.", 20)
 
 		tooltipText = "Shape of the dots of dotaccent and dieresis. The ratio is their height relative to their width."
 		makeLabel("dotsLabel", "Dots", tooltipText)
@@ -884,6 +894,10 @@ class MarkMaker(mekkaObject):
 		makeLabel("hungarumlautLabel", "Dbl acute", tooltipText)
 		addField("hungarumlautUpright", "° more upright", 4, "Angle compensation: both strokes of the hungarumlaut are this many degrees more upright than the acute, so that the pair does not look as if it were falling over.", 0, 30)
 		addField("hungarumlautRightUpright", "° right more upright", 2, "Shape compensation: the right stroke of the hungarumlaut is this many degrees more upright than the left one.", 0, 30)
+
+		tooltipText = "The tilde: how far its right end is above its left end."
+		makeLabel("tildeLabel", "Tilde", tooltipText)
+		addField("tildeClosure", "closure", 0, "Closure of the tilde, in units: the distance between the vertical centers of its ends. 0 puts both ends at the same height, a positive value puts the right end above the left end, a negative value below it. Crest, trough and middle stay where they are.", -150, 150)
 
 		tooltipText = "The cedilla: the lean of its connector, how far it starts above the baseline, and a sideways offset of its anchor."
 		makeLabel("cedillaLabel", "Cedilla", tooltipText)
@@ -935,7 +949,7 @@ class MarkMaker(mekkaObject):
 		self.w.descriptionText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# the labels end at one x-position:
-		labelNames = ("strokesLabel", "marksLabel", "addLabel", "caseLabel", "narrowLabel", "dotsLabel", "dotSizesLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "apexLabel", "hungarumlautLabel", "cedillaLabel")
+		labelNames = ("strokesLabel", "marksLabel", "addLabel", "caseLabel", "narrowLabel", "dotsLabel", "dotSizesLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "apexLabel", "hungarumlautLabel", "tildeLabel", "cedillaLabel")
 		widestLabel = "sidebearingLabel"
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
@@ -945,7 +959,7 @@ class MarkMaker(mekkaObject):
 		miniLabelNames = (
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
 			"narrowWidthLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel",
-			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "cedillaAngleLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
+			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "tildeClosureLabel", "cedillaAngleLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
 			"ringCurvatureLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
 		for labelName in miniLabelNames:
@@ -979,6 +993,7 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[contrastLabel]-gap-[chevronAngle(fieldWidth)]-tight-[chevronAngleLabel]-pair-[symmetricLabel]-gap-[asymmetry(>=100)]-gap-[asymmetricLabel]-inset-|",
 			"H:|-inset-[apexLabel]-gap-[miter(fieldWidth)]-tight-[miterLabel]-pair-[kneeCap(fieldWidth)]-tight-[kneeCapLabel]-(>=inset)-|",
 			"H:|-inset-[hungarumlautLabel]-gap-[hungarumlautUpright(fieldWidth)]-tight-[hungarumlautUprightLabel]-pair-[hungarumlautRightUpright(fieldWidth)]-tight-[hungarumlautRightUprightLabel]-(>=inset)-|",
+			"H:|-inset-[tildeLabel]-gap-[tildeClosure(fieldWidth)]-tight-[tildeClosureLabel]-(>=inset)-|",
 			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-pair-[cedillaOffset(fieldWidth)]-tight-[cedillaOffsetLabel]-(>=inset)-|",
 			"H:[uprightDots]-(>=inset)-|",
 			"H:|-inset-[sidebearingLabel]-gap-[sidebearing(fieldWidth)]-gap-[sidebearingText]-(>=inset)-|",
@@ -989,7 +1004,7 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
 			(
 				"V:|-inset-[descriptionText(42)]-section-[thinnest]-row-[distance]-row-[addCase]-row-[caseDistance]-row-[narrowWidth]"
-				"-section-[dotShape]-row-[dotAccentSize]-row-[ringCurvature]-checkRow-[curvatureText]-section-[style]-row-[chevronAngle]-row-[miter]-row-[hungarumlautUpright]-row-[cedillaAngle]"
+				"-section-[dotShape]-row-[dotAccentSize]-row-[ringCurvature]-checkRow-[curvatureText]-section-[style]-row-[chevronAngle]-row-[miter]-row-[hungarumlautUpright]-row-[tildeClosure]-row-[cedillaAngle]"
 				"-section-[sidebearing]-row-[italicCompensation]-checkRow-[uprightDots]"
 				"-section-[scope]-section-[overwrite]-checkRow-[backup]-section-[status]-inset-[drawButton]-inset-|"
 			),
@@ -1026,6 +1041,7 @@ class MarkMaker(mekkaObject):
 			("chevronAngle", ("contrastLabel", "chevronAngleLabel", "symmetricLabel", "asymmetry", "asymmetricLabel")),
 			("miter", ("apexLabel", "miterLabel", "kneeCap", "kneeCapLabel")),
 			("hungarumlautUpright", ("hungarumlautLabel", "hungarumlautUprightLabel", "hungarumlautRightUpright", "hungarumlautRightUprightLabel")),
+			("tildeClosure", ("tildeLabel", "tildeClosureLabel")),
 			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel", "cedillaOffset", "cedillaOffsetLabel")),
 			("sidebearing", ("sidebearingLabel", "sidebearingText")),
 			("italicCompensation", ("italicLabel", "italicText")),
@@ -1204,6 +1220,7 @@ class MarkMaker(mekkaObject):
 				"ringCurvature": self.prefFloat("ringCurvature"),
 				"cedillaCurvature": self.prefFloat("cedillaCurvature"),
 				"tildeCurvature": self.prefFloat("tildeCurvature"),
+				"tildeClosure": self.prefFloat("tildeClosure"),
 				"breveCurvature": self.prefFloat("breveCurvature"),
 				"chevronWidth": None,
 			}
