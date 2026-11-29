@@ -2,7 +2,7 @@
 __doc__ = """
 Takes a default set of figures (e.g., dnom), and derives the others (.numr, superior/.sups, inferior/.sinf, .subs) as component copies. Respects the italic angle.
 
-Optionally also draws the fraction bar between zero.numr and zero.dnom, backing up an existing fraction in backup layers.
+Optionally also draws the fraction bar between zero.numr and zero.dnom, and composes onequarter, onehalf and threequarters from numerator, fraction and denominator, backing up existing glyphs in backup layers.
 """
 
 import math
@@ -71,6 +71,7 @@ class smallFigureBuilder(mekkaObject):
 		"currentMasterOnly": 0,
 		"decomposeDefaultFigures": 0,
 		"addFraction": 0,
+		"composeVulgarFractions": 0,
 		"openTab": 1,
 		"reuseTab": 1,
 	}
@@ -109,6 +110,9 @@ class smallFigureBuilder(mekkaObject):
 		self.w.addFraction = vanilla.CheckBox("auto", "Add fraction", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.addFraction.setToolTip("Draws a slanted fraction bar from the top of zero.numr to the bottom of zero.dnom, as thick as the slash (else the stem of one.numr, else 50). The bar is tucked under the surrounding numerators and denominators, RSB =|, at least 40 units wide, and as slanted as needed to span two consecutive zero.dnom. An existing fraction is backed up in a backup layer first. Needs zero.numr and zero.dnom, which this script builds before the fraction.")
 
+		self.w.composeVulgarFractions = vanilla.CheckBox("auto", "Compose ¼ ½ ¾", value=False, callback=self.SavePreferences, sizeStyle='small')
+		self.w.composeVulgarFractions.setToolTip("Builds onequarter, onehalf and threequarters in all masters, ignoring ‘Only apply to current master’: each is an automatically aligned composite of numerator (.numr), fraction and denominator (.dnom). Existing glyphs are backed up in backup layers first. Needs the figures and the fraction; tick ‘Add fraction’ to build it first.")
+
 		self.w.openTab = vanilla.CheckBox("auto", "Open tab with affected glyphs", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.openTab.setToolTip("If checked, will open a new tab with all figures that have default and derivative suffixes. Useful for checking.")
 		self.w.reuseTab = vanilla.CheckBox("auto", "Reuse current tab", value=True, callback=self.SavePreferences, sizeStyle='small')
@@ -146,9 +150,10 @@ class smallFigureBuilder(mekkaObject):
 				"H:|-inset-[currentMasterOnly]-(>=inset)-|",
 				"H:|-inset-[decomposeDefaultFigures]-(>=inset)-|",
 				"H:|-inset-[addFraction]-(>=inset)-|",
+				"H:|-inset-[composeVulgarFractions]-(>=inset)-|",
 				"H:|-inset-[openTab]-gap-[reuseTab]-(>=inset)-|",
 				"H:|-(>=inset)-[reportButton(>=70)]-gap-[runButton(>=70)]-inset-|",
-				"V:|-gap-[text_0]-row-[default]-row-[derive]-row-[currentMasterOnly]-row-[decomposeDefaultFigures]-row-[addFraction]-row-[openTab]-inset-[runButton]-inset-|",
+				"V:|-gap-[text_0]-row-[default]-row-[derive]-row-[currentMasterOnly]-row-[decomposeDefaultFigures]-row-[addFraction]-row-[composeVulgarFractions]-row-[openTab]-inset-[runButton]-inset-|",
 				"V:[reportButton]-inset-|",
 				{"view1": self.w.text_2, "attribute1": "width", "view2": self.w.text_1, "attribute2": "width"},
 				{"view1": self.w.text_1, "attribute1": "centerY", "view2": self.w.default, "attribute2": "centerY"},
@@ -179,6 +184,69 @@ class smallFigureBuilder(mekkaObject):
 				if layer.components and (layer.isMasterLayer or layer.isSpecialLayer):
 					print("   - %i components on layer '%s'" % (len(layer.components), layer.name))
 					layer.decomposeComponents()
+
+	def backUpAndClear(self, glyph, masterIDs):
+		"""Copies the layers of the glyph that belong to these masters into backup layers, then empties them and removes their special layers."""
+		backups = []
+		for layer in glyph.layers:
+			if layer.associatedMasterId not in masterIDs or not (layer.isMasterLayer or layer.isSpecialLayer):
+				continue
+			if layer.shapes:
+				layerCopy = layer.copy()
+				layerCopy.background = layer.copyDecomposedLayer()
+				layerCopy.name = f"Backup: {layer.name}"
+				backups.append(layerCopy)
+				print(f"\t💾 {glyph.name}: backed up layer ‘{layer.name}’")
+			layer.clear()
+			layer.anchors.clear()  # layer.clear() does not remove the anchors
+			layer.background.clear()
+			layer.leftMetricsKey = None
+			layer.rightMetricsKey = None
+		for backup in backups:
+			glyph.layers.append(backup)
+		for index in range(len(glyph.layers) - 1, -1, -1):
+			if glyph.layers[index].isSpecialLayer and glyph.layers[index].associatedMasterId in masterIDs:
+				del glyph.layers[index]
+		glyph.updateGlyphInfo(changeName=False)
+
+	def composeVulgarFractions(self, font):
+		"""Builds onequarter, onehalf and threequarters in all masters from automatically aligned numerator, fraction and denominator. Returns (created, updated) glyph counts."""
+		print("\n¼ Composing vulgar fractions:")
+		fractionGlyph = font.glyphs["fraction"]
+		if not fractionGlyph:
+			print("\t⚠️ No fraction glyph in the font (tick ‘Add fraction’ to build it), skipping")
+			return 0, 0
+		masterIDs = [master.id for master in font.masters]
+		createdCount = 0
+		updatedCount = 0
+		for glyphName, numeratorName, denominatorName in (
+			("onequarter", "one.numr", "four.dnom"),
+			("onehalf", "one.numr", "two.dnom"),
+			("threequarters", "three.numr", "four.dnom"),
+		):
+			componentNames = (numeratorName, "fraction", denominatorName)
+			missingNames = [name for name in componentNames if not font.glyphs[name]]
+			if missingNames:
+				print(f"\t⚠️ {glyphName}: missing {', '.join(missingNames)}, skipping")
+				continue
+			glyph = font.glyphs[glyphName]
+			if glyph:
+				self.backUpAndClear(glyph, masterIDs)
+				updatedCount += 1
+			else:
+				createdCount += 1
+				glyph = newGlyphWithName(glyphName)
+				font.glyphs.append(glyph)
+				glyph.updateGlyphInfo()
+			for master in font.masters:
+				layer = glyph.layers[master.id]
+				for componentName in componentNames:
+					component = GSComponent(componentName)
+					component.automaticAlignment = True
+					layer.shapes.append(component)
+				layer.updateMetrics()
+			print(f"\t✅ {glyphName}: {' + '.join(componentNames)}")
+		return createdCount, updatedCount
 
 	def fractionPlanForMaster(self, font, master):
 		"""Measures everything the fraction needs in this master; returns a dict, or None if zero.numr or zero.dnom is missing or empty."""
@@ -260,27 +328,7 @@ class smallFigureBuilder(mekkaObject):
 		glyph = font.glyphs["fraction"]
 		if glyph:
 			result = "updated"
-			backups = []
-			for layer in glyph.layers:
-				if layer.associatedMasterId not in plans or not (layer.isMasterLayer or layer.isSpecialLayer):
-					continue
-				if layer.shapes:
-					layerCopy = layer.copy()
-					layerCopy.background = layer.copyDecomposedLayer()
-					layerCopy.name = f"Backup: {layer.name}"
-					backups.append(layerCopy)
-					print(f"\t💾 Backed up layer ‘{layer.name}’")
-				layer.clear()
-				layer.anchors.clear()  # layer.clear() does not remove the anchors
-				layer.background.clear()
-				layer.leftMetricsKey = None
-				layer.rightMetricsKey = None
-			for backup in backups:
-				glyph.layers.append(backup)
-			for index in range(len(glyph.layers) - 1, -1, -1):
-				if glyph.layers[index].isSpecialLayer and glyph.layers[index].associatedMasterId in plans:
-					del glyph.layers[index]
-			glyph.updateGlyphInfo(changeName=False)
+			self.backUpAndClear(glyph, plans)
 		else:
 			result = "created"
 			glyph = newGlyphWithName("fraction")
@@ -411,6 +459,11 @@ class smallFigureBuilder(mekkaObject):
 				elif fractionResult == "updated":
 					updatedGlyphCount += 1
 
+			# compose ¼ ½ ¾, after the fraction they contain exists:
+			vulgarCreated, vulgarUpdated = self.composeVulgarFractions(thisFont) if self.pref("composeVulgarFractions") else (0, 0)
+			createdGlyphCount += vulgarCreated
+			updatedGlyphCount += vulgarUpdated
+
 			# open a new tab if requested
 			if self.pref("openTab"):
 				tabText = ""
@@ -420,6 +473,8 @@ class smallFigureBuilder(mekkaObject):
 					tabText += "\n"
 				if fractionResult:
 					tabText += "/zero.numr/zero.numr/fraction/zero.dnom/zero.dnom"
+				if vulgarCreated + vulgarUpdated:
+					tabText += "\n/onequarter/onehalf/threequarters"
 				tabText = tabText.strip()
 				if thisFont.currentTab and self.pref("reuseTab"):
 					# reuses current tab:
