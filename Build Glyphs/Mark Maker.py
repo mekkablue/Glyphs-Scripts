@@ -431,9 +431,9 @@ def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, c
 	quarter = waveWidth / 4.0
 	slope = 2 * math.pi * amplitude / waveWidth
 	start = TILDE_HANDLE_START * quarter
-	# the left end is cut as thin as the thinnest, the right one as thick as the thickest:
+	# both ends are cut as thin as the thinnest; the middle of the wave is the thickest:
 	leftUpper, leftLower = tildeEnd(style, -waveWidth / 2.0, thinnest, slope)
-	rightUpper, rightLower = tildeEnd(style, waveWidth / 2.0, thickest, slope)
+	rightUpper, rightLower = tildeEnd(style, waveWidth / 2.0, thinnest, slope)
 
 	def edge(sign, leftEnd, rightEnd):
 		"""Nodes of the upper (+1) or lower (-1) edge, left to right. The curve on the outer side of a bend is the outer one."""
@@ -454,7 +454,7 @@ def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, c
 
 
 def tildeContours(style, width, height, thinnest, thickest, curvatureOuter, curvatureInner):
-	"""A sine wave of one period, flat strokes thin (the crest and the trough), steep strokes thick, the ends cut as the style says."""
+	"""A sine wave of one period: thickest in the center, thinnest at the crest, the trough and both ends, which are cut as the style says."""
 	waveWidth = width
 	for _ in range(6):  # the cuts at the ends change the width, so the wave is corrected until the bounding box fits
 		contour = tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner)
@@ -749,8 +749,8 @@ class MarkMaker(mekkaObject):
 
 		tooltipText = "Thinnest and thickest stroke of the marks, in units. Preset from the first horizontal and vertical stem of the current master. The thickest is at least 1 unit more than the thinnest."
 		makeLabel("strokesLabel", "Strokes", tooltipText)
-		self.thinnestFormatter = addField("thinnest", "thinnest", fallbackThinnest, "Thinnest stroke in units: the ends of the breve, the flat parts of the tilde, the top and bottom of the ring, the bowl of the cedilla and the upstroke of circumflex and caron if they are asymmetric. Smaller than the thickest.", 0, 998)
-		self.thickestFormatter = addField("thickest", "thickest", fallbackThickest, "Thickest stroke in units: acute, grave, hungarumlaut, the bottom of the breve, the steep parts of the tilde, the sides of the ring, the stems of cedilla and ogonek, and the downstroke of circumflex and caron if they are asymmetric. At least 1 unit more than the thinnest.", 1, 999)
+		self.thinnestFormatter = addField("thinnest", "thinnest", fallbackThinnest, "Thinnest stroke in units: the ends of the breve, the crest, trough and both ends of the tilde, the top and bottom of the ring, the bowl of the cedilla and the upstroke of circumflex and caron if they are asymmetric. Smaller than the thickest.", 0, 998)
+		self.thickestFormatter = addField("thickest", "thickest", fallbackThickest, "Thickest stroke in units: acute, grave, hungarumlaut, the bottom of the breve, the middle of the tilde, the sides of the ring, the stems of cedilla and ogonek, and the downstroke of circumflex and caron if they are asymmetric. At least 1 unit more than the thinnest.", 1, 999)
 		self.w.resetStrokes = UpdateButton("auto", callback=self.resetStrokes)
 		self.w.resetStrokes.setToolTip("Resets thinnest and thickest to the first horizontal and vertical stem of the current master.")
 
