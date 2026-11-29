@@ -622,12 +622,14 @@ def dieresisContours(span, size, ratio, rounded, curvature):
 	return [dotContour(-distance / 2.0, size, ratio, rounded, curvature), dotContour(distance / 2.0, size, ratio, rounded, curvature)]
 
 
-def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter, curvatureInner):
+def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter, curvatureInner, kneeCap=0.0):
 	"""
 	One outline: a connector that starts `overshoot` above the baseline and leans by the angle, thin at the top and thick at the
 	bottom, that runs into the upper stroke of a bowl (a reversed c). The bowl curves to the right and back, and ends under the
 	connector. At the joint the inner edges (the right edge of the connector and the upper edge of the bowl) run on past their
 	crossing into the other stroke, which makes a triangular overlap, as in the circumflex.
+	The knee cap compensation lightens the left joint, where the connector meets the underside of the bowl: its outermost corner is
+	drawn that many units toward the center of the connector, along the underside (at most almost to the center).
 	"""
 	tangent = math.tan(math.radians(angle))
 	top = overshoot
@@ -637,11 +639,12 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 	junctionY = centerY + innerRadiusY  # the lower edge of the upper stroke of the bowl: here the connector ends
 	topCenterX = -top * tangent  # the center line of the connector is at x=0 on the baseline
 	junctionCenterX = -junctionY * tangent
-	left = min(topCenterX - thin / 2.0, junctionCenterX - thick / 2.0)
+	knee = min(max(kneeCap, 0.0), 0.9 * thick / 2.0)  # from the outermost corner toward the center
+	left = min(topCenterX - thin / 2.0, junctionCenterX - thick / 2.0 + knee)
 	radiusX = max(width - (junctionCenterX - left), thick + 20.0)
 	innerRadiusX = max(radiusX - thick, radiusX * 0.1)
 	topLeft, topRight = (topCenterX - thin / 2.0, top, False), (topCenterX + thin / 2.0, top, False)
-	junctionLeft, junctionRight = (junctionCenterX - thick / 2.0, junctionY, False), (junctionCenterX + thick / 2.0, junctionY)
+	junctionLeft, junctionRight = (junctionCenterX - thick / 2.0 + knee, junctionY, False), (junctionCenterX + thick / 2.0, junctionY)
 	edge = (junctionRight[0] - topRight[0], junctionRight[1] - topRight[1])  # the right edge of the connector, downward
 
 	def outerPoint(degrees):
@@ -800,7 +803,7 @@ def markContours(markName, settings):
 		contours = dieresisContours(width * DIERESIS_SPAN, settings["dotDieresisSize"], settings["dotRatio"], settings["dotShape"] == 0, settings["dotCurvature"])
 	elif markName == "cedilla":
 		outer = settings["cedillaCurvature"]
-		contours = [cedillaContour(width * CEDILLA_WIDTH, height * CEDILLA_HEIGHT, thinnest, thickest, settings["cedillaAngle"], settings["cedillaOvershoot"], outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)]
+		contours = [cedillaContour(width * CEDILLA_WIDTH, height * CEDILLA_HEIGHT, thinnest, thickest, settings["cedillaAngle"], settings["cedillaOvershoot"], outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["kneeCap"])]
 		anchorX = settings["cedillaOffset"]  # the anchor is on the thin top of the connector, shifted by the compensation
 	elif markName == "ogonek":
 		ogonekWidth = max(width * OGONEK_WIDTH, 2.0 * thickest + 30.0) * settings["ogonekWidth"] / 100.0  # a percentage of the default width
@@ -1062,10 +1065,10 @@ class MarkMaker(mekkaObject):
 		self.w.asymmetricLabel = vanilla.TextBox("auto", "asymmetric", sizeStyle="small")
 		self.w.asymmetricLabel.setToolTip(tooltipText)
 
-		tooltipText = "Apex of circumflex and caron, as for < and > in Build Math Operators. Miter cuts off the pointed outer apex with a horizontal line, so that the blunt end is this percentage of the thickest stroke long (0 keeps the sharp point). Knee cap draws the inner apex this many units toward the outer apex, which lightens the joint of the arms."
+		tooltipText = "Apex of circumflex and caron, as for < and > in Build Math Operators. Miter cuts off the pointed outer apex with a horizontal line, so that the blunt end is this percentage of the thickest stroke long (0 keeps the sharp point). Knee cap draws the inner apex this many units toward the outer apex, which lightens the joint of the arms; in the cedilla it draws the outermost corner of the left joint toward the center."
 		makeLabel("apexLabel", "Apex", tooltipText)
 		addField("miter", "% miter", 100, "Cuts off the pointed outer apex of circumflex and caron with a horizontal line, so that the blunt end is this percentage of the thickest stroke long. 0 keeps the sharp point; 100 is as long as the thickest stroke, which is the flat top of the Vertical style.", 0, 200)
-		addField("kneeCap", "knee cap", 0, "The inner apex of circumflex and caron is drawn this many units toward the outer apex, to lighten the joint of the arms. It never gets closer than a quarter of the thickest stroke to the outer apex.", 0, 99)
+		addField("kneeCap", "knee cap", 0, "Knee cap compensation. Circumflex and caron: the inner apex is drawn this many units toward the outer apex, to lighten the joint of the arms; it never gets closer than a quarter of the thickest stroke to the outer apex. Cedilla: the outermost corner of the left joint, where the connector meets the bowl, is drawn this many units toward the center of the connector, along the underside of the bowl; at most almost to the center.", 0, 99)
 
 		tooltipText = "The double acute: two acutes of the Style. Both are drawn more upright than the acute, and the right one is more upright than the left."
 		makeLabel("hungarumlautLabel", "Dbl acute", tooltipText)
