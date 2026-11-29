@@ -792,6 +792,8 @@ def markContours(markName, settings):
 		verticalWall = thickest + (thinnest - thickest) * settings["ringContrast"] / 100.0
 		horizontalWall = thinnest + settings["ringThickness"]
 		contours = ringContours(width * RING_DIAMETER, verticalWall, horizontalWall, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
+		size = settings["ringSize"] / 100.0  # the size compensation scales the whole ring around its center, walls and handles included
+		contours = [mapPoints(contour, lambda x, y: (x * size, y * size)) for contour in contours]
 	elif markName == "dotaccent":
 		contours = [dotContour(0, settings["dotAccentSize"], settings["dotRatio"], settings["dotShape"] == 0, settings["dotCurvature"])]
 	elif markName == "dieresis":
@@ -928,6 +930,7 @@ class MarkMaker(mekkaObject):
 		"ringCurvature": 58,
 		"ringContrast": 0,
 		"ringThickness": 0,
+		"ringSize": 100,
 		"cedillaCurvature": 58,
 		"tildeCurvature": 36,
 		"tildeClosure": 0,
@@ -1037,10 +1040,11 @@ class MarkMaker(mekkaObject):
 		self.w.curvatureText = vanilla.TextBox("auto", "", sizeStyle="small")
 		self.w.curvatureText.setToolTip("The inner curvatures that follow from the outer ones and from the thinnest and thickest stroke.")
 
-		tooltipText = "Compensations of the ring. They only change the inner ellipse; the outer circle stays as the width says. Contrast compensation: the thickness of the walls on the left and right, from the thickest stroke (0%) to the thinnest stroke (100%). Thickness compensation: units added to the thinnest parts at the top and the bottom."
+		tooltipText = "Compensations of the ring. The first two only change the inner ellipse; the outer circle stays as the width says. Contrast compensation: the thickness of the walls on the left and right, from the thickest stroke (0%) to the thinnest stroke (100%). Thickness compensation: units added to the thinnest parts at the top and the bottom. Size compensation (the third field) is different: it scales the whole ring, outside and inside, around its center."
 		makeLabel("ringLabel", "Ring", tooltipText)
 		addField("ringContrast", "% contrast", 0, "Contrast compensation of the ring, in percent: the thickness of the walls on the left and on the right (the verticals), between the thickest stroke (0%) and the thinnest stroke (100%). 0 keeps the thickest, 100 makes them as thin as the thinnest, so that the ring has no contrast. Values above 100 make them thinner than the thinnest, negative values thicker than the thickest. Only the inner ellipse changes.", -300, 300)
 		addField("ringThickness", "thickness", 0, "Thickness compensation of the ring, in units: added to the thinnest parts at the top and the bottom of the ring (the horizontals), which are as thick as the thinnest stroke otherwise. Negative values make them thinner. Only the inner ellipse changes.", -100, 300)
+		addField("ringSize", "% size", 100, "Size compensation of the ring, in percent: scales the whole ring, the outer circle and the inner ellipse together, around its center, so that the walls get thicker or thinner in proportion. 100 is the size that follows from the macron width (0.55 times it). The ring stays centered on the center line.", 20, 300)
 
 		tooltipText = "Shape of acute, grave, hungarumlaut, circumflex, caron and tilde. Vertical (French, Polish): horizontal top and bottom segments, thinnest at the bottom, thickest at the top; the angle is that of the left segment of the acute (right of the grave) and of the inner segments of circumflex and caron; the tilde ends in horizontal cuts. Horizontal (Czech, Slovak): vertical left and right segments, thinnest on the left, thickest on the right (reverse in the grave); the bottom segment is as steep as the stroke leans by the angle; the tilde ends in vertical cuts. Rotated (Spanish, Mexican, Brazilian, Portuguese): a symmetric trapezoid, thinnest at the bottom, thickest at the top, rotated by the angle, to the right in the acute and to the left in the grave; the tilde ends in cuts across the stroke. The diagonal compensation shifts the anchor of acute and grave."
 		makeLabel("styleLabel", "Style", tooltipText)
@@ -1148,7 +1152,7 @@ class MarkMaker(mekkaObject):
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
 			"narrowWidthLabel", "breveWidthLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel", "ogonekWidthLabel",
 			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "tildeClosureLabel", "handleCompensationLabel", "opposingHandleCompensationLabel", "cedillaAngleLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
-			"ringCurvatureLabel", "ringContrastLabel", "ringThicknessLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
+			"ringCurvatureLabel", "ringContrastLabel", "ringThicknessLabel", "ringSizeLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
 		for labelName in miniLabelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
@@ -1180,7 +1184,7 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[styleLabel]-gap-[style]-gap-[diagonal(fieldWidth)]-tight-[diagonalLabel]-inset-|",
 			"H:|-inset-[curvatureLabel]-gap-[ringCurvature(fieldWidth)]-tight-[ringCurvatureLabel]-pair-[cedillaCurvature(fieldWidth)]-tight-[cedillaCurvatureLabel]-pair-[tildeCurvature(fieldWidth)]-tight-[tildeCurvatureLabel]-pair-[breveCurvature(fieldWidth)]-tight-[breveCurvatureLabel]-(>=inset)-|",
 			"H:[curvatureText]-(>=inset)-|",
-			"H:|-inset-[ringLabel]-gap-[ringContrast(fieldWidth)]-tight-[ringContrastLabel]-pair-[ringThickness(fieldWidth)]-tight-[ringThicknessLabel]-(>=inset)-|",
+			"H:|-inset-[ringLabel]-gap-[ringContrast(fieldWidth)]-tight-[ringContrastLabel]-pair-[ringThickness(fieldWidth)]-tight-[ringThicknessLabel]-pair-[ringSize(fieldWidth)]-tight-[ringSizeLabel]-(>=inset)-|",
 			"H:|-inset-[contrastLabel]-gap-[chevronAngle(fieldWidth)]-tight-[chevronAngleLabel]-pair-[symmetricLabel]-gap-[asymmetry(>=100)]-gap-[asymmetricLabel]-inset-|",
 			"H:|-inset-[apexLabel]-gap-[miter(fieldWidth)]-tight-[miterLabel]-pair-[kneeCap(fieldWidth)]-tight-[kneeCapLabel]-(>=inset)-|",
 			"H:|-inset-[hungarumlautLabel]-gap-[hungarumlautUpright(fieldWidth)]-tight-[hungarumlautUprightLabel]-pair-[hungarumlautRightUpright(fieldWidth)]-tight-[hungarumlautRightUprightLabel]-(>=inset)-|",
@@ -1231,7 +1235,7 @@ class MarkMaker(mekkaObject):
 			("dotShape", ("dotsLabel", "dotRatio", "dotRatioLabel", "dotCurvature", "dotCurvatureLabel")),
 			("dotAccentSize", ("dotSizesLabel", "dotAccentSizeLabel", "dotDieresisSize", "dotDieresisSizeLabel")),
 			("style", ("styleLabel", "diagonal", "diagonalLabel")),
-			("ringContrast", ("ringLabel", "ringContrastLabel", "ringThickness", "ringThicknessLabel")),
+			("ringContrast", ("ringLabel", "ringContrastLabel", "ringThickness", "ringThicknessLabel", "ringSize", "ringSizeLabel")),
 			("ringCurvature", ("curvatureLabel", "ringCurvatureLabel", "cedillaCurvature", "cedillaCurvatureLabel", "tildeCurvature", "tildeCurvatureLabel", "breveCurvature", "breveCurvatureLabel")),
 			("chevronAngle", ("contrastLabel", "chevronAngleLabel", "symmetricLabel", "asymmetry", "asymmetricLabel")),
 			("miter", ("apexLabel", "miterLabel", "kneeCap", "kneeCapLabel")),
@@ -1421,6 +1425,7 @@ class MarkMaker(mekkaObject):
 				"ringCurvature": self.prefFloat("ringCurvature"),
 				"ringContrast": self.prefFloat("ringContrast"),
 				"ringThickness": self.prefFloat("ringThickness"),
+				"ringSize": self.prefFloat("ringSize"),
 				"cedillaCurvature": self.prefFloat("cedillaCurvature"),
 				"tildeCurvature": self.prefFloat("tildeCurvature"),
 				"tildeClosure": self.prefFloat("tildeClosure"),
@@ -1433,7 +1438,7 @@ class MarkMaker(mekkaObject):
 			return None
 		if settings["thinnest"] < 0 or settings["thickest"] < settings["thinnest"] + 1 or settings["sidebearing"] < 0:
 			return None
-		if min(settings["width"], settings["height"], settings["caseWidth"], settings["caseHeight"], settings["narrowWidth"], settings["dotAccentSize"], settings["dotDieresisSize"], settings["breveWidth"], settings["ogonekWidth"]) < 1:
+		if min(settings["width"], settings["height"], settings["caseWidth"], settings["caseHeight"], settings["narrowWidth"], settings["dotAccentSize"], settings["dotDieresisSize"], settings["breveWidth"], settings["ogonekWidth"], settings["ringSize"]) < 1:
 			return None
 		if min(settings["distance"], settings["caseDistance"]) < 0 or settings["dotRatio"] <= 0 or settings["dotCurvature"] <= 0:
 			return None
