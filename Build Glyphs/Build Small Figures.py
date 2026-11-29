@@ -1,14 +1,67 @@
 # MenuTitle: Build Small Figures
 __doc__ = """
 Takes a default set of figures (e.g., dnom), and derives the others (.numr, superior/.sups, inferior/.sinf, .subs) as component copies. Respects the italic angle.
+
+Optionally also draws the fraction bar between zero.numr and zero.dnom, backing up an existing fraction in backup layers.
 """
 
+import math
 import vanilla
 from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutConstraintOrientationVertical, NSLayoutPriorityWindowSizeStayPut
 from Foundation import NSPoint
 from GlyphsApp import Glyphs, GSComponent, Message
 from mekkablue import mekkaObject, newGlyphWithName, makeWindowResizable
 from mekkablue.geometry import italicize
+
+# fraction: all measured on zero.numr and zero.dnom
+FRACTION_TUCK = 3 / 5  # how far the bar reaches under the neighboring numerator and denominator, relative to their bbox widths
+FRACTION_MIN_DISTANCE = 6 / 5  # minimum distance to the neighbors, relative to the distance between two consecutive zero.dnom
+FRACTION_MIN_WIDTH = 40  # minimum advance width
+FRACTION_FALLBACK_THICKNESS = 50  # if there is neither a slash nor a one.numr to measure
+FRACTION_DIAMETER_HEIGHT = 0.45  # relative height in one.numr at which its stem is measured
+
+
+def stemAtHeight(layer, relativeHeight):
+	"""Returns (horizontal width of the first stem at that relative bbox height, bounds), measured on the decomposed layer, or (None, None)."""
+	decomposed = layer.copyDecomposedLayer()
+	bounds = decomposed.bounds
+	if bounds is None or bounds.size.height <= 0:
+		return None, None
+	height = bounds.origin.y + bounds.size.height * relativeHeight
+	startPoint = NSPoint(bounds.origin.x - 10, height)
+	endPoint = NSPoint(bounds.origin.x + bounds.size.width + 10, height)
+	# the first and last points are the start and end point of the measurement line
+	crossings = sorted(point.pointValue().x for point in list(decomposed.intersectionsBetweenPoints(startPoint, endPoint))[1:-1])
+	if len(crossings) < 2 or crossings[1] <= crossings[0]:
+		return None, None
+	return crossings[1] - crossings[0], bounds
+
+
+def fractionThickness(font, master):
+	"""Returns (thickness, source): that of the slash, else the stem of one.numr at 45% height, else 50."""
+	slashGlyph = font.glyphs["slash"]
+	if slashGlyph:
+		slashWidth, slashBounds = stemAtHeight(slashGlyph.layers[master.id], 0.5)
+		if slashWidth:
+			run = slashBounds.size.width - slashWidth
+			angle = math.atan2(slashBounds.size.height, run) if run > 0 else math.pi / 2
+			return slashWidth * math.sin(angle), "slash"  # from the horizontal width of the slash to the thickness across the bar
+	oneGlyph = font.glyphs["one.numr"]
+	if oneGlyph:
+		diameter, _ = stemAtHeight(oneGlyph.layers[master.id], FRACTION_DIAMETER_HEIGHT)
+		if diameter:
+			return diameter, "one.numr"
+	return FRACTION_FALLBACK_THICKNESS, "fallback"
+
+
+def fractionRun(span, height, thickness):
+	"""
+	Horizontal run of the bar (shift of its left edge from bottom to top) for which the bbox of the bar, i.e. run plus
+	horizontal width of the bar (thickness divided by the sine of its angle), is exactly span wide.
+	"""
+	ratio = min(thickness / height, 0.99)
+	run = (span - ratio * math.sqrt(height**2 * (1 - ratio**2) + span**2)) / (1 - ratio**2)
+	return max(run, 0.0)
 
 
 class smallFigureBuilder(mekkaObject):
@@ -17,6 +70,7 @@ class smallFigureBuilder(mekkaObject):
 		"derive": ".numr:250, superior:350, inferior:-125",
 		"currentMasterOnly": 0,
 		"decomposeDefaultFigures": 0,
+		"addFraction": 0,
 		"openTab": 1,
 		"reuseTab": 1,
 	}
@@ -51,6 +105,9 @@ class smallFigureBuilder(mekkaObject):
 
 		self.w.decomposeDefaultFigures = vanilla.CheckBox("auto", "Decompose small figures with Default Suffix", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.decomposeDefaultFigures.setToolTip("If checked, will decompose the small figures with the suffix entered in ‘Default Suffix’, before placing them as components in the derivatives. Useful if the current defaults are e.g. numr, and you want to reset it to dnom, and keep all others (numr, superior, inferior) as compounds.")
+
+		self.w.addFraction = vanilla.CheckBox("auto", "Add fraction", value=False, callback=self.SavePreferences, sizeStyle='small')
+		self.w.addFraction.setToolTip("Draws a slanted fraction bar from the top of zero.numr to the bottom of zero.dnom, as thick as the slash (else the stem of one.numr, else 50). The bar is tucked under the surrounding numerators and denominators, RSB =|, at least 40 units wide, and as slanted as needed to span two consecutive zero.dnom. An existing fraction is backed up in a backup layer first. Needs zero.numr and zero.dnom, which this script builds before the fraction.")
 
 		self.w.openTab = vanilla.CheckBox("auto", "Open tab with affected glyphs", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.openTab.setToolTip("If checked, will open a new tab with all figures that have default and derivative suffixes. Useful for checking.")
@@ -88,9 +145,10 @@ class smallFigureBuilder(mekkaObject):
 				"H:|-inset-[text_2]-gap-[derive]-inset-|",
 				"H:|-inset-[currentMasterOnly]-(>=inset)-|",
 				"H:|-inset-[decomposeDefaultFigures]-(>=inset)-|",
+				"H:|-inset-[addFraction]-(>=inset)-|",
 				"H:|-inset-[openTab]-gap-[reuseTab]-(>=inset)-|",
 				"H:|-(>=inset)-[reportButton(>=70)]-gap-[runButton(>=70)]-inset-|",
-				"V:|-gap-[text_0]-row-[default]-row-[derive]-row-[currentMasterOnly]-row-[decomposeDefaultFigures]-row-[openTab]-inset-[runButton]-inset-|",
+				"V:|-gap-[text_0]-row-[default]-row-[derive]-row-[currentMasterOnly]-row-[decomposeDefaultFigures]-row-[addFraction]-row-[openTab]-inset-[runButton]-inset-|",
 				"V:[reportButton]-inset-|",
 				{"view1": self.w.text_2, "attribute1": "width", "view2": self.w.text_1, "attribute2": "width"},
 				{"view1": self.w.text_1, "attribute1": "centerY", "view2": self.w.default, "attribute2": "centerY"},
@@ -121,6 +179,137 @@ class smallFigureBuilder(mekkaObject):
 				if layer.components and (layer.isMasterLayer or layer.isSpecialLayer):
 					print("   - %i components on layer '%s'" % (len(layer.components), layer.name))
 					layer.decomposeComponents()
+
+	def fractionPlanForMaster(self, font, master):
+		"""Measures everything the fraction needs in this master; returns a dict, or None if zero.numr or zero.dnom is missing or empty."""
+		numrGlyph = font.glyphs["zero.numr"]
+		dnomGlyph = font.glyphs["zero.dnom"]
+		if not (numrGlyph and dnomGlyph):
+			print(f"\t⚠️ {master.name}: zero.numr and zero.dnom are needed, skipping")
+			return None
+		numrLayer = numrGlyph.layers[master.id]
+		dnomLayer = dnomGlyph.layers[master.id]
+		numrBounds = numrLayer.bounds
+		dnomBounds = dnomLayer.bounds
+		if numrBounds is None or dnomBounds is None:
+			print(f"\t⚠️ {master.name}: zero.numr or zero.dnom is empty, skipping")
+			return None
+
+		bottom = dnomBounds.origin.y
+		top = numrBounds.origin.y + numrBounds.size.height
+		height = top - bottom
+		if height <= 0:
+			print(f"\t⚠️ {master.name}: zero.numr does not reach above the bottom of zero.dnom, skipping")
+			return None
+
+		thickness, thicknessSource = fractionThickness(font, master)
+		gap = dnomLayer.LSB + dnomLayer.RSB  # distance between two consecutive zero.dnom
+		spanWidth = 2 * dnomBounds.size.width + gap  # bbox width of two consecutive zero.dnom
+
+		# the bar has flat ends, so its horizontal width is thickness / sin(angle):
+		run = fractionRun(spanWidth, height, thickness)
+		barWidth = thickness * math.hypot(height, run) / height
+
+		# tucked under numerator (left) and denominator (right); RSB =| makes both sides the same, so take the mean:
+		tuckLeft = -(numrLayer.RSB + FRACTION_TUCK * numrBounds.size.width)
+		tuckRight = -(dnomLayer.LSB + FRACTION_TUCK * dnomBounds.size.width)
+		leftSidebearing = (tuckLeft + tuckRight) / 2
+
+		# but never closer than 6/5 of the distance between two zero.dnom, measured at the bottom of the numerator
+		# (left edge of the bar) and at the top of the denominator (right edge of the bar):
+		minimumDistance = FRACTION_MIN_DISTANCE * gap
+		slope = run / height
+		runBelowNumerator = (numrBounds.origin.y - bottom) * slope
+		runAboveDenominator = (top - (dnomBounds.origin.y + dnomBounds.size.height)) * slope
+		leftSidebearing = max(
+			leftSidebearing,
+			minimumDistance - numrLayer.RSB - runBelowNumerator,
+			minimumDistance - dnomLayer.LSB - runAboveDenominator,
+		)
+
+		# whole units, with RSB = LSB:
+		leftSidebearing = round(leftSidebearing)
+		runUnits = round(run)
+		barUnits = round(barWidth)
+		if runUnits + barUnits + 2 * leftSidebearing < FRACTION_MIN_WIDTH:
+			leftSidebearing = math.ceil((FRACTION_MIN_WIDTH - runUnits - barUnits) / 2)
+
+		return {
+			"bottom": bottom,
+			"top": top,
+			"run": runUnits,
+			"bar": barUnits,
+			"lsb": leftSidebearing,
+			"width": runUnits + barUnits + 2 * leftSidebearing,
+			"thickness": thickness,
+			"thicknessSource": thicknessSource,
+			"angle": math.degrees(math.atan2(height, run)),
+		}
+
+	def buildFraction(self, font, masters):
+		"""Creates the fraction glyph, or backs up and overwrites it. Returns "created", "updated" or None."""
+		print("\n➗ Building fraction:")
+		plans = {}
+		for master in masters:
+			plan = self.fractionPlanForMaster(font, master)
+			if plan:
+				plans[master.id] = plan
+		if not plans:
+			return None
+
+		glyph = font.glyphs["fraction"]
+		if glyph:
+			result = "updated"
+			backups = []
+			for layer in glyph.layers:
+				if layer.associatedMasterId not in plans or not (layer.isMasterLayer or layer.isSpecialLayer):
+					continue
+				if layer.shapes:
+					layerCopy = layer.copy()
+					layerCopy.background = layer.copyDecomposedLayer()
+					layerCopy.name = f"Backup: {layer.name}"
+					backups.append(layerCopy)
+					print(f"\t💾 Backed up layer ‘{layer.name}’")
+				layer.clear()
+				layer.anchors.clear()  # layer.clear() does not remove the anchors
+				layer.background.clear()
+				layer.leftMetricsKey = None
+				layer.rightMetricsKey = None
+			for backup in backups:
+				glyph.layers.append(backup)
+			for index in range(len(glyph.layers) - 1, -1, -1):
+				if glyph.layers[index].isSpecialLayer and glyph.layers[index].associatedMasterId in plans:
+					del glyph.layers[index]
+			glyph.updateGlyphInfo(changeName=False)
+		else:
+			result = "created"
+			glyph = newGlyphWithName("fraction")
+			font.glyphs.append(glyph)
+			glyph.updateGlyphInfo()
+
+		glyph.rightMetricsKey = "=|"
+		for master in masters:
+			if master.id not in plans:
+				continue
+			plan = plans[master.id]
+			layer = glyph.layers[master.id]
+			left = plan["lsb"]
+			bottom = plan["bottom"]
+			top = plan["top"]
+			pen = layer.getPen()
+			pen.moveTo((left, bottom))
+			pen.lineTo((left + plan["bar"], bottom))
+			pen.lineTo((left + plan["bar"] + plan["run"], top))
+			pen.lineTo((left + plan["run"], top))
+			pen.closePath()
+			pen.endPath()
+			layer.width = plan["width"]
+			layer.syncMetrics()
+			print(
+				f"\t✅ {master.name}: {plan['angle']:.1f}° bar, {plan['thickness']:.0f} thick (from {plan['thicknessSource']}), "
+				f"LSB = RSB = {left}, width {plan['width']}"
+			)
+		return result
 
 	def smallFigureBuilderMain(self, sender):
 		try:
@@ -212,6 +401,16 @@ class smallFigureBuilder(mekkaObject):
 								deriveLayer.clear()
 								deriveLayer.shapes.append(defaultComponent)
 
+			# draw the fraction, after the figures it is measured on exist:
+			fractionResult = None
+			if self.pref("addFraction"):
+				fractionMasters = [thisFont.selectedFontMaster] if currentMasterOnly else list(thisFont.masters)
+				fractionResult = self.buildFraction(thisFont, fractionMasters)
+				if fractionResult == "created":
+					createdGlyphCount += 1
+				elif fractionResult == "updated":
+					updatedGlyphCount += 1
+
 			# open a new tab if requested
 			if self.pref("openTab"):
 				tabText = ""
@@ -219,6 +418,8 @@ class smallFigureBuilder(mekkaObject):
 					escapedFigureNames = ["/%s%s" % (fig, suffix) for fig in figures]
 					tabText += "".join(escapedFigureNames)
 					tabText += "\n"
+				if fractionResult:
+					tabText += "/zero.numr/zero.numr/fraction/zero.dnom/zero.dnom"
 				tabText = tabText.strip()
 				if thisFont.currentTab and self.pref("reuseTab"):
 					# reuses current tab:
