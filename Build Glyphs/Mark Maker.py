@@ -1607,7 +1607,10 @@ class MarkMaker(mekkaObject):
 					layer.shapes = None
 					for contour in contours:
 						layer.shapes.append(pathFromContour(contour))
-					for anchorName in ANCHOR_NAMES.get(legacyName, DEFAULT_ANCHOR_NAMES):
+					staleNames = ANCHOR_NAMES.get(legacyName, DEFAULT_ANCHOR_NAMES)
+					if position == "bottom":
+						staleNames += DEFAULT_ANCHOR_NAMES  # marks below carry no _top and top, also not from an earlier state of the glyph
+					for anchorName in staleNames:
 						if layer.anchors[anchorName]:
 							del layer.anchors[anchorName]
 					for anchorName, x, y in anchors:
