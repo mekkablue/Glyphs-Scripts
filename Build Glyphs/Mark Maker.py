@@ -629,11 +629,13 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 	return oriented(clean)
 
 
-def ogonekContour(width, height, thin, thick, tip=1.0):
+def ogonekContour(width, height, thin, thick, tip=1.0, overshoot=0.0):
 	"""
 	One outline, shaped like a c that is open to the right: a thin top, cut horizontally and aligned right with the bounding box
 	(the axis x=0 is its center), from which both edges curve down and to the left into a bowl that is as thick as the thickest
 	on the left, and a tip that comes back up at the right edge of the bounding box, cut horizontally as thin as the thinnest.
+	The right end of the top line is on the baseline (the _ogonek anchor is there), the left end is `overshoot` units above it, as
+	in the cedilla, so that the top line slants.
 	The curves at the bottom right can be cut off at the parameter `tip` (1 is the full tip): the outer one at tip, the inner one,
 	which runs the other way, at 1 - tip. Then both are stretched to the right edge of the bounding box, the inner one a bit more, so
 	that the straight line that connects the cuts is as long as the thinnest.
@@ -655,13 +657,13 @@ def ogonekContour(width, height, thin, thick, tip=1.0):
 	innerLeft = ellipseArc(bottomX, leftY, radiusX - thick, max(leftRadiusY - thin, leftRadiusY * 0.1), 270, 180)
 
 	# the stem edges leave the top slanting down to the left, flatter than the chord, and reach the bowl going straight down:
-	topLeft, topRight = (right - thin, 0.0), (right, 0.0)
+	topLeft, topRight = (right - thin, overshoot), (right, 0.0)
 	outerEnd, innerEnd = (left, leftY), (left + thick, leftY)
-	slant = math.atan2(-leftY, topLeft[0] - left) * 0.6
-	outerReach = 0.4 * math.hypot(topLeft[0] - outerEnd[0], leftY)
-	innerReach = 0.4 * math.hypot(topRight[0] - innerEnd[0], leftY)
+	slant = math.atan2(topLeft[1] - leftY, topLeft[0] - left) * 0.6
+	outerReach = 0.4 * math.hypot(topLeft[0] - outerEnd[0], topLeft[1] - leftY)
+	innerReach = 0.4 * math.hypot(topRight[0] - innerEnd[0], topRight[1] - leftY)
 	nodes = [(topLeft[0], topLeft[1], False)]
-	nodes += [(topLeft[0] - outerReach * math.cos(slant), topLeft[1] - outerReach * math.sin(slant), True), (left, leftY - 0.4 * leftY, True)]
+	nodes += [(topLeft[0] - outerReach * math.cos(slant), topLeft[1] - outerReach * math.sin(slant), True), (left, leftY + 0.4 * (topLeft[1] - leftY), True)]
 	tip = min(max(tip, 0.05), 1.0)
 	outerKept = splitCubic(*[(x, y) for x, y, _ in outerRight], tip)[0]  # from the lowest point to the cut
 	innerKept = splitCubic(*[(x, y) for x, y, _ in innerRight], 1.0 - tip)[1]  # from the cut to the lowest point of the inside
@@ -731,7 +733,8 @@ def markContours(markName, settings):
 		contours = [cedillaContour(width * CEDILLA_WIDTH, height * CEDILLA_HEIGHT, thinnest, thickest, settings["cedillaAngle"], settings["cedillaOvershoot"], outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)]
 		anchorX = settings["cedillaOffset"]  # the anchor is on the thin top of the connector, shifted by the compensation
 	elif markName == "ogonek":
-		contours = ogonekContour(width * OGONEK_WIDTH, height * OGONEK_HEIGHT, thinnest, thickest, settings["ogonekTip"])
+		contours = ogonekContour(width * OGONEK_WIDTH, height * OGONEK_HEIGHT, thinnest, thickest, settings["ogonekTip"], settings["cedillaOvershoot"])
+		anchorX = thinnest / 2.0  # the _ogonek anchor is on the right end of the top line
 	else:
 		raise ValueError("unknown mark " + markName)
 	return [harmonized(contour) for contour in contours], anchorX  # all green nodes on their G2 positions
@@ -994,7 +997,7 @@ class MarkMaker(mekkaObject):
 		tooltipText = "The cedilla: the lean of its connector, how far it starts above the baseline, and a sideways offset of its anchor."
 		makeLabel("cedillaLabel", "Cedilla", tooltipText)
 		addField("cedillaAngle", "° angle", 0, "Angle of the connector of the cedilla in degrees from the vertical: its bottom moves to the right, a negative angle to the left. The connector is as thin as the thinnest at the top and as thick as the thickest at the bottom.", -45, 45)
-		addField("cedillaOvershoot", "overshoot", 10, "How far the cedilla starts above the baseline, in units, so that it overlaps the letter.", 0, 99)
+		addField("cedillaOvershoot", "overshoot", 10, "How far the cedilla starts above the baseline, in units, so that it overlaps the letter. The left end of the top line of the ogonek is moved up by the same amount.", 0, 99)
 		addField("cedillaOffset", "offset", 0, "Compensation: the _bottom anchor sits on the thin top of the connector, and is moved sideways by this many units (negative: to the left). A positive offset moves the cedilla to the left under the letter.", -99, 99)
 
 		tooltipText = "Distance between the mark and the edge of the glyph, on each side, in units. The left one is a metric key =n, the right one is =|."
