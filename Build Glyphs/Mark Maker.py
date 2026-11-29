@@ -43,9 +43,8 @@ ANCHOR_NAMES = {"cedilla": ("_bottom", "bottom"), "ogonek": ("_ogonek", "ogonek"
 DEFAULT_ANCHOR_NAMES = ("_top", "top")
 
 # Width, height and angle are set for the macron, the tilde and the acute; all other marks derive from them:
-ACUTE_HEIGHT = 1.5  # acute, grave and hungarumlaut: height relative to the height field
+ACCENT_HEIGHT = 1.4  # acute, grave, hungarumlaut, circumflex and caron are all this tall, relative to the height field
 HUNGARUMLAUT_SPAN = 0.6  # bounding box of both strokes of the hungarumlaut, relative to the macron width
-CHEVRON_HEIGHT = 1.25  # circumflex and caron: height relative to the height field (their width follows from the angle)
 BREVE_WIDTH = 1.0  # breve: width relative to the macron width
 BREVE_HEIGHT = 1.0  # breve: height relative to the height field
 TILDE_WIDTH = 1.1  # tilde: width relative to the macron width (its height is the height field)
@@ -302,6 +301,8 @@ def hungarumlautContours(style, height, angle, thin, thick, upright, rightUprigh
 	"""
 	left = wedgeContour(style, height, max(angle - upright, 0.0), thin, thick)
 	right = wedgeContour(style, height, max(angle - upright - rightUpright, 0.0), thin, thick)
+	left = translate(left, 0, -bounds([left])[1])  # both strokes start at y=0, whatever their angle
+	right = translate(right, 0, -bounds([right])[1])
 	leftMinX, _, leftMaxX, _ = bounds([left])
 	rightMinX, _, rightMaxX, _ = bounds([right])
 	leftWidth, rightWidth = leftMaxX - leftMinX, rightMaxX - rightMinX
@@ -397,11 +398,29 @@ def chevronFromPieces(pieces, thick, miter, kneeCap):
 def chevronOutline(style, height, angle, leftEnd, rightEnd, thick, miter, kneeCap):
 	"""The circumflex with the bounding box this tall. The width follows from the angle."""
 	angle = min(max(angle, 2.0), 85.0)
-	parameter = height
-	for _ in range(14):  # corrected until the bounding box fits
+
+	def drawn(parameter):
 		contour = chevronFromPieces(chevronPieces(style, parameter, angle, leftEnd, rightEnd, thick), thick, miter, kneeCap)
 		_, minY, _, maxY = bounds([contour])
-		parameter = max(parameter + height - (maxY - minY), 1.0)  # a very steep angle with a sharp tip can overshoot
+		return contour, (maxY - minY) - height  # how much too tall
+
+	# the secant method: the parameter is the height of the shape before cutting off the apex, which is not the height of the
+	# bounding box. A very steep angle with a sharp tip can overshoot, so the parameter never gets below 1
+	previous, previousError = height, None
+	current = height
+	contour, error = drawn(current)
+	for _ in range(30):
+		if abs(error) < 1e-4:
+			break
+		if previousError is None or abs(error - previousError) < 1e-9 or abs(current - previous) < 1e-12:
+			slope = 1.0
+		else:
+			slope = (error - previousError) / (current - previous)
+			if slope < 0.2:
+				slope = 1.0
+		previous, previousError = current, error
+		current = max(current - error / slope, 1.0)
+		contour, error = drawn(current)
 	return contour
 
 
@@ -612,7 +631,7 @@ def markContours(markName, settings):
 	style = settings["style"]
 	anchorX = 0.0
 	if markName in ("acute", "grave"):
-		contour = wedgeContour(style, height * ACUTE_HEIGHT, settings["angle"], thinnest, thickest)
+		contour = wedgeContour(style, height * ACCENT_HEIGHT, settings["angle"], thinnest, thickest)
 		if markName == "grave":
 			contour = mirrorHorizontally(contour)
 		contours = [contour]
@@ -620,12 +639,12 @@ def markContours(markName, settings):
 		share = 0.5 - settings["diagonal"] * DIAGONAL_SHARE if markName == "acute" else 0.5 + settings["diagonal"] * DIAGONAL_SHARE
 		anchorX = minX + share * (maxX - minX)  # the axis is where the black is divided 1/3 : 2/3 (acute) or 2/3 : 1/3 (grave)
 	elif markName == "hungarumlaut":
-		contours = hungarumlautContours(style, height * ACUTE_HEIGHT, settings["angle"], thinnest, thickest, settings["hungarumlautUpright"], settings["hungarumlautRightUpright"], width * HUNGARUMLAUT_SPAN)
+		contours = hungarumlautContours(style, height * ACCENT_HEIGHT, settings["angle"], thinnest, thickest, settings["hungarumlautUpright"], settings["hungarumlautRightUpright"], width * HUNGARUMLAUT_SPAN)
 	elif markName in ("circumflex", "caron"):
 		difference = (thickest - thinnest) * settings["asymmetry"]
 		# the upstroke is thin, the downstroke thick: the left arm of the circumflex goes up, the left arm of the caron goes down
 		leftEnd, rightEnd = (thinnest, thinnest + difference) if markName == "circumflex" else (thinnest + difference, thinnest)
-		contours = chevronContours(style, height * CHEVRON_HEIGHT, settings["chevronAngle"], leftEnd, rightEnd, thickest, settings["miter"], settings["kneeCap"], width=settings["chevronWidth"])
+		contours = chevronContours(style, height * ACCENT_HEIGHT, settings["chevronAngle"], leftEnd, rightEnd, thickest, settings["miter"], settings["kneeCap"], width=settings["chevronWidth"])
 		if markName == "caron":  # the caron is the circumflex upside down
 			contours = [mirrorVertically(contour) for contour in contours]
 	elif markName == "macron":
@@ -825,7 +844,7 @@ class MarkMaker(mekkaObject):
 		makeLabel("marksLabel", "Marks", tooltipText)
 		addField("distance", "Distance", 160, "Distance from the x-height to the center line, in units: the vertical centers of all marks above the letter sit on this line, so the acute and grave are centered on it, and the other marks with them.", 0)
 		addField("width", "Width", 380, "Width of the macron in units; its height is the thinnest. All other marks derive their width from it: breve, tilde, ring, dieresis, hungarumlaut, cedilla and ogonek. The width of circumflex and caron follows from their angle (only the .narrow ones follow this width).", 20)
-		addField("height", "Height", 160, "Height of the tilde in units, bounding box included. Breve, circumflex, caron, acute, grave, hungarumlaut, cedilla and ogonek derive their height from it.", 20)
+		addField("height", "Height", 160, "Height of the tilde in units, bounding box included. Breve, cedilla and ogonek derive their height from it, and acute, grave, hungarumlaut, circumflex and caron are all the same height, 1.4 times this.", 20)
 		addField("angle", "Angle", 20, "Angle of the acute in degrees, clockwise from vertical, relative to the italic angle: slanted masters slant it further. The grave is its mirror image, and the hungarumlaut has two acutes. In the Vertical style it is the angle of the left segment, in the Horizontal style the stroke leans like this, in the Rotated style the trapezoid is rotated by it.", 0, 60)
 
 		tooltipText = "Variants to add. .case: the marks above the capitals, with the _top anchor on the cap height and the Distance, Width, Height and Angle of the .case row. .narrow: dieresis, breve, caron, circumflex and tilde for narrow letters, with the Width of the .narrow row. Legacy marks: grave, acute… as composites of the combining marks, always auto-aligned."
