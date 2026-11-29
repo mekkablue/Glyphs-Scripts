@@ -506,22 +506,27 @@ def tildeEnd(style, x, y, cutLength, slope):
 
 def turnedHandle(end, handle, degrees):
 	"""
-	Turns the handle at the end of a curve counterclockwise by that many degrees around the end. It is then as long as it has to be
-	to keep its height, because the height of this handle above the horizontal tangent at the other end of the curve is what sets
-	the curvature there: the curvature of the crest (or trough) does not change, only the angle of the end.
+	Turns the handle at the end of a curve counterclockwise by that many degrees around the end (clockwise if negative). It is then
+	as long as it has to be to keep its height, because the height of this handle above the horizontal tangent at the other end of
+	the curve is what sets the curvature there: the curvature of the crest (or trough) does not change, only the angle of the end.
+	The handle never turns closer than 3 degrees to the horizontal, where it would run along the tangent.
 	"""
 	vectorX, vectorY = handle[0] - end[0], handle[1] - end[1]
 	length = math.hypot(vectorX, vectorY)
-	angle = math.radians(degrees)
-	turnedX = (vectorX * math.cos(angle) - vectorY * math.sin(angle)) / length
-	turnedY = (vectorX * math.sin(angle) + vectorY * math.cos(angle)) / length
-	if abs(turnedY) < 0.05 or turnedY * vectorY <= 0:
-		return handle  # the handle would run along the tangent, or turn over
+	if length == 0 or vectorY == 0:
+		return handle
+	limit = math.radians(3.0)
+	angle = math.atan2(vectorY, vectorX) + math.radians(degrees)
+	if vectorY > 0:
+		angle = min(max(angle, limit), math.pi - limit)
+	else:
+		angle = max(min(angle, -limit), -math.pi + limit)
+	turnedX, turnedY = math.cos(angle), math.sin(angle)
 	newLength = min(max(vectorY / turnedY, 0.3 * length), 3.0 * length)
 	return (end[0] + turnedX * newLength, end[1] + turnedY * newLength)
 
 
-def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0, compensation=0.0):
+def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0, compensation=0.0, opposing=0.0):
 	amplitude = max((height - thinnest) / 2.0, 1.0)  # the crest reaches amplitude + thinnest/2
 	quarter = waveWidth / 4.0
 	# a negative closure puts the left end above, the right end below the middle; they must stay below the lower edge of the crest and
@@ -562,10 +567,17 @@ def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, c
 			rightHandle = (rightEnd[0] - start * rightRoom / rightRise, rightEnd[1] - rightRoom)
 		# the curve compensation: the outermost handles of the top left and the bottom right curve, the ones at the end cuts, turn
 		# away from the handles at the same end cut on the other edge:
-		if compensation and sign > 0:
-			leftHandle = turnedHandle(leftEnd, leftHandle, compensation)
-		elif compensation:
-			rightHandle = turnedHandle(rightEnd, rightHandle, compensation)
+		# and the opposing handles, the ones of the bottom left and the top right curve, turn away from those the other way round:
+		if sign > 0:
+			if compensation:
+				leftHandle = turnedHandle(leftEnd, leftHandle, compensation)
+			if opposing:
+				rightHandle = turnedHandle(rightEnd, rightHandle, -opposing)
+		else:
+			if compensation:
+				rightHandle = turnedHandle(rightEnd, rightHandle, compensation)
+			if opposing:
+				leftHandle = turnedHandle(leftEnd, leftHandle, -opposing)
 		return [
 			(leftEnd[0], leftEnd[1], False), (leftHandle[0], leftHandle[1], True),
 			(crest[0] - crestHandle, crest[1], True), (crest[0], crest[1], False), (crest[0] + crestHandle, crest[1], True),
@@ -577,11 +589,11 @@ def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, c
 	return oriented(edge(1, leftUpper, rightUpper) + list(reversed(edge(-1, leftLower, rightLower))))
 
 
-def tildeContours(style, width, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0, compensation=0.0):
+def tildeContours(style, width, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0, compensation=0.0, opposing=0.0):
 	"""A sine wave of one period: thickest in the center, thinnest at the crest, the trough and both ends, which are cut as the style says."""
 	waveWidth = width
 	for _ in range(6):  # the cuts at the ends change the width, so the wave is corrected until the bounding box fits
-		contour = tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure, compensation)
+		contour = tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure, compensation, opposing)
 		minX, _, maxX, _ = bounds([contour])
 		waveWidth += width - (maxX - minX)
 	return [contour]
@@ -670,7 +682,7 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 	return oriented(clean)
 
 
-def ogonekContour(width, height, thin, thick, tip=1.0, overshoot=0.0, compensation=0.0):
+def ogonekContour(width, height, thin, thick, tip=1.0, overshoot=0.0, compensation=0.0, opposing=0.0):
 	"""
 	One outline, shaped like a c that is open to the right: a thin top, cut horizontally and aligned right with the bounding box
 	(the axis x=0 is its center), from which both edges curve down and to the left into a bowl that is as thick as the thickest
@@ -678,7 +690,8 @@ def ogonekContour(width, height, thin, thick, tip=1.0, overshoot=0.0, compensati
 	The right end of the top line is on the baseline (the _ogonek anchor is there), the left end is `overshoot` units above it, as
 	in the cedilla, so that the top line slants.
 	The handle angle compensation turns the handle at the end of the outer curve at the tip, away from the one of the inner curve,
-	and adjusts its length so that the curvature at the lowest point stays, as in the tilde.
+	and adjusts its length so that the curvature at the lowest point stays, as in the tilde. The opposing compensation turns the
+	handle at the end of the inner curve, away from the outer one.
 	The curves at the bottom right can be cut off at the parameter `tip` (1 is the full tip): the outer one at tip, the inner one,
 	which runs the other way, at 1 - tip. Then both are stretched to the right edge of the bounding box, the inner one a bit more, so
 	that the straight line that connects the cuts is as long as the thinnest.
@@ -721,6 +734,8 @@ def ogonekContour(width, height, thin, thick, tip=1.0, overshoot=0.0, compensati
 		outerKept[2] = turnedHandle(outerKept[3], outerKept[2], compensation)  # the handle at the end of the outer curve
 	across = math.sqrt(max(thin ** 2 - (innerKept[0][1] - outerKept[3][1]) ** 2, 0.0))
 	innerKept = stretched(innerKept, max(outerKept[3][0] - across - bottomX, 1e-6) / max(innerKept[0][0] - bottomX, 1e-6))
+	if opposing:
+		innerKept[1] = turnedHandle(innerKept[0], innerKept[1], -opposing)  # the handle at the end of the inner curve
 	nodes += outerLeft  # up to the lowest point of the bowl
 	nodes += [(outerKept[1][0], outerKept[1][1], True), (outerKept[2][0], outerKept[2][1], True), (outerKept[3][0], outerKept[3][1], False)]
 	nodes += [(innerKept[0][0], innerKept[0][1], False)]  # the tip is cut straight, between the two cuts (horizontal for tip = 1)
@@ -766,7 +781,7 @@ def markContours(markName, settings):
 		contours = breveContours(width * settings["breveWidth"] / 100.0, height * BREVE_HEIGHT, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
 	elif markName == "tilde":
 		outer = settings["tildeCurvature"]
-		contours = tildeContours(style, width * TILDE_WIDTH, height, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["tildeClosure"], settings["handleCompensation"])
+		contours = tildeContours(style, width * TILDE_WIDTH, height, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["tildeClosure"], settings["handleCompensation"], settings["opposingHandleCompensation"])
 	elif markName == "ring":
 		outer = settings["ringCurvature"]
 		contours = ringContours(width * RING_DIAMETER, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
@@ -779,7 +794,7 @@ def markContours(markName, settings):
 		contours = [cedillaContour(width * CEDILLA_WIDTH, height * CEDILLA_HEIGHT, thinnest, thickest, settings["cedillaAngle"], settings["cedillaOvershoot"], outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)]
 		anchorX = settings["cedillaOffset"]  # the anchor is on the thin top of the connector, shifted by the compensation
 	elif markName == "ogonek":
-		contours = ogonekContour(width * OGONEK_WIDTH, settings.get("ogonekDepth") or height * OGONEK_HEIGHT, thinnest, thickest, settings["ogonekTip"], settings["cedillaOvershoot"], settings["handleCompensation"])
+		contours = ogonekContour(width * OGONEK_WIDTH, settings.get("ogonekDepth") or height * OGONEK_HEIGHT, thinnest, thickest, settings["ogonekTip"], settings["cedillaOvershoot"], settings["handleCompensation"], settings["opposingHandleCompensation"])
 		anchorX = thinnest / 2.0  # the _ogonek anchor is on the right end of the top line
 	else:
 		raise ValueError("unknown mark " + markName)
@@ -906,6 +921,7 @@ class MarkMaker(mekkaObject):
 		"tildeCurvature": 36,
 		"tildeClosure": 0,
 		"handleCompensation": 0,
+		"opposingHandleCompensation": 0,
 		"breveCurvature": 58,
 		"uprightDots": True,
 		"sidebearing": 50,
@@ -1049,9 +1065,10 @@ class MarkMaker(mekkaObject):
 		makeLabel("tildeLabel", "Tilde", tooltipText)
 		addField("tildeClosure", "closure", 0, "Closure of the tilde, in units: the distance between the vertical centers of its ends. 0 puts both ends at the same height, a positive value puts the right end above the left end, a negative value below it, as far as the shape allows. Crest, trough and middle stay where they are.", -150, 150)
 
-		tooltipText = "Handle angle compensation, in degrees. Tilde: the outermost handles of the top left and of the bottom right curve, the ones at the end cuts, turn away from the handle at the same end cut on the other edge. Ogonek: the handle at the end of the outer curve at the tip turns away from the one of the inner curve. 0 keeps them parallel."
+		tooltipText = "Handle angle compensation of tilde and ogonek, in degrees, with two fields. At each end cut two handles meet, one on each edge. The first field turns one of them away from the other: on the tilde the handle of the top left and of the bottom right curve, on the ogonek the one at the end of the outer curve at the tip. The second field turns the opposing handle away from the first one: on the tilde the handle of the bottom left and of the top right curve, on the ogonek the one at the end of the inner curve. Together they add up to the angle between the two handles at an end cut; 0 and 0 keep them parallel."
 		makeLabel("handlesLabel", "Handles", tooltipText)
-		addField("handleCompensation", "° handle angle compensation", 0, "Handle angle compensation of tilde and ogonek, in degrees. Tilde: the outermost handles of the top left and of the bottom right curve, the ones at the end cuts, turn this many degrees away from the handle at the same end cut on the other edge. Ogonek: the handle at the end of the outer curve at the tip turns this many degrees away from the one of the inner curve. 0 keeps them parallel. The turned handles get a new length that keeps the curvature at the other end of the curve (the crest, the trough, the lowest point of the bowl), and the green nodes are G2-harmonized afterwards. Negative values turn them toward the other handle.", -45, 45)
+		addField("handleCompensation", "° handle", 0, "Handle angle compensation, in degrees. Turns this handle away from its opposing handle at the same end cut, counterclockwise at the top left and at the bottom right end of the tilde (the handle of the top left and of the bottom right curve), and at the end of the outer curve at the tip of the ogonek. 0 keeps them parallel; negative values turn it toward the opposing handle. The turned handle gets a new length that keeps the curvature at the other end of its curve (the crest, the trough, the lowest point of the bowl), and the green nodes are G2-harmonized afterwards.", -45, 45)
+		addField("opposingHandleCompensation", "° opposing handle", 0, "Handle angle compensation of the opposing handle, in degrees: the handle at the same end cut on the other edge, that of the bottom left and of the top right curve of the tilde, and that at the end of the inner curve at the tip of the ogonek. It turns away from the first handle, so that the two fields add up to the angle between the two handles at an end cut. 0 keeps them parallel; negative values turn it toward the first handle. Its length is adjusted like that of the first handle.", -45, 45)
 
 		tooltipText = "The cedilla: the lean of its connector, how far it starts above the baseline, and a sideways offset of its anchor."
 		makeLabel("cedillaLabel", "Cedilla", tooltipText)
@@ -1113,7 +1130,7 @@ class MarkMaker(mekkaObject):
 		miniLabelNames = (
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
 			"narrowWidthLabel", "breveWidthLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel",
-			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "tildeClosureLabel", "handleCompensationLabel", "cedillaAngleLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
+			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "tildeClosureLabel", "handleCompensationLabel", "opposingHandleCompensationLabel", "cedillaAngleLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
 			"ringCurvatureLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
 		for labelName in miniLabelNames:
@@ -1150,7 +1167,7 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[apexLabel]-gap-[miter(fieldWidth)]-tight-[miterLabel]-pair-[kneeCap(fieldWidth)]-tight-[kneeCapLabel]-(>=inset)-|",
 			"H:|-inset-[hungarumlautLabel]-gap-[hungarumlautUpright(fieldWidth)]-tight-[hungarumlautUprightLabel]-pair-[hungarumlautRightUpright(fieldWidth)]-tight-[hungarumlautRightUprightLabel]-(>=inset)-|",
 			"H:|-inset-[tildeLabel]-gap-[tildeClosure(fieldWidth)]-tight-[tildeClosureLabel]-(>=inset)-|",
-			"H:|-inset-[handlesLabel]-gap-[handleCompensation(fieldWidth)]-tight-[handleCompensationLabel]-(>=inset)-|",
+			"H:|-inset-[handlesLabel]-gap-[handleCompensation(fieldWidth)]-tight-[handleCompensationLabel]-pair-[opposingHandleCompensation(fieldWidth)]-tight-[opposingHandleCompensationLabel]-(>=inset)-|",
 			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-pair-[cedillaOffset(fieldWidth)]-tight-[cedillaOffsetLabel]-(>=inset)-|",
 			"H:|-inset-[ogonekLabel]-gap-[ogonekShortLabel]-gap-[ogonekTip(>=100)]-gap-[ogonekFullLabel]-inset-|",
 			"H:[uprightDots]-(>=inset)-|",
@@ -1201,7 +1218,7 @@ class MarkMaker(mekkaObject):
 			("miter", ("apexLabel", "miterLabel", "kneeCap", "kneeCapLabel")),
 			("hungarumlautUpright", ("hungarumlautLabel", "hungarumlautUprightLabel", "hungarumlautRightUpright", "hungarumlautRightUprightLabel")),
 			("tildeClosure", ("tildeLabel", "tildeClosureLabel")),
-			("handleCompensation", ("handlesLabel", "handleCompensationLabel")),
+			("handleCompensation", ("handlesLabel", "handleCompensationLabel", "opposingHandleCompensation", "opposingHandleCompensationLabel")),
 			("ogonekTip", ("ogonekLabel", "ogonekShortLabel", "ogonekFullLabel")),
 			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel", "cedillaOffset", "cedillaOffsetLabel")),
 			("sidebearing", ("sidebearingLabel", "sidebearingText")),
@@ -1386,6 +1403,7 @@ class MarkMaker(mekkaObject):
 				"tildeCurvature": self.prefFloat("tildeCurvature"),
 				"tildeClosure": self.prefFloat("tildeClosure"),
 				"handleCompensation": self.prefFloat("handleCompensation"),
+				"opposingHandleCompensation": self.prefFloat("opposingHandleCompensation"),
 				"breveCurvature": self.prefFloat("breveCurvature"),
 				"chevronWidth": None,
 			}
