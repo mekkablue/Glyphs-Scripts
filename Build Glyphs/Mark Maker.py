@@ -52,7 +52,7 @@ DIERESIS_SPAN = 0.7  # dieresis: bounding box of both dots, relative to the widt
 CEDILLA_HEIGHT = 1.4  # cedilla: height relative to the height field
 CEDILLA_WIDTH = 0.5  # cedilla: width relative to the width field
 OGONEK_HEIGHT = 1.2  # ogonek: height relative to the height field
-OGONEK_WIDTH = 0.6  # ogonek: width relative to the width field
+OGONEK_WIDTH = 0.4  # ogonek: width relative to the width field
 
 KAPPA = 0.5522847498  # Bézier handle length for circles, relative to the radius
 TILDE_HANDLE_START = 0.33  # Bézier handle length of the slope of the tilde (fraction of a quarter wave) that approximates a sine wave
@@ -558,19 +558,41 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 	return oriented(clean)
 
 
-def ogonekContour(width, height, thinnest, thickest):
-	"""A hook: a stem from y=0 down, curving to the right, ending in a tip that points up."""
-	width = max(width, thinnest + thickest + 20)
+def ogonekContour(width, height, thin, thick):
+	"""
+	One outline, shaped like a c that is open to the right: a thin top, cut horizontally and aligned right with the bounding box
+	(the axis x=0 is its center), from which both edges curve down and to the left into a bowl that is as thick as the thickest
+	on the left, and a tip that comes back up at the right edge of the bounding box, cut horizontally as thin as the thinnest.
+	"""
+	width = max(width, 2.0 * thick + 30.0)
+	right = thin / 2.0
+	left = right - width
+	bottom = -height
+	leftY = -0.55 * height  # the leftmost point of the bowl
+	tipY = -0.42 * height  # the top of the tip
+	bottomX = left + width / 2.0  # the lowest point of the bowl
 	radiusX = width / 2.0
-	radiusY = max(height / 2.0, thinnest + 10)
-	left = -thickest / 2.0
-	centerX = left + radiusX
-	centerY = -height + radiusY
-	innerRadiusX = (width - thinnest - thickest) / 2.0
-	innerCenterX = thickest / 2.0 + innerRadiusX
-	outer = ellipseArc(centerX, centerY, radiusX, radiusY, 180, 360)
-	inner = ellipseArc(innerCenterX, centerY, innerRadiusX, max(radiusY - thinnest, radiusY * 0.1), 360, 180)
-	nodes = [(left, 0.0, False), (left, centerY, False)] + outer[1:] + inner + [(thickest / 2.0, 0.0, False)]
+	leftRadiusY = leftY - bottom
+	tipRadiusY = tipY - bottom
+	# bowl and tip: quarters of ellipses; the inner ones are smaller by the strokes
+	outerLeft = ellipseArc(bottomX, leftY, radiusX, leftRadiusY, 180, 270)
+	outerRight = ellipseArc(bottomX, tipY, radiusX, tipRadiusY, 270, 360)
+	innerRight = ellipseArc(bottomX, tipY, radiusX - thin, max(tipRadiusY - thin, tipRadiusY * 0.1), 360, 270)
+	innerLeft = ellipseArc(bottomX, leftY, radiusX - thick, max(leftRadiusY - thin, leftRadiusY * 0.1), 270, 180)
+
+	# the stem edges leave the top slanting down to the left, flatter than the chord, and reach the bowl going straight down:
+	topLeft, topRight = (right - thin, 0.0), (right, 0.0)
+	outerEnd, innerEnd = (left, leftY), (left + thick, leftY)
+	slant = math.atan2(-leftY, topLeft[0] - left) * 0.6
+	outerReach = 0.4 * math.hypot(topLeft[0] - outerEnd[0], leftY)
+	innerReach = 0.4 * math.hypot(topRight[0] - innerEnd[0], leftY)
+	nodes = [(topLeft[0], topLeft[1], False)]
+	nodes += [(topLeft[0] - outerReach * math.cos(slant), topLeft[1] - outerReach * math.sin(slant), True), (left, leftY - 0.4 * leftY, True)]
+	nodes += outerLeft + outerRight[1:]  # the lowest point of the bowl is in both
+	nodes += [(right - thin, tipY, False)]  # the tip is cut horizontally, between this and the end of the outer edge
+	nodes += innerRight[1:] + innerLeft[1:]
+	nodes += [(innerEnd[0], leftY - 0.4 * leftY, True), (topRight[0] - innerReach * math.cos(slant), topRight[1] - innerReach * math.sin(slant), True)]
+	nodes += [(topRight[0], topRight[1], False)]
 	return [oriented(nodes)]
 
 
