@@ -45,7 +45,6 @@ DEFAULT_ANCHOR_NAMES = ("_top", "top")
 # Width, height and angle are set for the macron, the tilde and the acute; all other marks derive from them:
 ACCENT_HEIGHT = 1.4  # acute, grave, hungarumlaut, circumflex and caron are all this tall, relative to the height field
 HUNGARUMLAUT_SPAN = 0.6  # bounding box of both strokes of the hungarumlaut, relative to the macron width
-BREVE_WIDTH = 1.0  # breve: width relative to the macron width
 BREVE_HEIGHT = 1.0  # breve: height relative to the height field
 TILDE_WIDTH = 1.1  # tilde: width relative to the macron width (its height is the height field)
 RING_DIAMETER = 0.55  # ring: outer diameter relative to the macron width
@@ -713,11 +712,12 @@ def markContours(markName, settings):
 		if markName == "caron":  # the caron is the circumflex upside down
 			contours = [mirrorVertically(contour) for contour in contours]
 	elif markName == "macron":
-		barHeight = max(thinnest, 2.0)  # the macron is as high as the thinnest
+		# the height is between the thinnest (0%) and the thickest (100%), and beyond, if the compensation says so:
+		barHeight = max(thinnest + (thickest - thinnest) * settings["macronThickness"] / 100.0, 2.0)
 		contours = [oriented(rectangle(-width / 2.0, -barHeight / 2.0, width / 2.0, barHeight / 2.0))]
 	elif markName == "breve":
 		outer = settings["breveCurvature"]
-		contours = breveContours(width * BREVE_WIDTH, height * BREVE_HEIGHT, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
+		contours = breveContours(width * settings["breveWidth"] / 100.0, height * BREVE_HEIGHT, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
 	elif markName == "tilde":
 		outer = settings["tildeCurvature"]
 		contours = tildeContours(style, width * TILDE_WIDTH, height, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["tildeClosure"])
@@ -825,6 +825,8 @@ class MarkMaker(mekkaObject):
 	prefDict = {
 		"distance": 160,
 		"width": 380,
+		"breveWidth": 85,
+		"macronThickness": 0,
 		"height": 160,
 		"angle": 20,
 		"addCase": False,
@@ -902,7 +904,7 @@ class MarkMaker(mekkaObject):
 
 		tooltipText = "Thinnest and thickest stroke of the marks, in units. Preset from the first horizontal and vertical stem of the current master. The thickest is at least 1 unit more than the thinnest."
 		makeLabel("strokesLabel", "Strokes", tooltipText)
-		self.thinnestFormatter = addField("thinnest", "thinnest", fallbackThinnest, "Thinnest stroke in units: the height of the macron, the ends of the breve, the crest, trough and both ends of the tilde, the top and bottom of the ring, the bowl of the cedilla and the upstroke of circumflex and caron if they are asymmetric. Smaller than the thickest.", 0, 998)
+		self.thinnestFormatter = addField("thinnest", "thinnest", fallbackThinnest, "Thinnest stroke in units: the height of the macron (at 0% macron thickness), the ends of the breve, the crest, trough and both ends of the tilde, the top and bottom of the ring, the bowl of the cedilla and the upstroke of circumflex and caron if they are asymmetric. Smaller than the thickest.", 0, 998)
 		self.thickestFormatter = addField("thickest", "thickest", fallbackThickest, "Thickest stroke in units: acute, grave, hungarumlaut, the bottom of the breve, the middle of the tilde, the sides of the ring, the stems of cedilla and ogonek, and the downstroke of circumflex and caron if they are asymmetric. At least 1 unit more than the thinnest.", 1, 999)
 		self.w.resetStrokes = UpdateButton("auto", callback=self.resetStrokes)
 		self.w.resetStrokes.setToolTip("Resets thinnest and thickest to the first horizontal and vertical stem of the current master.")
@@ -910,9 +912,14 @@ class MarkMaker(mekkaObject):
 		tooltipText = "Measurements of the marks above the letters. Distance: from the x-height to the center line, on which all of them are vertically centered. Width: of the macron (the other marks derive from it). Height: of the tilde (the others derive from it). Angle: of the acute against the italic angle (grave and hungarumlaut derive from it)."
 		makeLabel("marksLabel", "Marks", tooltipText)
 		addField("distance", "Distance", 160, "Distance from the x-height to the center line, in units: the vertical centers of all marks above the letter sit on this line, so the acute and grave are centered on it, and the other marks with them.", 0)
-		addField("width", "Width", 380, "Width of the macron in units; its height is the thinnest. All other marks derive their width from it: breve, tilde, ring, dieresis, hungarumlaut, cedilla and ogonek. The width of circumflex and caron follows from their angle (only the .narrow ones follow this width).", 20)
+		addField("width", "Width", 380, "Width of the macron in units; its height is between the thinnest and the thickest, see ‘macron thickness’ below. All other marks derive their width from it: breve (times its width compensation), tilde, ring, dieresis, hungarumlaut, cedilla and ogonek. The width of circumflex and caron follows from their angle (only the .narrow ones follow this width).", 20)
 		addField("height", "Height", 160, "Height of the tilde in units, bounding box included. Breve, cedilla and ogonek derive their height from it, and acute, grave, hungarumlaut, circumflex and caron are all the same height, 1.4 times this.", 20)
 		addField("angle", "Angle", 20, "Angle of the acute in degrees, clockwise from vertical, relative to the italic angle: slanted masters slant it further. The grave is its mirror image, and the hungarumlaut has two acutes. In the Vertical style it is the angle of the left segment, in the Horizontal style the stroke leans like this, in the Rotated style the trapezoid is rotated by it.", 0, 60)
+
+		tooltipText = "Compensations of breve and macron. Breve width: relative to the macron width, 100% is as wide as the macron; a breve usually looks better narrower. Macron thickness: between the thinnest (0%) and the thickest (100%) stroke; negative values are thinner than the thinnest, values above 100 are thicker than the thickest."
+		makeLabel("compensateLabel", "Compensate", tooltipText)
+		addField("breveWidth", "% breve width", 85, "Width of the breve relative to the macron width, in percent: 100 is as wide as the macron. A breve usually looks better a bit narrower, so the default is 85. Values above 100 make it wider than the macron.", 10, 300)
+		addField("macronThickness", "% macron thickness", 0, "Height of the macron as a percentage between the thinnest stroke (0) and the thickest stroke (100). Negative values make it thinner than the thinnest, values above 100 thicker than the thickest. The macron is at least 2 units high.", -500, 500)
 
 		tooltipText = "Variants to add. .case: the marks above the capitals, with the _top anchor on the cap height and the Distance, Width, Height and Angle of the .case row. .narrow: dieresis, breve, caron, circumflex and tilde for narrow letters, with the Width of the .narrow row. Legacy marks: grave, acute… as composites of the combining marks, always auto-aligned."
 		makeLabel("addLabel", "Add", tooltipText)
@@ -1044,7 +1051,7 @@ class MarkMaker(mekkaObject):
 		self.w.descriptionText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# the labels end at one x-position:
-		labelNames = ("strokesLabel", "marksLabel", "addLabel", "caseLabel", "narrowLabel", "dotsLabel", "dotSizesLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "apexLabel", "hungarumlautLabel", "tildeLabel", "cedillaLabel", "ogonekLabel")
+		labelNames = ("strokesLabel", "marksLabel", "compensateLabel", "addLabel", "caseLabel", "narrowLabel", "dotsLabel", "dotSizesLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "apexLabel", "hungarumlautLabel", "tildeLabel", "cedillaLabel", "ogonekLabel")
 		widestLabel = "sidebearingLabel"
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
@@ -1053,7 +1060,7 @@ class MarkMaker(mekkaObject):
 			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 		miniLabelNames = (
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
-			"narrowWidthLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel",
+			"narrowWidthLabel", "breveWidthLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel",
 			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "tildeClosureLabel", "cedillaAngleLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
 			"ringCurvatureLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
@@ -1078,6 +1085,7 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[descriptionText]-inset-|",
 			"H:|-inset-[strokesLabel]-gap-[thinnest(fieldWidth)]-tight-[thinnestLabel]-pair-[thickest(fieldWidth)]-tight-[thickestLabel]-gap-[resetStrokes]-(>=inset)-|",
 			"H:|-inset-[marksLabel]-gap-[distance(fieldWidth)]-tight-[distanceLabel]-pair-[width(fieldWidth)]-tight-[widthLabel]-pair-[height(fieldWidth)]-tight-[heightLabel]-pair-[angle(fieldWidth)]-tight-[angleLabel]-(>=inset)-|",
+			"H:|-inset-[compensateLabel]-gap-[breveWidth(fieldWidth)]-tight-[breveWidthLabel]-pair-[macronThickness(fieldWidth)]-tight-[macronThicknessLabel]-(>=inset)-|",
 			"H:|-inset-[addLabel]-gap-[addCase]-gap-[addNarrow]-gap-[addLegacy]-(>=inset)-|",
 			"H:|-inset-[caseLabel]-gap-[caseDistance(fieldWidth)]-tight-[caseDistanceLabel]-pair-[caseWidth(fieldWidth)]-tight-[caseWidthLabel]-pair-[caseHeight(fieldWidth)]-tight-[caseHeightLabel]-pair-[caseAngle(fieldWidth)]-tight-[caseAngleLabel]-(>=inset)-|",
 			"H:|-inset-[narrowLabel]-gap-[narrowWidth(fieldWidth)]-tight-[narrowWidthLabel]-(>=inset)-|",
@@ -1100,7 +1108,7 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[status]-inset-|",
 			"H:|-inset-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
 			(
-				"V:|-inset-[descriptionText(42)]-section-[thinnest]-row-[distance]-row-[addCase]-row-[caseDistance]-row-[narrowWidth]"
+				"V:|-inset-[descriptionText(42)]-section-[thinnest]-row-[distance]-row-[breveWidth]-row-[addCase]-row-[caseDistance]-row-[narrowWidth]"
 				"-section-[dotShape]-row-[dotAccentSize]-row-[ringCurvature]-checkRow-[curvatureText]-section-[style]-row-[chevronAngle]-row-[miter]-row-[hungarumlautUpright]-row-[tildeClosure]-row-[cedillaAngle]-row-[ogonekTip]"
 				"-section-[sidebearing]-row-[italicCompensation]-checkRow-[uprightDots]"
 				"-section-[scope]-section-[overwrite]-checkRow-[backup]-section-[status]-inset-[drawButton]-inset-|"
@@ -1127,6 +1135,7 @@ class MarkMaker(mekkaObject):
 		# everything in a row sits on the vertical center of its field:
 		rowFields = (
 			("thinnest", ("strokesLabel", "thinnestLabel", "thickest", "thickestLabel", "resetStrokes")),
+			("breveWidth", ("compensateLabel", "breveWidthLabel", "macronThickness", "macronThicknessLabel")),
 			("distance", ("marksLabel", "distanceLabel", "width", "widthLabel", "height", "heightLabel", "angle", "angleLabel")),
 			("addCase", ("addLabel", "addNarrow", "addLegacy")),
 			("caseDistance", ("caseLabel", "caseDistanceLabel", "caseWidth", "caseWidthLabel", "caseHeight", "caseHeightLabel", "caseAngle", "caseAngleLabel")),
@@ -1293,6 +1302,8 @@ class MarkMaker(mekkaObject):
 				"distance": self.prefInt("distance"),
 				"width": self.prefInt("width"),
 				"height": self.prefInt("height"),
+				"breveWidth": self.prefFloat("breveWidth"),
+				"macronThickness": self.prefFloat("macronThickness"),
 				"angle": self.prefFloat("angle"),
 				"caseDistance": self.prefInt("caseDistance"),
 				"caseWidth": self.prefInt("caseWidth"),
@@ -1327,7 +1338,7 @@ class MarkMaker(mekkaObject):
 			return None
 		if settings["thinnest"] < 0 or settings["thickest"] < settings["thinnest"] + 1 or settings["sidebearing"] < 0:
 			return None
-		if min(settings["width"], settings["height"], settings["caseWidth"], settings["caseHeight"], settings["narrowWidth"], settings["dotAccentSize"], settings["dotDieresisSize"]) < 1:
+		if min(settings["width"], settings["height"], settings["caseWidth"], settings["caseHeight"], settings["narrowWidth"], settings["dotAccentSize"], settings["dotDieresisSize"], settings["breveWidth"]) < 1:
 			return None
 		if min(settings["distance"], settings["caseDistance"]) < 0 or settings["dotRatio"] <= 0 or settings["dotCurvature"] <= 0:
 			return None
