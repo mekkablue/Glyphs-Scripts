@@ -1021,7 +1021,7 @@ class MarkMaker(mekkaObject):
 		addField("angle", "Angle", 20, "Angle of the acute in degrees, clockwise from vertical, relative to the italic angle: slanted masters slant it further. The grave is its mirror image, and the hungarumlaut has two acutes. In the Vertical style it is the angle of the left segment, in the Horizontal style the stroke leans like this, in the Rotated style the trapezoid is rotated by it.", 0, 60)
 
 		tooltipText = "Compensations of breve and macron. Breve width: relative to the macron width, 100% is as wide as the macron; a breve usually looks better narrower. Macron thickness: between the thinnest (0%) and the thickest (100%) stroke; negative values are thinner than the thinnest, values above 100 are thicker than the thickest."
-		makeLabel("compensateLabel", "Compensate", tooltipText)
+		makeLabel("compensateLabel", "Breve, macron", tooltipText)
 		addField("breveWidth", "% breve width", 85, "Width of the breve relative to the macron width, in percent: 100 is as wide as the macron. A breve usually looks better a bit narrower, so the default is 85. Values above 100 make it wider than the macron.", 10, 300)
 		addField("macronThickness", "% macron thickness", 0, "Height of the macron as a percentage between the thinnest stroke (0) and the thickest stroke (100). Negative values make it thinner than the thinnest, values above 100 thicker than the thickest. The macron is at least 2 units high.", -500, 500)
 
@@ -1230,9 +1230,18 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[status]-inset-|",
 			"H:|-inset-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
 			(
-				"V:|-inset-[descriptionText(42)]-section-[thinnest]-row-[distance]-row-[breveWidth]-row-[addCase]-row-[caseDistance]-row-[narrowWidth]"
-				"-section-[dotShape]-row-[dotAccentSize]-row-[ringCurvature]-checkRow-[curvatureText]-row-[ringContrast]-section-[style]-row-[chevronAngle]-row-[miter]-row-[hungarumlautUpright]-row-[tildeClosure]-row-[handleAngle]-row-[cedillaAngle]-row-[cedillaProportion]-row-[ogonekWidth]"
-				"-section-[sidebearing]-row-[italicCompensation]-checkRow-[uprightDots]"
+				"V:|-inset-[descriptionText(42)]"
+				# general first: strokes, measurements, style, sidebearings, italics
+				"-section-[thinnest]-row-[distance]-row-[style]-row-[sidebearing]-row-[italicCompensation]"
+				# the variants
+				"-section-[addCase]-row-[caseDistance]-row-[narrowWidth]"
+				# curvature of all the round shapes
+				"-section-[ringCurvature]-checkRow-[curvatureText]"
+				# dots
+				"-section-[dotShape]-row-[dotAccentSize]-checkRow-[uprightDots]"
+				# the single marks, specific last: circumflex and caron, double acute, breve and macron, ring, tilde, cedilla, ogonek
+				"-section-[chevronAngle]-row-[miter]-row-[hungarumlautUpright]-row-[breveWidth]-row-[ringContrast]"
+				"-row-[tildeClosure]-row-[handleAngle]-row-[cedillaAngle]-row-[cedillaProportion]-row-[ogonekWidth]"
 				"-section-[scope]-section-[overwrite]-checkRow-[backup]-section-[status]-inset-[drawButton]-inset-|"
 			),
 			"V:[tabButton]-inset-|",
@@ -1241,7 +1250,7 @@ class MarkMaker(mekkaObject):
 			aligned("backup", "scope", "leading"),
 			aligned("clearBackgroundsButton", "backup", "centerY"),
 			aligned("curvatureText", "ringCurvature", "leading"),
-			aligned("uprightDots", "italicCompensation", "leading"),
+			aligned("uprightDots", "dotAccentSize", "leading"),
 			# the mini labels of the columns stand above each other, the dots and the stroke fields too:
 			aligned("caseDistanceLabel", "distanceLabel", "width"),
 			aligned("caseWidthLabel", "widthLabel", "width"),
