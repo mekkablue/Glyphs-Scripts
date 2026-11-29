@@ -49,7 +49,8 @@ BREVE_HEIGHT = 1.0  # breve: height relative to the height field
 TILDE_WIDTH = 1.1  # tilde: width relative to the macron width (its height is the height field)
 RING_DIAMETER = 0.55  # ring: outer diameter relative to the macron width
 DIERESIS_SPAN = 0.7  # dieresis: bounding box of both dots, relative to the macron width
-CEDILLA_HEIGHT = 1.4  # cedilla: height relative to the height field
+CEDILLA_HEIGHT = 1.4  # cedilla: height relative to the height field, only if the master has no descender
+CEDILLA_DEFAULT_SIZE = 0.85  # the default size of the cedilla, as a fraction of the descender
 CEDILLA_WIDTH = 0.5  # cedilla: width relative to the macron width
 OGONEK_HEIGHT = 1.2  # ogonek: height relative to the height field, only if the master has no descender; else it reaches the descender
 OGONEK_WIDTH = 0.4  # ogonek: default width relative to the macron width, at least twice the thickest plus 30 units
@@ -622,18 +623,20 @@ def dieresisContours(span, size, ratio, rounded, curvature):
 	return [dotContour(-distance / 2.0, size, ratio, rounded, curvature), dotContour(distance / 2.0, size, ratio, rounded, curvature)]
 
 
-def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter, curvatureInner, kneeCap=0.0):
+def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter, curvatureInner, kneeCap=0.0, proportion=0.5):
 	"""
 	One outline: a connector that starts `overshoot` above the baseline and leans by the angle, thin at the top and thick at the
 	bottom, that runs into the upper stroke of a bowl (a reversed c). The bowl curves to the right and back, and ends under the
 	connector. At the joint the inner edges (the right edge of the connector and the upper edge of the bowl) run on past their
 	crossing into the other stroke, which makes a triangular overlap, as in the circumflex.
+	The proportion is the height of the joint (the upper edge of the bowl) above the bottom, relative to the height: the larger, the
+	larger the reverse c and the shorter the connector.
 	The knee cap compensation lightens the left joint, where the connector meets the underside of the bowl: its outermost corner is
 	drawn that many units toward the center of the connector, along the underside (at most almost to the center).
 	"""
 	tangent = math.tan(math.radians(angle))
 	top = overshoot
-	radiusY = max(height * 0.3, thin + 10.0)
+	radiusY = min(max(height * proportion / 2.0, thin + 10.0), (height - 20.0) / 2.0)  # the bowl is as high as the proportion says, and leaves some connector
 	innerRadiusY = max(radiusY - thin, radiusY * 0.1)
 	centerY = top - height + radiusY
 	junctionY = centerY + innerRadiusY  # the lower edge of the upper stroke of the bowl: here the connector ends
@@ -803,11 +806,15 @@ def markContours(markName, settings):
 		contours = dieresisContours(width * DIERESIS_SPAN, settings["dotDieresisSize"], settings["dotRatio"], settings["dotShape"] == 0, settings["dotCurvature"])
 	elif markName == "cedilla":
 		outer = settings["cedillaCurvature"]
-		contours = [cedillaContour(width * CEDILLA_WIDTH, height * CEDILLA_HEIGHT, thinnest, thickest, settings["cedillaAngle"], settings["cedillaOvershoot"], outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["kneeCap"])]
+		# the size is a percentage of the depth of the descender (with its overshoot); without a descender metric it is relative to
+		# the height field, where the default size gives the same cedilla as the descender would
+		depth = settings.get("descenderDepth") or height * CEDILLA_HEIGHT / CEDILLA_DEFAULT_SIZE
+		cedillaHeight = settings["cedillaOvershoot"] + depth * settings["cedillaSize"] / 100.0  # from the top, above the baseline, down
+		contours = [cedillaContour(width * CEDILLA_WIDTH, cedillaHeight, thinnest, thickest, settings["cedillaAngle"], settings["cedillaOvershoot"], outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["kneeCap"], settings["cedillaProportion"] / 100.0)]
 		anchorX = settings["cedillaOffset"]  # the anchor is on the thin top of the connector, shifted by the compensation
 	elif markName == "ogonek":
 		ogonekWidth = max(width * OGONEK_WIDTH, 2.0 * thickest + 30.0) * settings["ogonekWidth"] / 100.0  # a percentage of the default width
-		contours = ogonekContour(ogonekWidth, settings.get("ogonekDepth") or height * OGONEK_HEIGHT, thinnest, thickest, settings["ogonekTip"], settings["cedillaOvershoot"], settings["handleCompensation"], settings["opposingHandleCompensation"])
+		contours = ogonekContour(ogonekWidth, settings.get("descenderDepth") or height * OGONEK_HEIGHT, thinnest, thickest, settings["ogonekTip"], settings["cedillaOvershoot"], settings["handleCompensation"], settings["opposingHandleCompensation"])
 		anchorX = thinnest / 2.0  # the _ogonek anchor is on the right end of the top line
 	else:
 		raise ValueError("unknown mark " + markName)
@@ -928,6 +935,8 @@ class MarkMaker(mekkaObject):
 		"cedillaAngle": 0,
 		"cedillaOvershoot": 10,
 		"cedillaOffset": 0,
+		"cedillaProportion": 50,
+		"cedillaSize": 85,
 		"ogonekWidth": 100,
 		"ogonekTip": 100,
 		"ringCurvature": 58,
@@ -1099,6 +1108,9 @@ class MarkMaker(mekkaObject):
 		addField("cedillaAngle", "° angle", 0, "Angle of the connector of the cedilla in degrees from the vertical: its bottom moves to the right, a negative angle to the left. The connector is as thin as the thinnest at the top and as thick as the thickest at the bottom.", -45, 45)
 		addField("cedillaOvershoot", "overshoot", 10, "How far the cedilla starts above the baseline, in units, so that it overlaps the letter. The left end of the top line of the ogonek is moved up by the same amount.", 0, 99)
 		addField("cedillaOffset", "offset", 0, "Compensation: the _bottom anchor sits on the thin top of the connector, and is moved sideways by this many units (negative: to the left). A positive offset moves the cedilla to the left under the letter.", -99, 99)
+		makeLabel("cedillaSecondLabel", "", "The proportion and the size of the cedilla.")
+		addField("cedillaProportion", "% proportion", 50, "Proportion of the cedilla, in percent: the height of the joint, where the connector meets the reverse c, above the bottom of the cedilla, relative to its height. 50 is the default; larger values make the reverse c larger and the connector shorter, smaller values make the connector larger and the reverse c smaller. The reverse c cannot get smaller than its strokes need.", 1, 99)
+		addField("cedillaSize", "% size", 85, "Size of the cedilla, in percent of the depth of the descender of the master, including the overshoot of the descender if it has one: 100 reaches down to the descender. The default of 85 gives about the cedilla of earlier versions. The cedilla starts above the baseline by its overshoot, so the bottom is at the percentage of the descender.", 10, 200)
 
 		tooltipText = "Distance between the mark and the edge of the glyph, on each side, in units. The left one is a metric key =n, the right one is =|."
 		makeLabel("sidebearingLabel", "Sidebearings", tooltipText)
@@ -1144,7 +1156,7 @@ class MarkMaker(mekkaObject):
 		self.w.descriptionText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# the labels end at one x-position:
-		labelNames = ("strokesLabel", "marksLabel", "compensateLabel", "addLabel", "caseLabel", "narrowLabel", "dotsLabel", "dotSizesLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "apexLabel", "hungarumlautLabel", "ringLabel", "tildeLabel", "handlesLabel", "cedillaLabel", "ogonekLabel")
+		labelNames = ("strokesLabel", "marksLabel", "compensateLabel", "addLabel", "caseLabel", "narrowLabel", "dotsLabel", "dotSizesLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "apexLabel", "hungarumlautLabel", "ringLabel", "tildeLabel", "handlesLabel", "cedillaLabel", "cedillaSecondLabel", "ogonekLabel")
 		widestLabel = "sidebearingLabel"
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
@@ -1154,7 +1166,7 @@ class MarkMaker(mekkaObject):
 		miniLabelNames = (
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
 			"narrowWidthLabel", "breveWidthLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel", "ogonekWidthLabel",
-			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "tildeClosureLabel", "handleCompensationLabel", "opposingHandleCompensationLabel", "cedillaAngleLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
+			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "tildeClosureLabel", "handleCompensationLabel", "opposingHandleCompensationLabel", "cedillaAngleLabel", "cedillaProportionLabel", "cedillaSizeLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
 			"ringCurvatureLabel", "ringContrastLabel", "ringThicknessLabel", "ringSizeLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
 		for labelName in miniLabelNames:
@@ -1193,6 +1205,7 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[hungarumlautLabel]-gap-[hungarumlautUpright(fieldWidth)]-tight-[hungarumlautUprightLabel]-pair-[hungarumlautRightUpright(fieldWidth)]-tight-[hungarumlautRightUprightLabel]-(>=inset)-|",
 			"H:|-inset-[tildeLabel]-gap-[tildeClosure(fieldWidth)]-tight-[tildeClosureLabel]-(>=inset)-|",
 			"H:|-inset-[handlesLabel]-gap-[handleCompensation(fieldWidth)]-tight-[handleCompensationLabel]-pair-[opposingHandleCompensation(fieldWidth)]-tight-[opposingHandleCompensationLabel]-(>=inset)-|",
+			"H:|-inset-[cedillaSecondLabel]-gap-[cedillaProportion(fieldWidth)]-tight-[cedillaProportionLabel]-pair-[cedillaSize(fieldWidth)]-tight-[cedillaSizeLabel]-(>=inset)-|",
 			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-pair-[cedillaOffset(fieldWidth)]-tight-[cedillaOffsetLabel]-(>=inset)-|",
 			"H:|-inset-[ogonekLabel]-gap-[ogonekWidth(fieldWidth)]-tight-[ogonekWidthLabel]-pair-[ogonekShortLabel]-gap-[ogonekTip(>=100)]-gap-[ogonekFullLabel]-inset-|",
 			"H:[uprightDots]-(>=inset)-|",
@@ -1204,7 +1217,7 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
 			(
 				"V:|-inset-[descriptionText(42)]-section-[thinnest]-row-[distance]-row-[breveWidth]-row-[addCase]-row-[caseDistance]-row-[narrowWidth]"
-				"-section-[dotShape]-row-[dotAccentSize]-row-[ringCurvature]-checkRow-[curvatureText]-row-[ringContrast]-section-[style]-row-[chevronAngle]-row-[miter]-row-[hungarumlautUpright]-row-[tildeClosure]-row-[handleCompensation]-row-[cedillaAngle]-row-[ogonekWidth]"
+				"-section-[dotShape]-row-[dotAccentSize]-row-[ringCurvature]-checkRow-[curvatureText]-row-[ringContrast]-section-[style]-row-[chevronAngle]-row-[miter]-row-[hungarumlautUpright]-row-[tildeClosure]-row-[handleCompensation]-row-[cedillaAngle]-row-[cedillaProportion]-row-[ogonekWidth]"
 				"-section-[sidebearing]-row-[italicCompensation]-checkRow-[uprightDots]"
 				"-section-[scope]-section-[overwrite]-checkRow-[backup]-section-[status]-inset-[drawButton]-inset-|"
 			),
@@ -1246,6 +1259,7 @@ class MarkMaker(mekkaObject):
 			("tildeClosure", ("tildeLabel", "tildeClosureLabel")),
 			("handleCompensation", ("handlesLabel", "handleCompensationLabel", "opposingHandleCompensation", "opposingHandleCompensationLabel")),
 			("ogonekWidth", ("ogonekLabel", "ogonekWidthLabel", "ogonekShortLabel", "ogonekTip", "ogonekFullLabel")),
+			("cedillaProportion", ("cedillaSecondLabel", "cedillaProportionLabel", "cedillaSize", "cedillaSizeLabel")),
 			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel", "cedillaOffset", "cedillaOffsetLabel")),
 			("sidebearing", ("sidebearingLabel", "sidebearingText")),
 			("italicCompensation", ("italicLabel", "italicText")),
@@ -1423,6 +1437,8 @@ class MarkMaker(mekkaObject):
 				"cedillaAngle": self.prefFloat("cedillaAngle"),
 				"cedillaOvershoot": self.prefFloat("cedillaOvershoot"),
 				"cedillaOffset": self.prefFloat("cedillaOffset"),
+				"cedillaProportion": self.prefFloat("cedillaProportion"),
+				"cedillaSize": self.prefFloat("cedillaSize"),
 				"ogonekWidth": self.prefFloat("ogonekWidth"),
 				"ogonekTip": min(max(self.prefFloat("ogonekTip") / 100.0, 0.05), 1.0),
 				"ringCurvature": self.prefFloat("ringCurvature"),
@@ -1441,7 +1457,7 @@ class MarkMaker(mekkaObject):
 			return None
 		if settings["thinnest"] < 0 or settings["thickest"] < settings["thinnest"] + 1 or settings["sidebearing"] < 0:
 			return None
-		if min(settings["width"], settings["height"], settings["caseWidth"], settings["caseHeight"], settings["narrowWidth"], settings["dotAccentSize"], settings["dotDieresisSize"], settings["breveWidth"], settings["ogonekWidth"], settings["ringSize"]) < 1:
+		if min(settings["width"], settings["height"], settings["caseWidth"], settings["caseHeight"], settings["narrowWidth"], settings["dotAccentSize"], settings["dotDieresisSize"], settings["breveWidth"], settings["ogonekWidth"], settings["ringSize"], settings["cedillaSize"]) < 1 or not 1 <= settings["cedillaProportion"] <= 99:
 			return None
 		if min(settings["distance"], settings["caseDistance"]) < 0 or settings["dotRatio"] <= 0 or settings["dotCurvature"] <= 0:
 			return None
@@ -1471,10 +1487,10 @@ class MarkMaker(mekkaObject):
 		if capHeight is None and settings["addCase"]:
 			return None, "no cap height metric for the .case marks"
 		italicAngle = master.italicAngle + settings["italicCompensation"] if master.italicAngle else 0.0  # upright masters stay upright
-		# the ogonek reaches down to the descender of the master, plus the overshoot of the descender if it has one:
+		# the ogonek reaches down to the descender of the master (the cedilla by a percentage of it), plus the overshoot of the descender if it has one:
 		descender = metricPosition(font, master, GSMetricsTypeDescender, withOvershoot=True)
-		ogonekDepth = -descender if descender is not None and descender < 0 else None  # without a descender, the height field decides
-		return {"xHeight": xHeight, "capHeight": capHeight, "italicAngle": italicAngle, "ogonekDepth": ogonekDepth}, None
+		descenderDepth = -descender if descender is not None and descender < 0 else None  # without a descender, the height field decides
+		return {"xHeight": xHeight, "capHeight": capHeight, "italicAngle": italicAngle, "descenderDepth": descenderDepth}, None
 
 	def markSettings(self, settings, variant):
 		"""The values of the geometry functions for the base marks, the .case marks or the .narrow marks."""
@@ -1556,7 +1572,7 @@ class MarkMaker(mekkaObject):
 						referenceY, distance = plan["capHeight"], settings["caseDistance"]
 					else:
 						referenceY, distance = plan["xHeight"], settings["distance"]
-					contours, width, anchors = placedMark(legacyName, dict(markSettings, ogonekDepth=plan["ogonekDepth"]), referenceY, distance, plan["italicAngle"], settings["sidebearing"], position)
+					contours, width, anchors = placedMark(legacyName, dict(markSettings, descenderDepth=plan["descenderDepth"]), referenceY, distance, plan["italicAngle"], settings["sidebearing"], position)
 					layer.shapes = None
 					for contour in contours:
 						layer.shapes.append(pathFromContour(contour))
