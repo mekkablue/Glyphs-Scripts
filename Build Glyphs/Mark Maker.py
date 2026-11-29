@@ -155,6 +155,18 @@ def bounds(contours):
 	return min(xs), min(ys), max(xs), max(ys)
 
 
+def outlinePoints(contour, steps=16):
+	"""The points of the contour with the curves flattened, for tests like pointInPolygon()."""
+	points = []
+	for start, offcurves, end in segmentsOf(contour):
+		points.append((start[0], start[1]))
+		if len(offcurves) == 2:
+			for step in range(1, steps):
+				t = step / float(steps)
+				points.append((cubicValue(start[0], offcurves[0][0], offcurves[1][0], end[0], t), cubicValue(start[1], offcurves[0][1], offcurves[1][1], end[1], t)))
+	return points
+
+
 def signedArea(contour):
 	"""Area of the contour (positive: counterclockwise), curves flattened."""
 	points = []
@@ -486,7 +498,9 @@ def dieresisContours(span, size, ratio, rounded, curvature):
 def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter, curvatureInner):
 	"""
 	One outline: a connector that starts `overshoot` above the baseline and leans by the angle, thin at the top and thick at the
-	bottom, that runs into the upper stroke of a bowl. The bowl curves to the right and back, and ends under the connector.
+	bottom, that runs into the upper stroke of a bowl (a reversed c). The bowl curves to the right and back, and ends under the
+	connector. At the joint the inner edges (the right edge of the connector and the upper edge of the bowl) run on past their
+	crossing into the other stroke, which makes a triangular overlap, as in the circumflex.
 	"""
 	tangent = math.tan(math.radians(angle))
 	top = overshoot
@@ -499,16 +513,18 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 	left = min(topCenterX - thin / 2.0, junctionCenterX - thick / 2.0)
 	radiusX = max(width - (junctionCenterX - left), thick + 20.0)
 	innerRadiusX = max(radiusX - thick, radiusX * 0.1)
-	topLeft, topRight = (topCenterX - thin / 2.0, top), (topCenterX + thin / 2.0, top)
-	junctionLeft, junctionRight = (junctionCenterX - thick / 2.0, junctionY), (junctionCenterX + thick / 2.0, junctionY)
-	edge = (junctionRight[0] - topRight[0], junctionRight[1] - topRight[1])  # the right edge of the connector
+	topLeft, topRight = (topCenterX - thin / 2.0, top, False), (topCenterX + thin / 2.0, top, False)
+	junctionLeft, junctionRight = (junctionCenterX - thick / 2.0, junctionY, False), (junctionCenterX + thick / 2.0, junctionY)
+	edge = (junctionRight[0] - topRight[0], junctionRight[1] - topRight[1])  # the right edge of the connector, downward
+
+	def outerPoint(degrees):
+		return (junctionCenterX + radiusX * math.cos(math.radians(degrees)), centerY + radiusY * math.sin(math.radians(degrees)))
 
 	def side(degrees):
-		x = junctionCenterX + radiusX * math.cos(math.radians(degrees))
-		y = centerY + radiusY * math.sin(math.radians(degrees))
+		x, y = outerPoint(degrees)
 		return edge[0] * (y - topRight[1]) - edge[1] * (x - topRight[0])
 
-	# the outer arc ends where the right edge of the connector meets it:
+	# the outer arc meets the right edge of the connector here, in the inner corner of the joint:
 	low, high = 0.0, 90.0
 	if side(low) * side(high) < 0:
 		for _ in range(40):
@@ -522,7 +538,24 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 		meeting = 60.0
 	inner = ellipseArc(junctionCenterX, centerY, innerRadiusX, innerRadiusY, 90, -90, curvatureInner)
 	outer = ellipseArc(junctionCenterX, centerY, radiusX, radiusY, -90, meeting, curvatureOuter)
-	return oriented([(topLeft[0], topLeft[1], False), (junctionLeft[0], junctionLeft[1], False)] + inner + outer + [(topRight[0], topRight[1], False)])
+	clean = [topLeft, junctionLeft] + inner + outer + [(topRight[0], topRight[1], False)]
+
+	# the overlap: the outer arc runs on into the connector, the right edge runs on into the bowl, and a line joins their ends.
+	# Both ends must stay inside the shape, so they are shortened until they do:
+	cleanPolygon = outlinePoints(clean)
+	corner = outerPoint(meeting)
+	direction = unit(edge)
+	extra, reach = 14.0, 0.6 * thin
+	for _ in range(24):
+		arcEnd = outerPoint(min(meeting + extra, 90.0))
+		edgeEnd = (corner[0] + direction[0] * reach, corner[1] + direction[1] * reach)
+		middle = ((arcEnd[0] + edgeEnd[0]) / 2.0, (arcEnd[1] + edgeEnd[1]) / 2.0)
+		if pointInPolygon(arcEnd, cleanPolygon) and pointInPolygon(edgeEnd, cleanPolygon) and pointInPolygon(middle, cleanPolygon):
+			outer = ellipseArc(junctionCenterX, centerY, radiusX, radiusY, -90, min(meeting + extra, 90.0), curvatureOuter)
+			return oriented([topLeft, junctionLeft] + inner + outer + [(edgeEnd[0], edgeEnd[1], False), (topRight[0], topRight[1], False)])
+		extra *= 0.8
+		reach *= 0.8
+	return oriented(clean)
 
 
 def ogonekContour(width, height, thinnest, thickest):
@@ -583,6 +616,7 @@ def markContours(markName, settings):
 	elif markName == "cedilla":
 		outer = settings["cedillaCurvature"]
 		contours = [cedillaContour(width * CEDILLA_WIDTH, height * CEDILLA_HEIGHT, thinnest, thickest, settings["cedillaAngle"], settings["cedillaOvershoot"], outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)]
+		anchorX = settings["cedillaOffset"]  # the anchor is on the thin top of the connector, shifted by the compensation
 	elif markName == "ogonek":
 		contours = ogonekContour(width * OGONEK_WIDTH, height * OGONEK_HEIGHT, thinnest, thickest)
 	else:
@@ -700,6 +734,7 @@ class MarkMaker(mekkaObject):
 		"hungarumlautRightUpright": 2,
 		"cedillaAngle": 0,
 		"cedillaOvershoot": 10,
+		"cedillaOffset": 0,
 		"ringCurvature": 58,
 		"cedillaCurvature": 58,
 		"tildeCurvature": 36,
@@ -828,10 +863,11 @@ class MarkMaker(mekkaObject):
 		addField("hungarumlautUpright", "° more upright", 4, "Angle compensation: both strokes of the hungarumlaut are this many degrees more upright than the acute, so that the pair does not look as if it were falling over.", 0, 30)
 		addField("hungarumlautRightUpright", "° right more upright", 2, "Shape compensation: the right stroke of the hungarumlaut is this many degrees more upright than the left one.", 0, 30)
 
-		tooltipText = "The connector of the cedilla and its start above the baseline."
+		tooltipText = "The cedilla: the lean of its connector, how far it starts above the baseline, and a sideways offset of its anchor."
 		makeLabel("cedillaLabel", "Cedilla", tooltipText)
 		addField("cedillaAngle", "° angle", 0, "Angle of the connector of the cedilla in degrees from the vertical: its bottom moves to the right, a negative angle to the left. The connector is as thin as the thinnest at the top and as thick as the thickest at the bottom.", -45, 45)
 		addField("cedillaOvershoot", "overshoot", 10, "How far the cedilla starts above the baseline, in units, so that it overlaps the letter.", 0, 99)
+		addField("cedillaOffset", "offset", 0, "Compensation: the _bottom anchor sits on the thin top of the connector, and is moved sideways by this many units (negative: to the left). A positive offset moves the cedilla to the left under the letter.", -99, 99)
 
 		tooltipText = "Distance between the mark and the edge of the glyph, on each side, in units. The left one is a metric key =n, the right one is =|."
 		makeLabel("sidebearingLabel", "Sidebearings", tooltipText)
@@ -887,7 +923,7 @@ class MarkMaker(mekkaObject):
 		miniLabelNames = (
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
 			"narrowWidthLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel",
-			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "cedillaAngleLabel", "cedillaOvershootLabel",
+			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "cedillaAngleLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
 			"ringCurvatureLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
 		for labelName in miniLabelNames:
@@ -921,7 +957,7 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[contrastLabel]-gap-[chevronAngle(fieldWidth)]-tight-[chevronAngleLabel]-pair-[symmetricLabel]-gap-[asymmetry(>=100)]-gap-[asymmetricLabel]-inset-|",
 			"H:|-inset-[apexLabel]-gap-[miter(fieldWidth)]-tight-[miterLabel]-pair-[kneeCap(fieldWidth)]-tight-[kneeCapLabel]-(>=inset)-|",
 			"H:|-inset-[hungarumlautLabel]-gap-[hungarumlautUpright(fieldWidth)]-tight-[hungarumlautUprightLabel]-pair-[hungarumlautRightUpright(fieldWidth)]-tight-[hungarumlautRightUprightLabel]-(>=inset)-|",
-			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-(>=inset)-|",
+			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-pair-[cedillaOffset(fieldWidth)]-tight-[cedillaOffsetLabel]-(>=inset)-|",
 			"H:[uprightDots]-(>=inset)-|",
 			"H:|-inset-[sidebearingLabel]-gap-[sidebearing(fieldWidth)]-gap-[sidebearingText]-(>=inset)-|",
 			"H:|-inset-[italicLabel]-gap-[italicCompensation(fieldWidth)]-gap-[italicText]-(>=inset)-|",
@@ -968,7 +1004,7 @@ class MarkMaker(mekkaObject):
 			("chevronAngle", ("contrastLabel", "chevronAngleLabel", "symmetricLabel", "asymmetry", "asymmetricLabel")),
 			("miter", ("apexLabel", "miterLabel", "kneeCap", "kneeCapLabel")),
 			("hungarumlautUpright", ("hungarumlautLabel", "hungarumlautUprightLabel", "hungarumlautRightUpright", "hungarumlautRightUprightLabel")),
-			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel")),
+			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel", "cedillaOffset", "cedillaOffsetLabel")),
 			("sidebearing", ("sidebearingLabel", "sidebearingText")),
 			("italicCompensation", ("italicLabel", "italicText")),
 			("scope", ("scopeLabel", )),
@@ -1142,6 +1178,7 @@ class MarkMaker(mekkaObject):
 				"hungarumlautRightUpright": self.prefFloat("hungarumlautRightUpright"),
 				"cedillaAngle": self.prefFloat("cedillaAngle"),
 				"cedillaOvershoot": self.prefFloat("cedillaOvershoot"),
+				"cedillaOffset": self.prefFloat("cedillaOffset"),
 				"ringCurvature": self.prefFloat("ringCurvature"),
 				"cedillaCurvature": self.prefFloat("cedillaCurvature"),
 				"tildeCurvature": self.prefFloat("tildeCurvature"),
