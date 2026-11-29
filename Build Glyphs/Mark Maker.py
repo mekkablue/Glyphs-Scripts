@@ -6,7 +6,7 @@ Draws the 13 combining marks that correspond to the legacy marks (gravecomb, acu
 import math
 import vanilla
 from mekkablue import mekkaObject, newGlyphWithName, newAnchorWithName, UpdateButton, SteppingEditText, integerFormatter, decimalFormatter, fontFileName, makeWindowResizable
-from GlyphsApp import Glyphs, GSPath, GSNode, GSComponent, GSLINE, GSCURVE, GSOFFCURVE, GSMetricsTypeCapHeight, GSMetricsTypexHeight, Message
+from GlyphsApp import Glyphs, GSPath, GSNode, GSComponent, GSLINE, GSCURVE, GSOFFCURVE, GSMetricsTypeCapHeight, GSMetricsTypeDescender, GSMetricsTypexHeight, Message
 from AppKit import (
 	NSAlert,
 	NSAlertFirstButtonReturn,
@@ -51,7 +51,7 @@ RING_DIAMETER = 0.55  # ring: outer diameter relative to the macron width
 DIERESIS_SPAN = 0.7  # dieresis: bounding box of both dots, relative to the macron width
 CEDILLA_HEIGHT = 1.4  # cedilla: height relative to the height field
 CEDILLA_WIDTH = 0.5  # cedilla: width relative to the macron width
-OGONEK_HEIGHT = 1.2  # ogonek: height relative to the height field
+OGONEK_HEIGHT = 1.2  # ogonek: height relative to the height field, only if the master has no descender; else it reaches the descender
 OGONEK_WIDTH = 0.4  # ogonek: width relative to the macron width
 
 KAPPA = 0.5522847498  # Bézier handle length for circles, relative to the radius
@@ -670,13 +670,15 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 	return oriented(clean)
 
 
-def ogonekContour(width, height, thin, thick, tip=1.0, overshoot=0.0):
+def ogonekContour(width, height, thin, thick, tip=1.0, overshoot=0.0, compensation=0.0):
 	"""
 	One outline, shaped like a c that is open to the right: a thin top, cut horizontally and aligned right with the bounding box
 	(the axis x=0 is its center), from which both edges curve down and to the left into a bowl that is as thick as the thickest
 	on the left, and a tip that comes back up at the right edge of the bounding box, cut horizontally as thin as the thinnest.
 	The right end of the top line is on the baseline (the _ogonek anchor is there), the left end is `overshoot` units above it, as
 	in the cedilla, so that the top line slants.
+	The handle angle compensation turns the handle at the end of the outer curve at the tip, away from the one of the inner curve,
+	and adjusts its length so that the curvature at the lowest point stays, as in the tilde.
 	The curves at the bottom right can be cut off at the parameter `tip` (1 is the full tip): the outer one at tip, the inner one,
 	which runs the other way, at 1 - tip. Then both are stretched to the right edge of the bounding box, the inner one a bit more, so
 	that the straight line that connects the cuts is as long as the thinnest.
@@ -715,6 +717,8 @@ def ogonekContour(width, height, thin, thick, tip=1.0, overshoot=0.0):
 	# the cut curves are stretched to the right edge of the bounding box; the inner one a bit more, to where the straight cut
 	# between the two is as long as the thinnest (it gets as steep as it has to be for that):
 	outerKept = stretched(outerKept, (right - bottomX) / max(outerKept[3][0] - bottomX, 1e-6))
+	if compensation:
+		outerKept[2] = turnedHandle(outerKept[3], outerKept[2], compensation)  # the handle at the end of the outer curve
 	across = math.sqrt(max(thin ** 2 - (innerKept[0][1] - outerKept[3][1]) ** 2, 0.0))
 	innerKept = stretched(innerKept, max(outerKept[3][0] - across - bottomX, 1e-6) / max(innerKept[0][0] - bottomX, 1e-6))
 	nodes += outerLeft  # up to the lowest point of the bowl
@@ -762,7 +766,7 @@ def markContours(markName, settings):
 		contours = breveContours(width * settings["breveWidth"] / 100.0, height * BREVE_HEIGHT, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
 	elif markName == "tilde":
 		outer = settings["tildeCurvature"]
-		contours = tildeContours(style, width * TILDE_WIDTH, height, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["tildeClosure"], settings["tildeCompensation"])
+		contours = tildeContours(style, width * TILDE_WIDTH, height, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["tildeClosure"], settings["handleCompensation"])
 	elif markName == "ring":
 		outer = settings["ringCurvature"]
 		contours = ringContours(width * RING_DIAMETER, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
@@ -775,7 +779,7 @@ def markContours(markName, settings):
 		contours = [cedillaContour(width * CEDILLA_WIDTH, height * CEDILLA_HEIGHT, thinnest, thickest, settings["cedillaAngle"], settings["cedillaOvershoot"], outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)]
 		anchorX = settings["cedillaOffset"]  # the anchor is on the thin top of the connector, shifted by the compensation
 	elif markName == "ogonek":
-		contours = ogonekContour(width * OGONEK_WIDTH, height * OGONEK_HEIGHT, thinnest, thickest, settings["ogonekTip"], settings["cedillaOvershoot"])
+		contours = ogonekContour(width * OGONEK_WIDTH, settings.get("ogonekDepth") or height * OGONEK_HEIGHT, thinnest, thickest, settings["ogonekTip"], settings["cedillaOvershoot"], settings["handleCompensation"])
 		anchorX = thinnest / 2.0  # the _ogonek anchor is on the right end of the top line
 	else:
 		raise ValueError("unknown mark " + markName)
@@ -824,11 +828,12 @@ def placedMark(markName, settings, referenceY, distance, italicAngle, sidebearin
 # Glyphs helpers
 # ------------------------------------------------------------------------------
 
-def metricPosition(font, master, metricType):
-	"""Returns the position of the (unfiltered) metric of that type in the master, or None."""
+def metricPosition(font, master, metricType, withOvershoot=False):
+	"""Returns the position of the (unfiltered) metric of that type in the master, plus its overshoot if wanted, or None."""
 	for metric in font.metrics:
 		if metric.type == metricType and metric.filter is None:
-			return master.metrics[metric.id].position
+			metricValue = master.metrics[metric.id]
+			return metricValue.position + (metricValue.overshoot if withOvershoot else 0)
 	return None
 
 
@@ -900,7 +905,7 @@ class MarkMaker(mekkaObject):
 		"cedillaCurvature": 58,
 		"tildeCurvature": 36,
 		"tildeClosure": 0,
-		"tildeCompensation": 0,
+		"handleCompensation": 0,
 		"breveCurvature": 58,
 		"uprightDots": True,
 		"sidebearing": 50,
@@ -956,7 +961,7 @@ class MarkMaker(mekkaObject):
 		makeLabel("marksLabel", "Marks", tooltipText)
 		addField("distance", "Distance", 160, "Distance from the x-height to the center line, in units: the vertical centers of all marks above the letter sit on this line, so the acute and grave are centered on it, and the other marks with them.", 0)
 		addField("width", "Width", 380, "Width of the macron in units; its height is between the thinnest and the thickest, see ‘macron thickness’ below. All other marks derive their width from it: breve (times its width compensation), tilde, ring, dieresis, hungarumlaut, cedilla and ogonek. The width of circumflex and caron follows from their angle (only the .narrow ones follow this width).", 20)
-		addField("height", "Height", 160, "Height of the tilde in units, bounding box included. Breve, cedilla and ogonek derive their height from it, and acute, grave, hungarumlaut, circumflex and caron are all the same height, 1.4 times this.", 20)
+		addField("height", "Height", 160, "Height of the tilde in units, bounding box included. Breve and cedilla derive their height from it (the ogonek reaches the descender), and acute, grave, hungarumlaut, circumflex and caron are all the same height, 1.4 times this.", 20)
 		addField("angle", "Angle", 20, "Angle of the acute in degrees, clockwise from vertical, relative to the italic angle: slanted masters slant it further. The grave is its mirror image, and the hungarumlaut has two acutes. In the Vertical style it is the angle of the left segment, in the Horizontal style the stroke leans like this, in the Rotated style the trapezoid is rotated by it.", 0, 60)
 
 		tooltipText = "Compensations of breve and macron. Breve width: relative to the macron width, 100% is as wide as the macron; a breve usually looks better narrower. Macron thickness: between the thinnest (0%) and the thickest (100%) stroke; negative values are thinner than the thinnest, values above 100 are thicker than the thickest."
@@ -1040,10 +1045,13 @@ class MarkMaker(mekkaObject):
 		self.w.ogonekFullLabel = vanilla.TextBox("auto", "full tip", sizeStyle="small")
 		self.w.ogonekFullLabel.setToolTip(tooltipText)
 
-		tooltipText = "The tilde: how far its right end is above its left end, and how its end handles turn."
+		tooltipText = "The tilde: how far its right end is above its left end."
 		makeLabel("tildeLabel", "Tilde", tooltipText)
 		addField("tildeClosure", "closure", 0, "Closure of the tilde, in units: the distance between the vertical centers of its ends. 0 puts both ends at the same height, a positive value puts the right end above the left end, a negative value below it, as far as the shape allows. Crest, trough and middle stay where they are.", -150, 150)
-		addField("tildeCompensation", "° curve compensation", 0, "Curve compensation of the tilde, in degrees: the outermost handles of the top left and of the bottom right curve, the ones at the end cuts, turn this many degrees away from the handle at the same end cut on the other edge. 0 keeps them parallel. The turned handles get a new length that keeps the curvature of the crest and of the trough, and the green nodes are G2-harmonized afterwards. Negative values turn them toward the other handle.", -45, 45)
+
+		tooltipText = "Handle angle compensation, in degrees. Tilde: the outermost handles of the top left and of the bottom right curve, the ones at the end cuts, turn away from the handle at the same end cut on the other edge. Ogonek: the handle at the end of the outer curve at the tip turns away from the one of the inner curve. 0 keeps them parallel."
+		makeLabel("handlesLabel", "Handles", tooltipText)
+		addField("handleCompensation", "° handle angle compensation", 0, "Handle angle compensation of tilde and ogonek, in degrees. Tilde: the outermost handles of the top left and of the bottom right curve, the ones at the end cuts, turn this many degrees away from the handle at the same end cut on the other edge. Ogonek: the handle at the end of the outer curve at the tip turns this many degrees away from the one of the inner curve. 0 keeps them parallel. The turned handles get a new length that keeps the curvature at the other end of the curve (the crest, the trough, the lowest point of the bowl), and the green nodes are G2-harmonized afterwards. Negative values turn them toward the other handle.", -45, 45)
 
 		tooltipText = "The cedilla: the lean of its connector, how far it starts above the baseline, and a sideways offset of its anchor."
 		makeLabel("cedillaLabel", "Cedilla", tooltipText)
@@ -1095,7 +1103,7 @@ class MarkMaker(mekkaObject):
 		self.w.descriptionText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# the labels end at one x-position:
-		labelNames = ("strokesLabel", "marksLabel", "compensateLabel", "addLabel", "caseLabel", "narrowLabel", "dotsLabel", "dotSizesLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "apexLabel", "hungarumlautLabel", "tildeLabel", "cedillaLabel", "ogonekLabel")
+		labelNames = ("strokesLabel", "marksLabel", "compensateLabel", "addLabel", "caseLabel", "narrowLabel", "dotsLabel", "dotSizesLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "apexLabel", "hungarumlautLabel", "tildeLabel", "handlesLabel", "cedillaLabel", "ogonekLabel")
 		widestLabel = "sidebearingLabel"
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
@@ -1105,7 +1113,7 @@ class MarkMaker(mekkaObject):
 		miniLabelNames = (
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
 			"narrowWidthLabel", "breveWidthLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel",
-			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "tildeClosureLabel", "tildeCompensationLabel", "cedillaAngleLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
+			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "tildeClosureLabel", "handleCompensationLabel", "cedillaAngleLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
 			"ringCurvatureLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
 		for labelName in miniLabelNames:
@@ -1141,7 +1149,8 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[contrastLabel]-gap-[chevronAngle(fieldWidth)]-tight-[chevronAngleLabel]-pair-[symmetricLabel]-gap-[asymmetry(>=100)]-gap-[asymmetricLabel]-inset-|",
 			"H:|-inset-[apexLabel]-gap-[miter(fieldWidth)]-tight-[miterLabel]-pair-[kneeCap(fieldWidth)]-tight-[kneeCapLabel]-(>=inset)-|",
 			"H:|-inset-[hungarumlautLabel]-gap-[hungarumlautUpright(fieldWidth)]-tight-[hungarumlautUprightLabel]-pair-[hungarumlautRightUpright(fieldWidth)]-tight-[hungarumlautRightUprightLabel]-(>=inset)-|",
-			"H:|-inset-[tildeLabel]-gap-[tildeClosure(fieldWidth)]-tight-[tildeClosureLabel]-pair-[tildeCompensation(fieldWidth)]-tight-[tildeCompensationLabel]-(>=inset)-|",
+			"H:|-inset-[tildeLabel]-gap-[tildeClosure(fieldWidth)]-tight-[tildeClosureLabel]-(>=inset)-|",
+			"H:|-inset-[handlesLabel]-gap-[handleCompensation(fieldWidth)]-tight-[handleCompensationLabel]-(>=inset)-|",
 			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-pair-[cedillaOffset(fieldWidth)]-tight-[cedillaOffsetLabel]-(>=inset)-|",
 			"H:|-inset-[ogonekLabel]-gap-[ogonekShortLabel]-gap-[ogonekTip(>=100)]-gap-[ogonekFullLabel]-inset-|",
 			"H:[uprightDots]-(>=inset)-|",
@@ -1153,7 +1162,7 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
 			(
 				"V:|-inset-[descriptionText(42)]-section-[thinnest]-row-[distance]-row-[breveWidth]-row-[addCase]-row-[caseDistance]-row-[narrowWidth]"
-				"-section-[dotShape]-row-[dotAccentSize]-row-[ringCurvature]-checkRow-[curvatureText]-section-[style]-row-[chevronAngle]-row-[miter]-row-[hungarumlautUpright]-row-[tildeClosure]-row-[cedillaAngle]-row-[ogonekTip]"
+				"-section-[dotShape]-row-[dotAccentSize]-row-[ringCurvature]-checkRow-[curvatureText]-section-[style]-row-[chevronAngle]-row-[miter]-row-[hungarumlautUpright]-row-[tildeClosure]-row-[handleCompensation]-row-[cedillaAngle]-row-[ogonekTip]"
 				"-section-[sidebearing]-row-[italicCompensation]-checkRow-[uprightDots]"
 				"-section-[scope]-section-[overwrite]-checkRow-[backup]-section-[status]-inset-[drawButton]-inset-|"
 			),
@@ -1191,7 +1200,8 @@ class MarkMaker(mekkaObject):
 			("chevronAngle", ("contrastLabel", "chevronAngleLabel", "symmetricLabel", "asymmetry", "asymmetricLabel")),
 			("miter", ("apexLabel", "miterLabel", "kneeCap", "kneeCapLabel")),
 			("hungarumlautUpright", ("hungarumlautLabel", "hungarumlautUprightLabel", "hungarumlautRightUpright", "hungarumlautRightUprightLabel")),
-			("tildeClosure", ("tildeLabel", "tildeClosureLabel", "tildeCompensation", "tildeCompensationLabel")),
+			("tildeClosure", ("tildeLabel", "tildeClosureLabel")),
+			("handleCompensation", ("handlesLabel", "handleCompensationLabel")),
 			("ogonekTip", ("ogonekLabel", "ogonekShortLabel", "ogonekFullLabel")),
 			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel", "cedillaOffset", "cedillaOffsetLabel")),
 			("sidebearing", ("sidebearingLabel", "sidebearingText")),
@@ -1375,7 +1385,7 @@ class MarkMaker(mekkaObject):
 				"cedillaCurvature": self.prefFloat("cedillaCurvature"),
 				"tildeCurvature": self.prefFloat("tildeCurvature"),
 				"tildeClosure": self.prefFloat("tildeClosure"),
-				"tildeCompensation": self.prefFloat("tildeCompensation"),
+				"handleCompensation": self.prefFloat("handleCompensation"),
 				"breveCurvature": self.prefFloat("breveCurvature"),
 				"chevronWidth": None,
 			}
@@ -1413,7 +1423,10 @@ class MarkMaker(mekkaObject):
 		if capHeight is None and settings["addCase"]:
 			return None, "no cap height metric for the .case marks"
 		italicAngle = master.italicAngle + settings["italicCompensation"] if master.italicAngle else 0.0  # upright masters stay upright
-		return {"xHeight": xHeight, "capHeight": capHeight, "italicAngle": italicAngle}, None
+		# the ogonek reaches down to the descender of the master, plus the overshoot of the descender if it has one:
+		descender = metricPosition(font, master, GSMetricsTypeDescender, withOvershoot=True)
+		ogonekDepth = -descender if descender is not None and descender < 0 else None  # without a descender, the height field decides
+		return {"xHeight": xHeight, "capHeight": capHeight, "italicAngle": italicAngle, "ogonekDepth": ogonekDepth}, None
 
 	def markSettings(self, settings, variant):
 		"""The values of the geometry functions for the base marks, the .case marks or the .narrow marks."""
@@ -1495,7 +1508,7 @@ class MarkMaker(mekkaObject):
 						referenceY, distance = plan["capHeight"], settings["caseDistance"]
 					else:
 						referenceY, distance = plan["xHeight"], settings["distance"]
-					contours, width, anchors = placedMark(legacyName, markSettings, referenceY, distance, plan["italicAngle"], settings["sidebearing"], position)
+					contours, width, anchors = placedMark(legacyName, dict(markSettings, ogonekDepth=plan["ogonekDepth"]), referenceY, distance, plan["italicAngle"], settings["sidebearing"], position)
 					layer.shapes = None
 					for contour in contours:
 						layer.shapes.append(pathFromContour(contour))
