@@ -650,8 +650,9 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 	crossing into the other stroke, which makes a triangular overlap, as in the circumflex.
 	The proportion is the height of the joint (the upper edge of the bowl) above the bottom, relative to the height: the larger, the
 	larger the reverse c and the shorter the connector.
-	The knee cap compensation lightens the left joint, where the connector meets the underside of the bowl: its outermost corner is
-	drawn that many units toward the center of the connector, along the underside (at most almost to the center).
+	The knee cap compensation cuts off the outermost corner of the left joint, where the connector meets the upper edge of the
+	bowl: the corner point becomes two points, each on one of its two segments at that many units from the corner, which joins
+	them with a diagonal (at most 90% of the shorter segment).
 	"""
 	tangent = math.tan(math.radians(angle))
 	top = overshoot
@@ -661,12 +662,11 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 	junctionY = centerY + innerRadiusY  # the lower edge of the upper stroke of the bowl: here the connector ends
 	topCenterX = -top * tangent  # the center line of the connector is at x=0 on the baseline
 	junctionCenterX = -junctionY * tangent
-	knee = min(max(kneeCap, 0.0), 0.9 * thick / 2.0)  # from the outermost corner toward the center
-	left = min(topCenterX - thin / 2.0, junctionCenterX - thick / 2.0 + knee)
+	left = min(topCenterX - thin / 2.0, junctionCenterX - thick / 2.0)
 	radiusX = max(width - (junctionCenterX - left), thick + 20.0)
 	innerRadiusX = max(radiusX - thick, radiusX * 0.1)
 	topLeft, topRight = (topCenterX - thin / 2.0, top, False), (topCenterX + thin / 2.0, top, False)
-	junctionLeft, junctionRight = (junctionCenterX - thick / 2.0 + knee, junctionY, False), (junctionCenterX + thick / 2.0, junctionY)
+	junctionLeft, junctionRight = (junctionCenterX - thick / 2.0, junctionY, False), (junctionCenterX + thick / 2.0, junctionY)
 	edge = (junctionRight[0] - topRight[0], junctionRight[1] - topRight[1])  # the right edge of the connector, downward
 
 	def outerPoint(degrees):
@@ -690,7 +690,15 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 		meeting = 60.0
 	inner = ellipseArc(junctionCenterX, centerY, innerRadiusX, innerRadiusY, 90, -90, curvatureInner)
 	outer = ellipseArc(junctionCenterX, centerY, radiusX, radiusY, -90, meeting, curvatureOuter)
-	clean = [topLeft, junctionLeft] + inner + outer + [(topRight[0], topRight[1], False)]
+
+	# the knee cap: the corner of the left joint becomes two points at the same distance from it, one on each segment
+	kneeLeft = [junctionLeft]
+	upward = unit((topLeft[0] - junctionLeft[0], topLeft[1] - junctionLeft[1]))  # along the left edge of the connector
+	along = unit((inner[0][0] - junctionLeft[0], inner[0][1] - junctionLeft[1]))  # along the upper edge of the bowl
+	distance = min(max(kneeCap, 0.0), 0.9 * min(math.hypot(topLeft[0] - junctionLeft[0], topLeft[1] - junctionLeft[1]), math.hypot(inner[0][0] - junctionLeft[0], inner[0][1] - junctionLeft[1])))
+	if distance > 0:
+		kneeLeft = [(junctionLeft[0] + upward[0] * distance, junctionLeft[1] + upward[1] * distance, False), (junctionLeft[0] + along[0] * distance, junctionLeft[1] + along[1] * distance, False)]
+	clean = [topLeft] + kneeLeft + inner + outer + [(topRight[0], topRight[1], False)]
 
 	# the overlap: the outer arc runs on into the connector, the right edge runs on into the bowl, and a line joins their ends.
 	# Both ends must stay inside the shape, so they are shortened until they do:
@@ -704,7 +712,7 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 		middle = ((arcEnd[0] + edgeEnd[0]) / 2.0, (arcEnd[1] + edgeEnd[1]) / 2.0)
 		if pointInPolygon(arcEnd, cleanPolygon) and pointInPolygon(edgeEnd, cleanPolygon) and pointInPolygon(middle, cleanPolygon):
 			outer = ellipseArc(junctionCenterX, centerY, radiusX, radiusY, -90, min(meeting + extra, 90.0), curvatureOuter)
-			return oriented([topLeft, junctionLeft] + inner + outer + [(edgeEnd[0], edgeEnd[1], False), (topRight[0], topRight[1], False)])
+			return oriented([topLeft] + kneeLeft + inner + outer + [(edgeEnd[0], edgeEnd[1], False), (topRight[0], topRight[1], False)])
 		extra *= 0.8
 		reach *= 0.8
 	return oriented(clean)
@@ -1091,7 +1099,7 @@ class MarkMaker(mekkaObject):
 		tooltipText = "Apex of circumflex and caron, as for < and > in Build Math Operators. Miter cuts off the pointed outer apex with a horizontal line, so that the blunt end is this percentage of the thickest stroke long (0 keeps the sharp point). Knee cap draws the inner apex this many units toward the outer apex, which lightens the joint of the arms; in the cedilla it draws the outermost corner of the left joint toward the center."
 		makeLabel("apexLabel", "Apex", tooltipText)
 		addField("miter", "% miter", 100, "Cuts off the pointed outer apex of circumflex and caron with a horizontal line, so that the blunt end is this percentage of the thickest stroke long. 0 keeps the sharp point; 100 is as long as the thickest stroke, which is the flat top of the Vertical style.", 0, 200)
-		addField("kneeCap", "knee cap", 0, "Knee cap compensation. Circumflex and caron: the inner apex is drawn this many units toward the outer apex, to lighten the joint of the arms; it never gets closer than a quarter of the thickest stroke to the outer apex. Cedilla: the outermost corner of the left joint, where the connector meets the bowl, is drawn this many units toward the center of the connector, along the underside of the bowl; at most almost to the center.", 0, 99)
+		addField("kneeCap", "knee cap", 0, "Knee cap compensation. Circumflex and caron: the inner apex is drawn this many units toward the outer apex, to lighten the joint of the arms; it never gets closer than a quarter of the thickest stroke to the outer apex. Cedilla: the outermost corner of the left joint, where the connector meets the bowl, becomes two points, each this many units from the corner on one of its two segments, so that a diagonal cuts it off.", 0, 99)
 
 		tooltipText = "The double acute: two acutes of the Style. Both are drawn more upright than the acute, and the right one is more upright than the left."
 		makeLabel("hungarumlautLabel", "Dbl acute", tooltipText)
