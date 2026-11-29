@@ -1,6 +1,6 @@
 # MenuTitle: Mark Maker
 __doc__ = """
-Draws the 12 combining marks that correspond to the legacy marks (gravecomb, acutecomb, circumflexcomb, caroncomb, brevecomb, ringcomb, tildecomb, dieresiscomb, dotaccentcomb, hungarumlautcomb, cedillacomb, ogonekcomb) from a few measurements. All marks above the letter are centered on one line above the x-height (see the diacritics standards at learn.microsoft.com/typography), with _top on the x-height and top on the upper edge of the mark; cedilla and ogonek hang from the baseline with _bottom/_ogonek and bottom/ogonek. Optionally also .case and .narrow variants and the legacy marks as auto-aligned composites.
+Draws the 12 combining marks that correspond to the legacy marks (gravecomb, acutecomb, circumflexcomb, caroncomb, brevecomb, ringcomb, tildecomb, dieresiscomb, dotaccentcomb, hungarumlautcomb, cedillacomb, ogonekcomb) from a few measurements. All marks above the letter are centered on one line above the x-height (see the diacritics standards at learn.microsoft.com/typography), with _top on the x-height and top on the upper edge of the mark; cedilla and ogonek hang from the baseline with _bottom/_ogonek and bottom/ogonek. Optionally also .case and .narrow variants and the legacy marks as auto-aligned composites. Acute, grave, hungarumlaut, circumflex, caron and tilde come in three styles, the round shapes have curvature fields.
 """
 
 import math
@@ -55,18 +55,16 @@ OGONEK_HEIGHT = 1.2  # ogonek: height relative to the height field
 OGONEK_WIDTH = 0.6  # ogonek: width relative to the width field
 
 KAPPA = 0.5522847498  # Bézier handle length for circles, relative to the radius
-MIN_CUT = 0.7  # a vertical or horizontal end cut is turned toward the perpendicular if it would be longer than 1/MIN_CUT of the stroke
-TILDE_HANDLE_START = 0.33  # Bézier handle lengths (fraction of a quarter wave) that approximate a sine wave
-TILDE_HANDLE_END = 0.36
+TILDE_HANDLE_START = 0.33  # Bézier handle length of the slope of the tilde (fraction of a quarter wave) that approximates a sine wave
 DIAGONAL_SHARE = 1 / 6  # acute: 1/3 of the black is left of the anchor, 2/3 right (grave reversed): the anchor is 1/6 off the bbox center
 DOT_GAP = 1.3  # dieresis: the centers of the dots are at least this many dot sizes apart
 fallbackThinnest = 40  # if the master has no horizontal stem
 fallbackThickest = 70  # if the master has no vertical stem
 
 styleChoices = (
-	"🇫🇷🇵🇱 Vertical cuts",
-	"🇪🇸🇲🇽🇧🇷🇵🇹 Rotated cuts",
-	"🇨🇿🇸🇰 Horizontal cuts",
+	"🇫🇷🇵🇱 Vertical",
+	"🇪🇸🇲🇽🇧🇷🇵🇹 Rotated",
+	"🇨🇿🇸🇰 Horizontal",
 )
 dotShapeChoices = ("Round", "Square")
 scopeChoices = (
@@ -234,160 +232,243 @@ def lineIntersection(pointA, directionA, pointB, directionB):
 	return (pointA[0] + s * directionA[0], pointA[1] + s * directionA[1])
 
 
-def cutDirection(style, direction):
+def pointInPolygon(point, points):
+	x, y = point
+	inside = False
+	count = len(points)
+	for index in range(count):
+		x1, y1 = points[index]
+		x2, y2 = points[(index + 1) % count]
+		if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+			inside = not inside
+	return inside
+
+
+def lineX(point, direction, y):
+	"""The x of the line through the point with that direction, at the height y."""
+	return point[0] + (y - point[1]) * direction[0] / direction[1]
+
+
+def innerCurvature(outerPercent, thinnest, thickest):
+	"""The inner curvature in percent: 2% more than the outer one, plus 1% times thickest divided by thinnest, rounded down."""
+	return int(math.floor(outerPercent + 2 + thickest / max(thinnest, 1)))
+
+
+def wedgeContour(style, height, angle, thin, thick):
 	"""
-	Unit vector along the cut at the end of a stroke that runs in this direction. Style 0: vertical cut, 1: perpendicular
-	to the stroke (the stroke is a rotated rectangle), 2: horizontal cut. A vertical or horizontal cut that is nearly
-	parallel to the stroke would be very long, so it is turned toward the perpendicular, to 45° against the perpendicular.
+	The acute as four points, thin at the bottom (or on the left) and thick at the top (or on the right). The grave is its mirror image.
+	Style 0, vertical: top and bottom segments are horizontal; the left segment leans by the angle (from the vertical).
+	Style 1, rotated: a symmetric trapezoid with the thinnest at the bottom and the thickest at the top, rotated clockwise by the angle.
+	Style 2, horizontal: left and right segments are vertical, the left as long as the thinnest, the right as long as the thickest;
+	the stroke leans by the angle from the vertical, so the bottom segment is 90° minus the angle from the horizontal.
 	"""
-	normal = (-direction[1], direction[0])
-	if style == 1:
-		return normal
-	cut = (0.0, 1.0) if style == 0 else (1.0, 0.0)
-	acrossStroke = cut[0] * normal[0] + cut[1] * normal[1]
-	if abs(acrossStroke) >= MIN_CUT:
-		return cut
-	alongStroke = cut[0] * direction[0] + cut[1] * direction[1]
-	sideSign = 1.0 if acrossStroke >= 0 else -1.0
-	alongSign = 1.0 if alongStroke >= 0 else -1.0
-	return unit((normal[0] * MIN_CUT * sideSign + direction[0] * math.sqrt(1 - MIN_CUT**2) * alongSign, normal[1] * MIN_CUT * sideSign + direction[1] * math.sqrt(1 - MIN_CUT**2) * alongSign))
-
-
-def endCorners(end, direction, thickness, style):
-	"""The two corners of the cut at the end of a stroke: (on the left of the direction, on the right)."""
-	normal = (-direction[1], direction[0])
-	cut = cutDirection(style, direction)
-	reach = thickness / (2.0 * (cut[0] * normal[0] + cut[1] * normal[1]))
-	return (end[0] + cut[0] * reach, end[1] + cut[1] * reach), (end[0] - cut[0] * reach, end[1] - cut[1] * reach)
-
-
-def strokePolygon(start, end, thickness, style):
-	direction = unit((end[0] - start[0], end[1] - start[1]))
-	startLeft, startRight = endCorners(start, direction, thickness, style)
-	endLeft, endRight = endCorners(end, direction, thickness, style)
-	return oriented(polygon((startRight, startLeft, endLeft, endRight)))
-
-
-def acuteContours(height, angle, thickness, style, mirrored=False):
-	"""A straight stroke leaning right by angle (degrees from vertical), exactly this tall. Mirrored: the grave."""
+	angle = min(max(angle, 0.0), 80.0)
 	tangent = math.tan(math.radians(angle))
-	length = height
-	for _ in range(8):  # the cuts add to the height, so the length is corrected until the bounding box fits
-		contour = strokePolygon((0, 0), (length * tangent, length), thickness, style)
+	if style == 0:
+		points = ((0.0, 0.0), (thin, 0.0), (height * tangent + thick, height), (height * tangent, height))
+	elif style == 2:
+		rise = max(height - thick, 1.0)  # height of the bottom segment at the right
+		width = max(rise * max(tangent, 0.02), 1.0)
+		points = ((0.0, 0.0), (width, rise), (width, rise + thick), (0.0, thin))
+	else:
+		sine, cosine = math.sin(math.radians(angle)), math.cos(math.radians(angle))
+		trapezoidHeight = height
+		for _ in range(8):  # the rotation changes the height, so the trapezoid is corrected until the bounding box fits
+			base = ((-thin / 2.0, -trapezoidHeight / 2.0), (thin / 2.0, -trapezoidHeight / 2.0), (thick / 2.0, trapezoidHeight / 2.0), (-thick / 2.0, trapezoidHeight / 2.0))
+			points = [(x * cosine + y * sine, -x * sine + y * cosine) for x, y in base]
+			ys = [y for _, y in points]
+			trapezoidHeight += height - (max(ys) - min(ys))
+	return oriented(polygon(points))
+
+
+def hungarumlautContours(style, height, angle, thin, thick, upright, rightUpright, span):
+	"""
+	Two acutes side by side without touching, together at least span wide. Both are more upright than the acute by `upright`
+	degrees, so that they do not look as if they were falling over, and the right one is more upright than the left by `rightUpright`.
+	"""
+	left = wedgeContour(style, height, max(angle - upright, 0.0), thin, thick)
+	right = wedgeContour(style, height, max(angle - upright - rightUpright, 0.0), thin, thick)
+	leftMinX, _, leftMaxX, _ = bounds([left])
+	rightMinX, _, rightMaxX, _ = bounds([right])
+	leftWidth, rightWidth = leftMaxX - leftMinX, rightMaxX - rightMinX
+	spacing = max(span - (leftWidth + rightWidth) / 2.0, (leftWidth + rightWidth) / 2.0 + thick * 0.5)  # distance between the centers
+	return [translate(left, -spacing / 2.0 - (leftMinX + leftMaxX) / 2.0, 0), translate(right, spacing / 2.0 - (rightMinX + rightMaxX) / 2.0, 0)]
+
+
+def chevronPieces(style, parameter, angle, leftEnd, rightEnd, thick):
+	"""
+	The corners of the free ends of the arms of a circumflex (apex up, free ends at the bottom), the lines of the outer edges
+	and the point where the inner edges cross. The angle is that of the inner edges, from the vertical.
+	Style 0: horizontal ends, the arms get as thick as the thickest at the apex. Style 2: vertical ends, the arm is as thick as
+	the thickest at the axis. Style 1: the arms are trapezoids with the axis leaning by the angle.
+	"""
+	tangent = math.tan(math.radians(angle))
+	if style == 0:
+		overlap = thick / 2.0
+		tangent = max(tangent, (overlap + 1.0) / parameter)  # the inner edges must not cross the axis before the bottom
+		innerX = overlap - parameter * tangent
+		leftInner, leftOuter = (innerX, 0.0), (innerX - leftEnd, 0.0)
+		rightInner, rightOuter = (-innerX, 0.0), (-innerX + rightEnd, 0.0)
+		leftEdge = (leftOuter, (-thick / 2.0 - leftOuter[0], parameter))
+		rightEdge = (rightOuter, (thick / 2.0 - rightOuter[0], parameter))
+		cross = (0.0, parameter - overlap / tangent)
+	elif style == 2:
+		crossY = max(parameter - thick, parameter * 0.25)
+		innerX = -max(tangent, 0.02) * crossY
+		leftInner, leftOuter = (innerX, 0.0), (innerX, leftEnd)
+		rightInner, rightOuter = (-innerX, 0.0), (-innerX, rightEnd)
+		leftEdge = (leftOuter, (-innerX, parameter - leftEnd))
+		rightEdge = (rightOuter, (innerX, parameter - rightEnd))
+		cross = (0.0, crossY)
+	else:
+		sine, cosine = math.sin(math.radians(angle)), math.cos(math.radians(angle))
+		normal = (cosine, -sine)  # across the arm, pointing to its inner side
+		free = (-parameter * tangent, 0.0)  # center of the free end; the axis ends on the center line at the height `parameter`
+		axisEnd = (0.0, parameter)
+
+		def shifted(point, distance):
+			return (point[0] + normal[0] * distance, point[1] + normal[1] * distance)
+
+		def mirrored(point):
+			return (-point[0], point[1])
+
+		leftOuter, leftInner = shifted(free, -leftEnd / 2.0), shifted(free, leftEnd / 2.0)
+		outerEnd, innerEnd = shifted(axisEnd, -thick / 2.0), shifted(axisEnd, thick / 2.0)
+		rightOuter, rightInner = mirrored(shifted(free, -rightEnd / 2.0)), mirrored(shifted(free, rightEnd / 2.0))
+		leftEdge = (leftOuter, (outerEnd[0] - leftOuter[0], outerEnd[1] - leftOuter[1]))
+		mirroredOuterEnd, mirroredInnerEnd = mirrored(outerEnd), mirrored(innerEnd)
+		rightEdge = (rightOuter, (mirroredOuterEnd[0] - rightOuter[0], mirroredOuterEnd[1] - rightOuter[1]))
+		cross = lineIntersection(
+			leftInner, (innerEnd[0] - leftInner[0], innerEnd[1] - leftInner[1]),
+			rightInner, (mirroredInnerEnd[0] - rightInner[0], mirroredInnerEnd[1] - rightInner[1]),
+		) or (0.0, parameter / 2.0)
+	return leftOuter, leftInner, rightInner, rightOuter, leftEdge, rightEdge, cross
+
+
+def chevronFromPieces(pieces, thick, miter, kneeCap):
+	"""
+	One outline for the whole circumflex. The outer apex is cut off by a horizontal line where the blunt end is miter percent of the
+	thickest long (0: a sharp tip); the inner apex is drawn kneeCap units toward the outer apex. The inner edges run on past
+	their crossing into the other arm, which makes a triangular overlap on the inside.
+	"""
+	leftOuter, leftInner, rightInner, rightOuter, leftEdge, rightEdge, cross = pieces
+	tip = lineIntersection(leftEdge[0], leftEdge[1], rightEdge[0], rightEdge[1]) or (cross[0], cross[1] + thick)
+	cutLength = thick * miter / 100.0
+	if cutLength > 0:
+		def gap(y):
+			return lineX(rightEdge[0], rightEdge[1], y) - lineX(leftEdge[0], leftEdge[1], y)
+
+		slope = (gap(tip[1] - 100.0) - gap(tip[1])) / -100.0  # the gap grows by this much per unit of height
+		cutY = tip[1] + (cutLength - gap(tip[1])) / slope if abs(slope) > 1e-9 else tip[1]
+		cutY = min(max(cutY, cross[1] + 0.05 * (tip[1] - cross[1])), tip[1])  # never cut beyond the crossing, that would tear the arms apart
+		top = [(lineX(rightEdge[0], rightEdge[1], cutY), cutY), (lineX(leftEdge[0], leftEdge[1], cutY), cutY)]
+		topY = cutY
+	else:
+		top = [tip]
+		topY = tip[1]
+	notch = (cross[0], max(cross[1], min(cross[1] + kneeCap, topY - 0.25 * thick)))  # the inner apex, never close to the outer one
+	leftDirection = unit((notch[0] - leftInner[0], notch[1] - leftInner[1]))
+	rightDirection = unit((notch[0] - rightInner[0], notch[1] - rightInner[1]))
+	clean = [leftOuter, leftInner, notch, rightInner, rightOuter] + top
+	reach = max(math.hypot(top[0][0] - notch[0], top[0][1] - notch[1]), 1.0) * 0.6
+	for _ in range(24):  # the overlap must stay inside the shape
+		first = (notch[0] + leftDirection[0] * reach, notch[1] + leftDirection[1] * reach)
+		second = (notch[0] + rightDirection[0] * reach, notch[1] + rightDirection[1] * reach)
+		if pointInPolygon(first, clean) and pointInPolygon(second, clean):
+			break
+		reach *= 0.8
+	return oriented(polygon([leftOuter, leftInner, first, second, rightInner, rightOuter] + top))
+
+
+def chevronOutline(style, height, angle, leftEnd, rightEnd, thick, miter, kneeCap):
+	"""The circumflex with the bounding box this tall. The width follows from the angle."""
+	angle = min(max(angle, 2.0), 85.0)
+	parameter = height
+	for _ in range(14):  # corrected until the bounding box fits
+		contour = chevronFromPieces(chevronPieces(style, parameter, angle, leftEnd, rightEnd, thick), thick, miter, kneeCap)
 		_, minY, _, maxY = bounds([contour])
-		length += height - (maxY - minY)
-	return mirrorHorizontally(contour) if mirrored else contour
+		parameter = max(parameter + height - (maxY - minY), 1.0)  # a very steep angle with a sharp tip can overshoot
+	return contour
 
 
-def hungarumlautContours(height, angle, thickness, style, span):
-	"""Two parallel strokes, side by side without touching, together span wide (at least)."""
-	left = acuteContours(height, angle, thickness, style)
-	minX, _, maxX, _ = bounds([left])
-	strokeWidth = maxX - minX
-	spacing = max(span - strokeWidth, strokeWidth + thickness * 0.5)
-	center = (minX + maxX) / 2.0
-	return [translate(left, -spacing / 2.0 - center, 0), translate(left, spacing / 2.0 - center, 0)]
+def chevronContours(style, height, angle, leftEnd, rightEnd, thick, miter, kneeCap, width=None):
+	"""The circumflex. With a width, the angle is searched for that gives this bounding box width (the wider, the larger the angle)."""
+	if width is not None:
+		low, high = 2.0, 85.0
+		for _ in range(30):
+			middle = (low + high) / 2.0
+			minX, _, maxX, _ = bounds([chevronOutline(style, height, middle, leftEnd, rightEnd, thick, miter, kneeCap)])
+			if maxX - minX < width:
+				low = middle
+			else:
+				high = middle
+		angle = (low + high) / 2.0
+	return [chevronOutline(style, height, angle, leftEnd, rightEnd, thick, miter, kneeCap)]
 
 
-def chevronContours(width, height, thicknessLeft, thicknessRight, style):
-	"""
-	A circumflex: two straight arms that meet at an apex on the axis, drawn as two contours that overlap at the apex.
-	The bounding box is width by height; the apex is up. The left arm goes up (thicknessLeft), the right one down.
-	"""
-	halfSpan, rise = width / 2.0, height
-	for _ in range(10):  # corrected until the bounding box fits
-		leftEnd, apex, rightEnd = (-halfSpan, 0.0), (0.0, rise), (halfSpan, 0.0)
-		leftDirection = unit((apex[0] - leftEnd[0], apex[1] - leftEnd[1]))
-		rightDirection = unit((rightEnd[0] - apex[0], rightEnd[1] - apex[1]))
-		leftNormal = (-leftDirection[1], leftDirection[0])  # points outward (up) in both arms
-		rightNormal = (-rightDirection[1], rightDirection[0])
-		outerApex = lineIntersection(
-			(apex[0] + leftNormal[0] * thicknessLeft / 2.0, apex[1] + leftNormal[1] * thicknessLeft / 2.0), leftDirection,
-			(apex[0] + rightNormal[0] * thicknessRight / 2.0, apex[1] + rightNormal[1] * thicknessRight / 2.0), rightDirection,
-		)
-		innerApex = lineIntersection(
-			(apex[0] - leftNormal[0] * thicknessLeft / 2.0, apex[1] - leftNormal[1] * thicknessLeft / 2.0), leftDirection,
-			(apex[0] - rightNormal[0] * thicknessRight / 2.0, apex[1] - rightNormal[1] * thicknessRight / 2.0), rightDirection,
-		)
-		sine = abs(leftDirection[0] * rightDirection[1] - leftDirection[1] * rightDirection[0]) or 1.0
-		leftOuterEnd, leftInnerEnd = endCorners(leftEnd, leftDirection, thicknessLeft, style)
-		rightOuterEnd, rightInnerEnd = endCorners(rightEnd, rightDirection, thicknessRight, style)
-		# each arm reaches into the other one along its inner edge (as far as the other arm is thick), so the contours overlap
-		leftReach = 0.6 * thicknessRight / sine
-		rightReach = 0.6 * thicknessLeft / sine
-		leftInnerReach = (innerApex[0] + leftDirection[0] * leftReach, innerApex[1] + leftDirection[1] * leftReach)
-		rightInnerReach = (innerApex[0] - rightDirection[0] * rightReach, innerApex[1] - rightDirection[1] * rightReach)
-		# the end corners come as (left of the direction, right of it); on the outer side is the one with the normal's sign
-		if (leftOuterEnd[0] - leftEnd[0]) * leftNormal[0] + (leftOuterEnd[1] - leftEnd[1]) * leftNormal[1] < 0:
-			leftOuterEnd, leftInnerEnd = leftInnerEnd, leftOuterEnd
-		if (rightOuterEnd[0] - rightEnd[0]) * rightNormal[0] + (rightOuterEnd[1] - rightEnd[1]) * rightNormal[1] < 0:
-			rightOuterEnd, rightInnerEnd = rightInnerEnd, rightOuterEnd
-		contours = [
-			oriented(polygon((leftOuterEnd, leftInnerEnd, leftInnerReach, outerApex))),
-			oriented(polygon((outerApex, rightInnerReach, rightInnerEnd, rightOuterEnd))),
-		]
-		minX, minY, maxX, maxY = bounds(contours)
-		halfSpan += (width - (maxX - minX)) / 2.0
-		rise += height - (maxY - minY)
-	return contours
-
-
-def breveContours(width, height, thinnest, thickest):
+def breveContours(width, height, thinnest, thickest, curvatureOuter, curvatureInner):
 	"""A bowl: a half ellipse, thin at its ends (horizontally measured) and thick at the bottom."""
 	radiusX, radiusY = width / 2.0, height
 	innerX = max(radiusX - thinnest, radiusX * 0.1)
 	innerY = max(radiusY - thickest, radiusY * 0.1)
-	outer = ellipseArc(0, height, radiusX, radiusY, 180, 360)
-	inner = ellipseArc(0, height, innerX, innerY, 360, 180)
+	outer = ellipseArc(0, height, radiusX, radiusY, 180, 360, curvatureOuter)
+	inner = ellipseArc(0, height, innerX, innerY, 360, 180, curvatureInner)
 	return [oriented(outer + inner)]
 
 
-def tildeContours(width, height, thinnest, thickest):
-	"""A sine wave of one period, flat strokes thin (the crest and the trough), steep strokes thick, with vertical cuts at the ends."""
+def tildeEnd(style, x, cutLength, slope):
+	"""The upper and the lower corner of the cut at an end of the wave, where its center line crosses y=0 rising with this slope."""
+	if style == 2:  # vertical cut
+		return (x, cutLength / 2.0), (x, -cutLength / 2.0)
+	if style == 0:  # horizontal cut
+		return (x - cutLength / 2.0, 0.0), (x + cutLength / 2.0, 0.0)
+	norm = math.hypot(1.0, slope)  # across the stroke
+	return (x - cutLength / 2.0 * slope / norm, cutLength / 2.0 / norm), (x + cutLength / 2.0 * slope / norm, -cutLength / 2.0 / norm)
+
+
+def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner):
 	amplitude = max((height - thinnest) / 2.0, 1.0)  # the crest reaches amplitude + thinnest/2
-	quarter = width / 4.0
-	slope = 2 * math.pi * amplitude / width
-	endThickness = (thinnest + thickest) / 2.0
-	# on-curve nodes: x, y, thickness (vertical), and the handles around each as (before, after)
-	nodes = [
-		(-width / 2.0, 0.0, endThickness),
-		(-quarter, amplitude, thinnest),
-		(0.0, 0.0, thickest),
-		(quarter, -amplitude, thinnest),
-		(width / 2.0, 0.0, endThickness),
-	]
-	start, end = TILDE_HANDLE_START * quarter, TILDE_HANDLE_END * quarter
-	handles = [
-		(None, (start, slope * start)),
-		((-end, 0.0), (end, 0.0)),
-		((-start, start * slope), (start, -start * slope)),
-		((-end, 0.0), (end, 0.0)),
-		((-start, -slope * start), None),
-	]
+	quarter = waveWidth / 4.0
+	slope = 2 * math.pi * amplitude / waveWidth
+	start = TILDE_HANDLE_START * quarter
+	# the left end is cut as thin as the thinnest, the right one as thick as the thickest:
+	leftUpper, leftLower = tildeEnd(style, -waveWidth / 2.0, thinnest, slope)
+	rightUpper, rightLower = tildeEnd(style, waveWidth / 2.0, thickest, slope)
 
-	def edge(sign):
-		"""Nodes of the upper (+1) or lower (-1) edge, left to right."""
-		contour = []
-		for (x, y, thickness), (before, after) in zip(nodes, handles):
-			shift = sign * thickness / 2.0
-			if before:
-				contour.append((x + before[0], y + before[1] + shift, True))
-			contour.append((x, y + shift, False))
-			if after:
-				contour.append((x + after[0], y + after[1] + shift, True))
-		return contour
+	def edge(sign, leftEnd, rightEnd):
+		"""Nodes of the upper (+1) or lower (-1) edge, left to right. The curve on the outer side of a bend is the outer one."""
+		crestHandle = (curvatureOuter if sign > 0 else curvatureInner) * quarter
+		troughHandle = (curvatureInner if sign > 0 else curvatureOuter) * quarter
+		crest = (-quarter, amplitude + sign * thinnest / 2.0)
+		zero = (0.0, sign * thickest / 2.0)
+		trough = (quarter, -amplitude + sign * thinnest / 2.0)
+		return [
+			(leftEnd[0], leftEnd[1], False), (leftEnd[0] + start, leftEnd[1] + slope * start, True),
+			(crest[0] - crestHandle, crest[1], True), (crest[0], crest[1], False), (crest[0] + crestHandle, crest[1], True),
+			(zero[0] - start, zero[1] + slope * start, True), (zero[0], zero[1], False), (zero[0] + start, zero[1] - slope * start, True),
+			(trough[0] - troughHandle, trough[1], True), (trough[0], trough[1], False), (trough[0] + troughHandle, trough[1], True),
+			(rightEnd[0] - start, rightEnd[1] - slope * start, True), (rightEnd[0], rightEnd[1], False),
+		]
 
-	upper = edge(1)
-	lower = list(reversed(edge(-1)))
-	return [oriented(upper + lower)]
+	return oriented(edge(1, leftUpper, rightUpper) + list(reversed(edge(-1, leftLower, rightLower))))
 
 
-def ringContours(diameter, thinnest, thickest):
+def tildeContours(style, width, height, thinnest, thickest, curvatureOuter, curvatureInner):
+	"""A sine wave of one period, flat strokes thin (the crest and the trough), steep strokes thick, the ends cut as the style says."""
+	waveWidth = width
+	for _ in range(6):  # the cuts at the ends change the width, so the wave is corrected until the bounding box fits
+		contour = tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner)
+		minX, _, maxX, _ = bounds([contour])
+		waveWidth += width - (maxX - minX)
+	return [contour]
+
+
+def ringContours(diameter, thinnest, thickest, curvatureOuter, curvatureInner):
 	"""Two ellipses: the walls on the sides are as thick as the thickest, those on top and bottom as the thinnest."""
 	radius = diameter / 2.0
 	innerX = max(radius - thickest, radius * 0.1)
 	innerY = max(radius - thinnest, radius * 0.1)
-	return [ellipseContour(0, 0, radius, radius), ellipseContour(0, 0, innerX, innerY, counterclockwise=False)]
+	return [ellipseContour(0, 0, radius, radius, curvatureOuter), ellipseContour(0, 0, innerX, innerY, curvatureInner, counterclockwise=False)]
 
 
 def dotContour(centerX, size, ratio, rounded, curvature):
@@ -402,18 +483,46 @@ def dieresisContours(span, size, ratio, rounded, curvature):
 	return [dotContour(-distance / 2.0, size, ratio, rounded, curvature), dotContour(distance / 2.0, size, ratio, rounded, curvature)]
 
 
-def cedillaContours(width, height, thinnest, thickest):
-	"""A stem from y=0 down, overlapping the upper end of a bowl that curves to the right and back, ending under the stem."""
-	radiusY = height * 0.36
-	radiusX = max(width - thickest / 2.0, thickest + 20)
-	innerX = max(radiusX - thickest, radiusX * 0.1)
-	innerY = max(radiusY - thinnest, radiusY * 0.1)
-	centerY = -height + radiusY
-	outer = ellipseArc(0, centerY, radiusX, radiusY, 90, -90)
-	inner = ellipseArc(0, centerY, innerX, innerY, -90, 90)
-	bowl = oriented(outer + inner)
-	stem = rectangle(-thickest / 2.0, centerY + radiusY - thinnest / 2.0, thickest / 2.0, 0)
-	return [stem, bowl]
+def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter, curvatureInner):
+	"""
+	One outline: a connector that starts `overshoot` above the baseline and leans by the angle, thin at the top and thick at the
+	bottom, that runs into the upper stroke of a bowl. The bowl curves to the right and back, and ends under the connector.
+	"""
+	tangent = math.tan(math.radians(angle))
+	top = overshoot
+	radiusY = max(height * 0.3, thin + 10.0)
+	innerRadiusY = max(radiusY - thin, radiusY * 0.1)
+	centerY = top - height + radiusY
+	junctionY = centerY + innerRadiusY  # the lower edge of the upper stroke of the bowl: here the connector ends
+	topCenterX = -top * tangent  # the center line of the connector is at x=0 on the baseline
+	junctionCenterX = -junctionY * tangent
+	left = min(topCenterX - thin / 2.0, junctionCenterX - thick / 2.0)
+	radiusX = max(width - (junctionCenterX - left), thick + 20.0)
+	innerRadiusX = max(radiusX - thick, radiusX * 0.1)
+	topLeft, topRight = (topCenterX - thin / 2.0, top), (topCenterX + thin / 2.0, top)
+	junctionLeft, junctionRight = (junctionCenterX - thick / 2.0, junctionY), (junctionCenterX + thick / 2.0, junctionY)
+	edge = (junctionRight[0] - topRight[0], junctionRight[1] - topRight[1])  # the right edge of the connector
+
+	def side(degrees):
+		x = junctionCenterX + radiusX * math.cos(math.radians(degrees))
+		y = centerY + radiusY * math.sin(math.radians(degrees))
+		return edge[0] * (y - topRight[1]) - edge[1] * (x - topRight[0])
+
+	# the outer arc ends where the right edge of the connector meets it:
+	low, high = 0.0, 90.0
+	if side(low) * side(high) < 0:
+		for _ in range(40):
+			middle = (low + high) / 2.0
+			if side(middle) * side(low) > 0:
+				low = middle
+			else:
+				high = middle
+		meeting = (low + high) / 2.0
+	else:
+		meeting = 60.0
+	inner = ellipseArc(junctionCenterX, centerY, innerRadiusX, innerRadiusY, 90, -90, curvatureInner)
+	outer = ellipseArc(junctionCenterX, centerY, radiusX, radiusY, -90, meeting, curvatureOuter)
+	return oriented([(topLeft[0], topLeft[1], False), (junctionLeft[0], junctionLeft[1], False)] + inner + outer + [(topRight[0], topRight[1], False)])
 
 
 def ogonekContour(width, height, thinnest, thickest):
@@ -432,48 +541,48 @@ def ogonekContour(width, height, thinnest, thickest):
 	return [oriented(nodes)]
 
 
-def strokeThicknesses(thinnest, thickest, asymmetry):
-	"""Returns (upstroke, downstroke): the same for asymmetry 0, the thinnest and the thickest for asymmetry 1."""
-	mean = (thinnest + thickest) / 2.0
-	return mean - asymmetry * (mean - thinnest), mean + asymmetry * (thickest - mean)
-
-
 def markContours(markName, settings):
 	"""
-	Returns the contours of the mark around the axis x=0 (the y position is set later), and the x of the anchors.
-	settings: thinnest, thickest, width, height, angle, style, asymmetry, dotShape, dotAccentSize, dotDieresisSize,
-	dotRatio, dotCurvature, diagonal.
+	Returns the contours of the mark around the axis x=0 (the y position of the marks above the letter is set later; the cedilla
+	and ogonek are drawn on the baseline), and the x of the anchors.
 	"""
 	thinnest, thickest = settings["thinnest"], settings["thickest"]
 	width, height = settings["width"], settings["height"]
 	style = settings["style"]
 	anchorX = 0.0
 	if markName in ("acute", "grave"):
-		contours = [acuteContours(height * ACUTE_HEIGHT, settings["angle"], thickest, style, mirrored=markName == "grave")]
+		contour = wedgeContour(style, height * ACUTE_HEIGHT, settings["angle"], thinnest, thickest)
+		if markName == "grave":
+			contour = mirrorHorizontally(contour)
+		contours = [contour]
 		minX, _, maxX, _ = bounds(contours)
 		share = 0.5 - settings["diagonal"] * DIAGONAL_SHARE if markName == "acute" else 0.5 + settings["diagonal"] * DIAGONAL_SHARE
 		anchorX = minX + share * (maxX - minX)  # the axis is where the black is divided 1/3 : 2/3 (acute) or 2/3 : 1/3 (grave)
 	elif markName == "hungarumlaut":
-		contours = hungarumlautContours(height * ACUTE_HEIGHT, settings["angle"], thickest, style, width * HUNGARUMLAUT_SPAN)
+		contours = hungarumlautContours(style, height * ACUTE_HEIGHT, settings["angle"], thinnest, thickest, settings["hungarumlautUpright"], settings["hungarumlautRightUpright"], width * HUNGARUMLAUT_SPAN)
 	elif markName in ("circumflex", "caron"):
-		upstroke, downstroke = strokeThicknesses(thinnest, thickest, settings["asymmetry"])
-		if markName == "circumflex":
-			contours = chevronContours(width, height * CHEVRON_HEIGHT, upstroke, downstroke, style)
-		else:  # the caron is the circumflex upside down: its left arm is the downstroke
-			contours = [mirrorVertically(contour) for contour in chevronContours(width, height * CHEVRON_HEIGHT, upstroke, downstroke, style)]
-			contours = [oriented(contour) for contour in contours]
+		difference = (thickest - thinnest) * settings["asymmetry"]
+		# the upstroke is thin, the downstroke thick: the left arm of the circumflex goes up, the left arm of the caron goes down
+		leftEnd, rightEnd = (thinnest, thinnest + difference) if markName == "circumflex" else (thinnest + difference, thinnest)
+		contours = chevronContours(style, height * CHEVRON_HEIGHT, settings["chevronAngle"], leftEnd, rightEnd, thickest, settings["miter"], settings["kneeCap"], width=settings["chevronWidth"])
+		if markName == "caron":  # the caron is the circumflex upside down
+			contours = [mirrorVertically(contour) for contour in contours]
 	elif markName == "breve":
-		contours = breveContours(width, height * BREVE_HEIGHT, thinnest, thickest)
+		outer = settings["breveCurvature"]
+		contours = breveContours(width, height * BREVE_HEIGHT, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
 	elif markName == "tilde":
-		contours = tildeContours(width * TILDE_WIDTH, height, thinnest, thickest)
+		outer = settings["tildeCurvature"]
+		contours = tildeContours(style, width * TILDE_WIDTH, height, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
 	elif markName == "ring":
-		contours = ringContours(width * RING_DIAMETER, thinnest, thickest)
+		outer = settings["ringCurvature"]
+		contours = ringContours(width * RING_DIAMETER, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
 	elif markName == "dotaccent":
 		contours = [dotContour(0, settings["dotAccentSize"], settings["dotRatio"], settings["dotShape"] == 0, settings["dotCurvature"])]
 	elif markName == "dieresis":
 		contours = dieresisContours(width * DIERESIS_SPAN, settings["dotDieresisSize"], settings["dotRatio"], settings["dotShape"] == 0, settings["dotCurvature"])
 	elif markName == "cedilla":
-		contours = cedillaContours(width * CEDILLA_WIDTH, height * CEDILLA_HEIGHT, thinnest, thickest)
+		outer = settings["cedillaCurvature"]
+		contours = [cedillaContour(width * CEDILLA_WIDTH, height * CEDILLA_HEIGHT, thinnest, thickest, settings["cedillaAngle"], settings["cedillaOvershoot"], outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)]
 	elif markName == "ogonek":
 		contours = ogonekContour(width * OGONEK_WIDTH, height * OGONEK_HEIGHT, thinnest, thickest)
 	else:
@@ -483,9 +592,9 @@ def markContours(markName, settings):
 
 def placedMark(markName, settings, referenceY, distance, italicAngle, sidebearing, position):
 	"""
-	Places the mark: the vertical center of the marks above the letter on referenceY + distance (marks below hang from
-	the baseline), slanted around the metric line, in whole units, with the left sidebearing as given.
-	Returns the contours, the width, and the anchors as (name, x, y) tuples.
+	Places the mark: the vertical center of the marks above the letter on referenceY + distance (marks below stay on the baseline),
+	slanted around the metric line, in whole units, with the left sidebearing as given. Dots can stay upright: then only their
+	position follows the italic angle. Returns the contours, the width, and the anchors as (name, x, y) tuples.
 	"""
 	contours, anchorX = markContours(markName, settings)
 	_, minY, _, maxY = bounds(contours)
@@ -493,10 +602,18 @@ def placedMark(markName, settings, referenceY, distance, italicAngle, sidebearin
 		shiftY = referenceY + distance - (minY + maxY) / 2.0
 		pivotY = referenceY
 	else:
-		shiftY = -maxY  # the upper edge of the mark is on the baseline
+		shiftY = 0.0  # drawn on the baseline
 		pivotY = 0.0
 	tangent = math.tan(math.radians(italicAngle))
-	contours = [mapPoints(contour, lambda x, y: (round(x + tangent * (y + shiftY - pivotY)), round(y + shiftY))) for contour in contours]
+	if markName in ("dotaccent", "dieresis") and settings.get("uprightDots"):
+		placed = []
+		for contour in contours:
+			_, dotMinY, _, dotMaxY = bounds([contour])
+			shiftX = tangent * ((dotMinY + dotMaxY) / 2.0 + shiftY - pivotY)  # the dot moves along the italic axis, but is not slanted
+			placed.append(mapPoints(contour, lambda x, y, shiftX=shiftX: (round(x + shiftX), round(y + shiftY))))
+		contours = placed
+	else:
+		contours = [mapPoints(contour, lambda x, y: (round(x + tangent * (y + shiftY - pivotY)), round(y + shiftY))) for contour in contours]
 	minX, minY, maxX, maxY = bounds(contours)
 	shiftX = sidebearing - round(minX)
 	contours = [translate(contour, shiftX, 0) for contour in contours]
@@ -576,6 +693,18 @@ class MarkMaker(mekkaObject):
 		"style": 0,
 		"diagonal": 100,
 		"asymmetry": 0,
+		"chevronAngle": 40,
+		"miter": 100,
+		"kneeCap": 0,
+		"hungarumlautUpright": 4,
+		"hungarumlautRightUpright": 2,
+		"cedillaAngle": 0,
+		"cedillaOvershoot": 10,
+		"ringCurvature": 58,
+		"cedillaCurvature": 58,
+		"tildeCurvature": 36,
+		"breveCurvature": 58,
+		"uprightDots": True,
 		"sidebearing": 50,
 		"italicCompensation": -1,
 		"overwrite": True,
@@ -628,9 +757,9 @@ class MarkMaker(mekkaObject):
 		tooltipText = "Measurements of the marks above the letters. Distance: from the x-height to the center line, on which all of them are vertically centered. Width: of the breve (the other marks derive from it). Height: of the tilde (the others derive from it). Angle: of the acute against the italic angle (grave and hungarumlaut derive from it)."
 		makeLabel("marksLabel", "Marks", tooltipText)
 		addField("distance", "Distance", 160, "Distance from the x-height to the center line, in units: the vertical centers of all marks above the letter sit on this line, so the acute and grave are centered on it, and the other marks with them.", 0)
-		addField("width", "Width", 380, "Width of the breve in units, bounding box included. Tilde, circumflex, caron, ring, dieresis, hungarumlaut, cedilla and ogonek derive their width from it.", 20)
+		addField("width", "Width", 380, "Width of the breve in units, bounding box included. Tilde, ring, dieresis, hungarumlaut, cedilla and ogonek derive their width from it. The width of circumflex and caron follows from their angle (only the .narrow ones follow this width).", 20)
 		addField("height", "Height", 160, "Height of the tilde in units, bounding box included. Breve, circumflex, caron, acute, grave, hungarumlaut, cedilla and ogonek derive their height from it.", 20)
-		addField("angle", "Angle", 20, "Angle of the acute in degrees, clockwise from vertical, relative to the italic angle: slanted masters slant it further. The grave is its mirror image, and the hungarumlaut has two acutes.", 0, 60)
+		addField("angle", "Angle", 20, "Angle of the acute in degrees, clockwise from vertical, relative to the italic angle: slanted masters slant it further. The grave is its mirror image, and the hungarumlaut has two acutes. In the Vertical style it is the angle of the left segment, in the Horizontal style the stroke leans like this, in the Rotated style the trapezoid is rotated by it.", 0, 60)
 
 		tooltipText = "Variants to add. .case: the marks above the capitals, with the _top anchor on the cap height and the Distance, Width, Height and Angle of the .case row. .narrow: dieresis, breve, caron, circumflex and tilde for narrow letters, with the Width of the .narrow row. Legacy marks: grave, acute… as composites of the combining marks, always auto-aligned."
 		makeLabel("addLabel", "Add", tooltipText)
@@ -664,20 +793,45 @@ class MarkMaker(mekkaObject):
 		addField("dotAccentSize", "dotaccent", 100, "Width of the dot of the dotaccent, in units.", 1)
 		addField("dotDieresisSize", "dieresis", 90, "Width of each of the dots of the dieresis, in units.", 1)
 
-		tooltipText = "Cut of the ends of the strokes of acute, grave, hungarumlaut, circumflex and caron. Vertical: cut along the italic angle. Rotated: perpendicular to the stroke, as if the stroke were a rotated rectangle. Horizontal: cut parallel to the baseline. Cuts that would run nearly along the stroke are turned toward the perpendicular. The diagonal compensation shifts the anchor of acute and grave."
+		tooltipText = "Curvature of the round shapes, in percent of the radius (55 is a true circle). It is the outer curvature of ring, cedilla and breve, and the length of the handles at the crest and trough of the tilde, relative to a quarter wave. The inner curves are 2% more, plus 1% times thickest divided by thinnest, rounded down."
+		makeLabel("curvatureLabel", "Curvature", tooltipText)
+		addField("ringCurvature", "ring", 58, "Outer curvature of the ring in percent. The inner curve is 2% more, plus 1% times thickest divided by thinnest, rounded down.", 1, 100)
+		addField("cedillaCurvature", "cedilla", 58, "Outer curvature of the bowl of the cedilla in percent. The inner curve is 2% more, plus 1% times thickest divided by thinnest, rounded down.", 1, 100)
+		addField("tildeCurvature", "tilde", 36, "Length of the handles at the crest and the trough of the tilde, in percent of a quarter wave; the outer edge of each bend gets this, the inner edge 2% more, plus 1% times thickest divided by thinnest, rounded down.", 1, 100)
+		addField("breveCurvature", "breve", 58, "Outer curvature of the breve in percent. The inner curve is 2% more, plus 1% times thickest divided by thinnest, rounded down.", 1, 100)
+		self.w.curvatureText = vanilla.TextBox("auto", "", sizeStyle="small")
+		self.w.curvatureText.setToolTip("The inner curvatures that follow from the outer ones and from the thinnest and thickest stroke.")
+
+		tooltipText = "Shape of acute, grave, hungarumlaut, circumflex, caron and tilde. Vertical (French, Polish): horizontal top and bottom segments, thinnest at the bottom, thickest at the top; the angle is that of the left segment of the acute (right of the grave) and of the inner segments of circumflex and caron; the tilde ends in horizontal cuts. Horizontal (Czech, Slovak): vertical left and right segments, thinnest on the left, thickest on the right (reverse in the grave); the bottom segment is as steep as the stroke leans by the angle; the tilde ends in vertical cuts. Rotated (Spanish, Mexican, Brazilian, Portuguese): a symmetric trapezoid, thinnest at the bottom, thickest at the top, rotated by the angle, to the right in the acute and to the left in the grave; the tilde ends in cuts across the stroke. The diagonal compensation shifts the anchor of acute and grave."
 		makeLabel("styleLabel", "Style", tooltipText)
 		self.w.style = vanilla.PopUpButton("auto", styleChoices, callback=self.SavePreferences, sizeStyle="small")
 		self.w.style.setToolTip(tooltipText)
 		addField("diagonal", "% diagonal compensation", 100, "Anchor placement in acute and grave, in percent. 0: the anchor is in the center of the mark’s bounding box. 100: the black of the acute is divided 1/3 left, 2/3 right of the anchor, and that of the grave 2/3 left, 1/3 right, as in the Monotype and Linotype tradition.", 0, 100)
 
-		tooltipText = "Circumflex and caron: from symmetric (both arms as thick as the mean of thinnest and thickest) to asymmetric (the upstroke is the thinnest, the downstroke the thickest: the left arm of the circumflex goes up, the left arm of the caron goes down)."
+		tooltipText = "Circumflex and caron. Angle: of the inner segments, in degrees from the vertical. Their width follows from this angle and their height. The slider goes from symmetric (both arms get as thin at their free end as the thinnest) to asymmetric (the free end of the downstroke gets as thick as the thickest: the right arm of the circumflex, the left arm of the caron)."
 		makeLabel("contrastLabel", "Caron ^", tooltipText)
+		addField("chevronAngle", "° angle", 40, "Angle of the inner segments of circumflex and caron, in degrees from the vertical. The steeper (smaller) the angle, the narrower the shape: their width follows from the angle and the height. In the Rotated style the arms lean by this angle. Not used by the .narrow variants: they take the .narrow width instead.", 2, 85)
 		self.w.symmetricLabel = vanilla.TextBox("auto", "symmetric", sizeStyle="small")
 		self.w.symmetricLabel.setToolTip(tooltipText)
 		self.w.asymmetry = vanilla.Slider("auto", minValue=0, maxValue=100, value=0, callback=self.SavePreferences, sizeStyle="small")
 		self.w.asymmetry.setToolTip(tooltipText)
 		self.w.asymmetricLabel = vanilla.TextBox("auto", "asymmetric", sizeStyle="small")
 		self.w.asymmetricLabel.setToolTip(tooltipText)
+
+		tooltipText = "Apex of circumflex and caron, as for < and > in Build Math Operators. Miter cuts off the pointed outer apex with a horizontal line, so that the blunt end is this percentage of the thickest stroke long (0 keeps the sharp point). Knee cap draws the inner apex this many units toward the outer apex, which lightens the joint of the arms."
+		makeLabel("apexLabel", "Apex", tooltipText)
+		addField("miter", "% miter", 100, "Cuts off the pointed outer apex of circumflex and caron with a horizontal line, so that the blunt end is this percentage of the thickest stroke long. 0 keeps the sharp point; 100 is as long as the thickest stroke, which is the flat top of the Vertical style.", 0, 200)
+		addField("kneeCap", "knee cap", 0, "The inner apex of circumflex and caron is drawn this many units toward the outer apex, to lighten the joint of the arms. It never gets closer than a quarter of the thickest stroke to the outer apex.", 0, 99)
+
+		tooltipText = "The double acute: two acutes of the Style. Both are drawn more upright than the acute, and the right one is more upright than the left."
+		makeLabel("hungarumlautLabel", "Dbl acute", tooltipText)
+		addField("hungarumlautUpright", "° more upright", 4, "Angle compensation: both strokes of the hungarumlaut are this many degrees more upright than the acute, so that the pair does not look as if it were falling over.", 0, 30)
+		addField("hungarumlautRightUpright", "° right more upright", 2, "Shape compensation: the right stroke of the hungarumlaut is this many degrees more upright than the left one.", 0, 30)
+
+		tooltipText = "The connector of the cedilla and its start above the baseline."
+		makeLabel("cedillaLabel", "Cedilla", tooltipText)
+		addField("cedillaAngle", "° angle", 0, "Angle of the connector of the cedilla in degrees from the vertical: its bottom moves to the right, a negative angle to the left. The connector is as thin as the thinnest at the top and as thick as the thickest at the bottom.", -45, 45)
+		addField("cedillaOvershoot", "overshoot", 10, "How far the cedilla starts above the baseline, in units, so that it overlaps the letter.", 0, 99)
 
 		tooltipText = "Distance between the mark and the edge of the glyph, on each side, in units. The left one is a metric key =n, the right one is =|."
 		makeLabel("sidebearingLabel", "Sidebearings", tooltipText)
@@ -689,6 +843,8 @@ class MarkMaker(mekkaObject):
 		addField("italicCompensation", None, -1, tooltipText, -45, 45, decimal=True)
 		self.w.italicText = vanilla.TextBox("auto", "° compensation, slanted masters only", sizeStyle="small")
 		self.w.italicText.setToolTip(tooltipText)
+		self.w.uprightDots = vanilla.CheckBox("auto", "Keep dots upright in italics", value=True, callback=self.SavePreferences, sizeStyle="small")
+		self.w.uprightDots.setToolTip("The dots of dotaccent and dieresis are not slanted in italic masters, only moved so that they sit on the italic axis. The anchors follow the italic angle.")
 
 		self.w.overwrite = vanilla.CheckBox("auto", "Overwrite existing", value=True, callback=self.SavePreferences, sizeStyle="small")
 		self.w.overwrite.setToolTip("Replaces the outlines of marks that already have some. Off: layers with outlines are left alone, and only empty layers are drawn.")
@@ -721,7 +877,7 @@ class MarkMaker(mekkaObject):
 		self.w.descriptionText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# the labels end at one x-position:
-		labelNames = ("strokesLabel", "marksLabel", "addLabel", "caseLabel", "narrowLabel", "dotsLabel", "dotSizesLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel")
+		labelNames = ("strokesLabel", "marksLabel", "addLabel", "caseLabel", "narrowLabel", "dotsLabel", "dotSizesLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "apexLabel", "hungarumlautLabel", "cedillaLabel")
 		widestLabel = "sidebearingLabel"
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
@@ -731,6 +887,8 @@ class MarkMaker(mekkaObject):
 		miniLabelNames = (
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
 			"narrowWidthLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel",
+			"chevronAngleLabel", "miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "cedillaAngleLabel", "cedillaOvershootLabel",
+			"ringCurvatureLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
 		for labelName in miniLabelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
@@ -758,7 +916,13 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[dotsLabel]-gap-[dotShape]-gap-[dotRatio(fieldWidth)]-tight-[dotRatioLabel]-pair-[dotCurvature(fieldWidth)]-tight-[dotCurvatureLabel]-(>=inset)-|",
 			"H:|-inset-[dotSizesLabel]-gap-[dotAccentSize(fieldWidth)]-tight-[dotAccentSizeLabel]-pair-[dotDieresisSize(fieldWidth)]-tight-[dotDieresisSizeLabel]-(>=inset)-|",
 			"H:|-inset-[styleLabel]-gap-[style]-gap-[diagonal(fieldWidth)]-tight-[diagonalLabel]-inset-|",
-			"H:|-inset-[contrastLabel]-gap-[symmetricLabel]-gap-[asymmetry(>=120)]-gap-[asymmetricLabel]-inset-|",
+			"H:|-inset-[curvatureLabel]-gap-[ringCurvature(fieldWidth)]-tight-[ringCurvatureLabel]-pair-[cedillaCurvature(fieldWidth)]-tight-[cedillaCurvatureLabel]-pair-[tildeCurvature(fieldWidth)]-tight-[tildeCurvatureLabel]-pair-[breveCurvature(fieldWidth)]-tight-[breveCurvatureLabel]-(>=inset)-|",
+			"H:[curvatureText]-(>=inset)-|",
+			"H:|-inset-[contrastLabel]-gap-[chevronAngle(fieldWidth)]-tight-[chevronAngleLabel]-pair-[symmetricLabel]-gap-[asymmetry(>=100)]-gap-[asymmetricLabel]-inset-|",
+			"H:|-inset-[apexLabel]-gap-[miter(fieldWidth)]-tight-[miterLabel]-pair-[kneeCap(fieldWidth)]-tight-[kneeCapLabel]-(>=inset)-|",
+			"H:|-inset-[hungarumlautLabel]-gap-[hungarumlautUpright(fieldWidth)]-tight-[hungarumlautUprightLabel]-pair-[hungarumlautRightUpright(fieldWidth)]-tight-[hungarumlautRightUprightLabel]-(>=inset)-|",
+			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-(>=inset)-|",
+			"H:[uprightDots]-(>=inset)-|",
 			"H:|-inset-[sidebearingLabel]-gap-[sidebearing(fieldWidth)]-gap-[sidebearingText]-(>=inset)-|",
 			"H:|-inset-[italicLabel]-gap-[italicCompensation(fieldWidth)]-gap-[italicText]-(>=inset)-|",
 			"H:|-inset-[scopeLabel]-gap-[scope]-inset-|",
@@ -767,7 +931,8 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
 			(
 				"V:|-inset-[descriptionText(42)]-section-[thinnest]-row-[distance]-row-[addCase]-row-[caseDistance]-row-[narrowWidth]"
-				"-section-[dotShape]-row-[dotAccentSize]-section-[style]-row-[asymmetry]-section-[sidebearing]-row-[italicCompensation]"
+				"-section-[dotShape]-row-[dotAccentSize]-row-[ringCurvature]-checkRow-[curvatureText]-section-[style]-row-[chevronAngle]-row-[miter]-row-[hungarumlautUpright]-row-[cedillaAngle]"
+				"-section-[sidebearing]-row-[italicCompensation]-checkRow-[uprightDots]"
 				"-section-[scope]-section-[overwrite]-checkRow-[backup]-section-[status]-inset-[drawButton]-inset-|"
 			),
 			"V:[tabButton]-inset-|",
@@ -775,6 +940,8 @@ class MarkMaker(mekkaObject):
 			aligned("overwrite", "scope", "leading"),
 			aligned("backup", "scope", "leading"),
 			aligned("clearBackgroundsButton", "backup", "centerY"),
+			aligned("curvatureText", "ringCurvature", "leading"),
+			aligned("uprightDots", "italicCompensation", "leading"),
 			# the mini labels of the columns stand above each other, the dots and the stroke fields too:
 			aligned("caseDistanceLabel", "distanceLabel", "width"),
 			aligned("caseWidthLabel", "widthLabel", "width"),
@@ -797,7 +964,11 @@ class MarkMaker(mekkaObject):
 			("dotShape", ("dotsLabel", "dotRatio", "dotRatioLabel", "dotCurvature", "dotCurvatureLabel")),
 			("dotAccentSize", ("dotSizesLabel", "dotAccentSizeLabel", "dotDieresisSize", "dotDieresisSizeLabel")),
 			("style", ("styleLabel", "diagonal", "diagonalLabel")),
-			("asymmetry", ("contrastLabel", "symmetricLabel", "asymmetricLabel")),
+			("ringCurvature", ("curvatureLabel", "ringCurvatureLabel", "cedillaCurvature", "cedillaCurvatureLabel", "tildeCurvature", "tildeCurvatureLabel", "breveCurvature", "breveCurvatureLabel")),
+			("chevronAngle", ("contrastLabel", "chevronAngleLabel", "symmetricLabel", "asymmetry", "asymmetricLabel")),
+			("miter", ("apexLabel", "miterLabel", "kneeCap", "kneeCapLabel")),
+			("hungarumlautUpright", ("hungarumlautLabel", "hungarumlautUprightLabel", "hungarumlautRightUpright", "hungarumlautRightUprightLabel")),
+			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel")),
 			("sidebearing", ("sidebearingLabel", "sidebearingText")),
 			("italicCompensation", ("italicLabel", "italicText")),
 			("scope", ("scopeLabel", )),
@@ -839,6 +1010,11 @@ class MarkMaker(mekkaObject):
 			thinnest, thickest = values
 			self.thinnestFormatter.setMaximum_(max(thickest - 1, 0))
 			self.thickestFormatter.setMinimum_(thinnest + 1)
+			try:
+				inner = [innerCurvature(float(getattr(self.w, name + "Curvature").get()), thinnest, thickest) for name in ("ring", "cedilla", "tilde", "breve")]
+				self.w.curvatureText.set("inner curvature: ring %i, cedilla %i, tilde %i, breve %i" % tuple(inner))
+			except (TypeError, ValueError):
+				pass
 
 	def SavePreferences(self, sender=None):
 		super().SavePreferences(sender)
@@ -959,6 +1135,18 @@ class MarkMaker(mekkaObject):
 				"asymmetry": self.prefFloat("asymmetry") / 100.0,
 				"sidebearing": self.prefInt("sidebearing"),
 				"italicCompensation": self.prefFloat("italicCompensation"),
+				"chevronAngle": self.prefFloat("chevronAngle"),
+				"miter": self.prefFloat("miter"),
+				"kneeCap": self.prefFloat("kneeCap"),
+				"hungarumlautUpright": self.prefFloat("hungarumlautUpright"),
+				"hungarumlautRightUpright": self.prefFloat("hungarumlautRightUpright"),
+				"cedillaAngle": self.prefFloat("cedillaAngle"),
+				"cedillaOvershoot": self.prefFloat("cedillaOvershoot"),
+				"ringCurvature": self.prefFloat("ringCurvature"),
+				"cedillaCurvature": self.prefFloat("cedillaCurvature"),
+				"tildeCurvature": self.prefFloat("tildeCurvature"),
+				"breveCurvature": self.prefFloat("breveCurvature"),
+				"chevronWidth": None,
 			}
 		except (TypeError, ValueError):
 			return None
@@ -968,9 +1156,13 @@ class MarkMaker(mekkaObject):
 			return None
 		if min(settings["distance"], settings["caseDistance"]) < 0 or settings["dotRatio"] <= 0 or settings["dotCurvature"] <= 0:
 			return None
+		if not 2 <= settings["chevronAngle"] <= 85 or min(settings["miter"], settings["kneeCap"], settings["hungarumlautUpright"], settings["hungarumlautRightUpright"], settings["cedillaOvershoot"]) < 0:
+			return None
+		if not all(0 < settings[name] <= 100 for name in ("ringCurvature", "cedillaCurvature", "tildeCurvature", "breveCurvature")):
+			return None
 		settings["dotShape"] = self.prefInt("dotShape")
 		settings["style"] = self.prefInt("style")
-		for name in ("addCase", "addNarrow", "addLegacy", "overwrite"):
+		for name in ("addCase", "addNarrow", "addLegacy", "overwrite", "uprightDots"):
 			settings[name] = self.prefBool(name)
 		settings["backup"] = self.prefBool("backup") and settings["overwrite"]
 		settings["scope"] = self.prefInt("scope")
@@ -999,6 +1191,7 @@ class MarkMaker(mekkaObject):
 			values.update({"width": settings["caseWidth"], "height": settings["caseHeight"], "angle": settings["caseAngle"]})
 		elif variant == ".narrow":
 			values["width"] = settings["narrowWidth"]
+			values["chevronWidth"] = settings["narrowWidth"]  # circumflex and caron: the angle follows from the width
 		return values
 
 	# ------------------------------------------------------------------ Drawing
