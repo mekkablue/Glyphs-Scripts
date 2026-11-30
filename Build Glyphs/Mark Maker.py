@@ -50,7 +50,7 @@ BREVE_HEIGHT = 1.0  # breve: height relative to the height field
 TILDE_WIDTH = 1.1  # tilde: width relative to the macron width (its height is the height field)
 RING_DIAMETER = 1.3  # ring: outer diameter relative to the height field (the width does not matter)
 CEDILLA_HEIGHT = 1.4  # cedilla: height relative to the height field, only if the master has no descender
-CEDILLA_DEFAULT_SIZE = 0.85  # the default size of the cedilla, as a fraction of the descender
+CEDILLA_DEFAULT_SIZE = 0.90  # the default size of the cedilla, as a fraction of the descender
 CEDILLA_WIDTH = 0.5  # cedilla: width relative to the macron width
 OGONEK_HEIGHT = 1.2  # ogonek: height relative to the height field, only if the master has no descender; else it reaches the descender
 OGONEK_WIDTH = 0.4  # ogonek: default width relative to the macron width, at least twice the thickest plus 30 units
@@ -865,7 +865,72 @@ def dieresisContours(span, size, ratio, rounded, curvature):
 	return [dotContour(-distance / 2.0, size, ratio, rounded, curvature), dotContour(distance / 2.0, size, ratio, rounded, curvature)]
 
 
-def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter, curvatureInner, miter=0.0, proportion=0.5):
+def solvedHandles(start, startDirection, end, endDirection, startCurvature, endCurvature, startLength, endLength):
+	"""
+	The lengths of the two handles of a curve whose nodes and handle directions are given, so that it has these curvatures at its
+	start and at its end. The curvature at the start is 2/3 times |cross(chord, direction) + b cross(endDirection, direction)| / a^2
+	for the handle lengths a (start) and b (end), and the same the other way round at the end: two equations that are solved by
+	iteration, from the given lengths.
+	"""
+	chord = (end[0] - start[0], end[1] - start[1])
+
+	def cross(first, second):
+		return first[0] * second[1] - first[1] * second[0]
+
+	startTerm, endTerm = cross(chord, startDirection), cross(chord, endDirection)
+	coupling = cross(endDirection, startDirection)
+	a, b = startLength, endLength
+	for _ in range(100):
+		newA = math.sqrt(2.0 / 3.0 * abs(startTerm + b * coupling) / startCurvature) if startCurvature > 1e-9 else a
+		newB = math.sqrt(2.0 / 3.0 * abs(endTerm + a * coupling) / endCurvature) if endCurvature > 1e-9 else b
+		a, b = (a + newA) / 2.0, (b + newB) / 2.0
+	if not (a > 0 and b > 0) or a != a or b != b:
+		return startLength, endLength
+	return a, b
+
+
+def nudgedExtremes(contour, distance):
+	"""
+	Moves the extremes with vertical handles (the rightmost points of the outer and the inner curve of the cedilla) by `distance` to
+	the right. The curves on both sides of each get new handle lengths so that they keep the curvature they had at both of their
+	ends: the moved node and the other end. The directions of the handles stay.
+	"""
+	if not distance:
+		return contour
+	count = len(contour)
+	result = list(contour)
+	apexes = [
+		index for index in range(count)
+		if not contour[index][2] and contour[index - 1][2] and contour[(index + 1) % count][2]
+		and abs(contour[index - 1][0] - contour[index][0]) < 1e-6 and abs(contour[(index + 1) % count][0] - contour[index][0]) < 1e-6
+	]
+	for index in apexes:
+		apex = contour[index]
+		moved = (apex[0] + distance, apex[1])
+		for step in (1, -1):  # the next and the previous curve
+			handleIndex, farHandleIndex, farIndex = (index + step) % count, (index + 2 * step) % count, (index + 3 * step) % count
+			handle, farHandle, far = contour[handleIndex], contour[farHandleIndex], contour[farIndex]
+			if far[2] or not farHandle[2]:
+				continue
+			handleLength = math.hypot(handle[0] - apex[0], handle[1] - apex[1])
+			farLength = math.hypot(farHandle[0] - far[0], farHandle[1] - far[1])
+			if handleLength == 0 or farLength == 0:
+				continue
+			directionA = ((handle[0] - apex[0]) / handleLength, (handle[1] - apex[1]) / handleLength)
+			directionF = ((farHandle[0] - far[0]) / farLength, (farHandle[1] - far[1]) / farLength)
+			# curvature at both ends of the curve as it is (the curve is read from the apex to the far node, whatever the direction of the contour):
+			chord = (far[0] - apex[0], far[1] - apex[1])
+			middle = (farHandle[0] - handle[0], farHandle[1] - handle[1])
+			curvatureApex = 2.0 / 3.0 * abs(middle[0] * directionA[1] - middle[1] * directionA[0]) / handleLength ** 2
+			curvatureFar = 2.0 / 3.0 * abs(middle[0] * directionF[1] - middle[1] * directionF[0]) / farLength ** 2
+			newHandleLength, newFarLength = solvedHandles(moved, directionA, far, directionF, curvatureApex, curvatureFar, handleLength, farLength)
+			result[handleIndex] = (moved[0] + directionA[0] * newHandleLength, moved[1] + directionA[1] * newHandleLength, True)
+			result[farHandleIndex] = (far[0] + directionF[0] * newFarLength, far[1] + directionF[1] * newFarLength, True)
+		result[index] = (moved[0], moved[1], False)
+	return result
+
+
+def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter, curvatureInner, miter=0.0, proportion=0.5, belly=0.0):
 	"""
 	One outline: a connector that starts `overshoot` above the baseline and leans by the angle, thin at the top and thick at the
 	bottom, that runs into the upper stroke of a bowl (a reversed c). The bowl curves to the right and back, and ends under the
@@ -873,10 +938,14 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 	crossing into the other stroke, which makes a triangular overlap, as in the circumflex.
 	The proportion is the height of the joint (the upper edge of the bowl) above the bottom, relative to the height: the larger, the
 	larger the reverse c and the shorter the connector.
-	The miter cuts off the outermost corner of the left joint, where the connector meets the upper edge of the
+	The belly moves the two extremes on the right, of the outer and the inner curve, outward by that many units; the curves next to them are
+	scaled individually, keeping their curvature at both ends. The miter cuts off the outermost corner of the left joint, where the connector meets the upper edge of the
 	bowl: the corner point becomes two points, each on one of its two segments at that many units from the corner, which joins
 	them with a diagonal (at most 90% of the shorter segment).
 	"""
+	def finish(nodes):
+		return oriented(nudgedExtremes(nodes, belly))  # the belly: the extremes on the right move outward
+
 	tangent = math.tan(math.radians(angle))
 	top = overshoot
 	radiusY = min(max(height * proportion / 2.0, thin + 10.0), (height - 20.0) / 2.0)  # the bowl is as high as the proportion says, and leaves some connector
@@ -942,10 +1011,10 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 		middle = ((arcEnd[0] + edgeEnd[0]) / 2.0, (arcEnd[1] + edgeEnd[1]) / 2.0)
 		if pointInPolygon(arcEnd, cleanPolygon) and pointInPolygon(edgeEnd, cleanPolygon) and pointInPolygon(middle, cleanPolygon):
 			outer = outerArc(min(meeting + extra, 90.0))
-			return oriented([topLeft] + kneeLeft + inner + outer + [(edgeEnd[0], edgeEnd[1], False), (topRight[0], topRight[1], False)])
+			return finish([topLeft] + kneeLeft + inner + outer + [(edgeEnd[0], edgeEnd[1], False), (topRight[0], topRight[1], False)])
 		extra *= 0.8
 		reach *= 0.8
-	return oriented(clean)
+	return finish(clean)
 
 
 def ogonekContour(width, height, thin, thick, tip=1.0, overshoot=0.0, handleAngle=0.0, handleSpread=0.0):
@@ -1065,7 +1134,7 @@ def markContours(markName, settings):
 		# the height field, where the default size gives the same cedilla as the descender would
 		depth = settings.get("descenderDepth") or height * CEDILLA_HEIGHT / CEDILLA_DEFAULT_SIZE
 		cedillaHeight = settings["cedillaOvershoot"] + depth * settings["cedillaSize"] / 100.0  # from the top, above the baseline, down
-		contours = [cedillaContour(width * CEDILLA_WIDTH, cedillaHeight, thinnest, thickest, settings["cedillaAngle"], settings["cedillaOvershoot"], outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["cedillaMiter"], settings["cedillaProportion"] / 100.0)]
+		contours = [cedillaContour(width * CEDILLA_WIDTH, cedillaHeight, thinnest, thickest, settings["cedillaAngle"], settings["cedillaOvershoot"], outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["cedillaMiter"], settings["cedillaProportion"] / 100.0, settings["cedillaBelly"])]
 		anchorX = settings["cedillaOffset"]  # the anchor is on the thin top of the connector, shifted by the compensation
 	elif markName == "ogonek":
 		ogonekWidth = max(width * OGONEK_WIDTH, 2.0 * thickest + 30.0) * settings["ogonekWidth"] / 100.0  # a percentage of the default width
@@ -1193,12 +1262,13 @@ class MarkMaker(mekkaObject):
 		"hungarumlautUpright": 4,
 		"hungarumlautRightUpright": 2,
 		"hungarumlautWidth": 0,
-		"cedillaAngle": 0,
+		"cedillaAngle": -35,
 		"cedillaOvershoot": 10,
 		"cedillaOffset": 0,
-		"cedillaProportion": 50,
-		"cedillaSize": 85,
-		"cedillaMiter": 0,
+		"cedillaProportion": 70,
+		"cedillaSize": 90,
+		"cedillaMiter": 20,
+		"cedillaBelly": 50,
 		"ogonekWidth": 100,
 		"ogonekTip": 100,
 		"ringCurvature": 58,
@@ -1376,13 +1446,14 @@ class MarkMaker(mekkaObject):
 
 		tooltipText = "The cedilla: the lean of its connector, how far it starts above the baseline, and a sideways offset of its anchor."
 		makeLabel("cedillaLabel", "Cedilla", tooltipText)
-		addField("cedillaAngle", "° angle", 0, "Angle of the connector of the cedilla in degrees from the vertical: its bottom moves to the right, a negative angle to the left. The connector is as thin as the thinnest at the top and as thick as the thickest at the bottom.")
+		addField("cedillaAngle", "° angle", -35, "Angle of the connector of the cedilla in degrees from the vertical: its bottom moves to the right, a negative angle to the left. The connector is as thin as the thinnest at the top and as thick as the thickest at the bottom.")
 		addField("cedillaOvershoot", "overshoot", 10, "How far the cedilla starts above the baseline, in units, so that it overlaps the letter. The left end of the top line of the ogonek is moved up by the same amount.")
+		addField("cedillaBelly", "belly", 50, "Belly of the cedilla, in units: the two extremes on the right, of the outer and of the inner curve of the bowl, are moved this many units outward (to the right). The curves next to them are scaled individually and keep their curvature at both ends, so the bowl swells without changing its character. 0 leaves the bowl as it is; negative values pull the extremes in.")
 		addField("cedillaOffset", "offset", 0, "Compensation: the _bottom anchor sits on the thin top of the connector, and is moved sideways by this many units (negative: to the left). A positive offset moves the cedilla to the left under the letter.")
 		makeLabel("cedillaSecondLabel", "", "The proportion and the size of the cedilla.")
-		addField("cedillaProportion", "% proportion", 50, "Proportion of the cedilla, in percent: the height of the joint, where the connector meets the reverse c, above the bottom of the cedilla, relative to its height. 50 is the default; larger values make the reverse c larger and the connector shorter, smaller values make the connector larger and the reverse c smaller. The reverse c cannot get smaller than its strokes need.")
-		addField("cedillaMiter", "miter", 0, "Miter of the cedilla, in units: the outermost corner of the left joint, where the connector meets the bowl, becomes two points, each this many units from the corner on one of its two segments, so that a diagonal cuts it off. At most 90% of the shorter segment. 0 keeps the sharp corner.")
-		addField("cedillaSize", "% size", 85, "Size of the cedilla, in percent of the depth of the descender of the master, including the overshoot of the descender if it has one: 100 reaches down to the descender. The default of 85 gives about the cedilla of earlier versions. The cedilla starts above the baseline by its overshoot, so the bottom is at the percentage of the descender.")
+		addField("cedillaProportion", "% proportion", 70, "Proportion of the cedilla, in percent: the height of the joint, where the connector meets the reverse c, above the bottom of the cedilla, relative to its height. 70 is the default; larger values make the reverse c larger and the connector shorter, smaller values make the connector larger and the reverse c smaller. The reverse c cannot get smaller than its strokes need.")
+		addField("cedillaMiter", "miter", 20, "Miter of the cedilla, in units: the outermost corner of the left joint, where the connector meets the bowl, becomes two points, each this many units from the corner on one of its two segments, so that a diagonal cuts it off. At most 90% of the shorter segment. 0 keeps the sharp corner; the default is 20.")
+		addField("cedillaSize", "% size", 90, "Size of the cedilla, in percent of the depth of the descender of the master, including the overshoot of the descender if it has one: 100 reaches down to the descender. The cedilla starts above the baseline by its overshoot, so the bottom is at the percentage of the descender.")
 
 		tooltipText = "Distance between the mark and the edge of the glyph, on each side, in units. The left one is a metric key =n, the right one is =|."
 		makeLabel("sidebearingLabel", "Sidebearings", tooltipText)
@@ -1440,7 +1511,7 @@ class MarkMaker(mekkaObject):
 		miniLabelNames = (
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
 			"narrowWidthLabel", "breveWidthLabel", "breveThicknessLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "dieresisWidthLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel", "ogonekWidthLabel",
-			"miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "hungarumlautWidthLabel", "tildeClosureLabel", "handleAngleLabel", "handleSpreadLabel", "cedillaAngleLabel", "cedillaProportionLabel", "cedillaSizeLabel", "cedillaMiterLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
+			"miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "hungarumlautWidthLabel", "tildeClosureLabel", "handleAngleLabel", "handleSpreadLabel", "cedillaAngleLabel", "cedillaProportionLabel", "cedillaSizeLabel", "cedillaMiterLabel", "cedillaOvershootLabel", "cedillaOffsetLabel", "cedillaBellyLabel",
 			"ringCurvatureLabel", "ringContrastLabel", "ringThicknessLabel", "ringSizeLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
 		for labelName in miniLabelNames:
@@ -1481,7 +1552,7 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[tildeLabel]-gap-[tildeClosure(fieldWidth)]-tight-[tildeClosureLabel]-(>=inset)-|",
 			"H:|-inset-[handlesLabel]-gap-[handleAngle(fieldWidth)]-tight-[handleAngleLabel]-pair-[handleSpread(fieldWidth)]-tight-[handleSpreadLabel]-(>=inset)-|",
 			"H:|-inset-[cedillaSecondLabel]-gap-[cedillaProportion(fieldWidth)]-tight-[cedillaProportionLabel]-pair-[cedillaSize(fieldWidth)]-tight-[cedillaSizeLabel]-pair-[cedillaMiter(fieldWidth)]-tight-[cedillaMiterLabel]-(>=inset)-|",
-			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-pair-[cedillaOffset(fieldWidth)]-tight-[cedillaOffsetLabel]-(>=inset)-|",
+			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-pair-[cedillaOffset(fieldWidth)]-tight-[cedillaOffsetLabel]-pair-[cedillaBelly(fieldWidth)]-tight-[cedillaBellyLabel]-(>=inset)-|",
 			"H:|-inset-[ogonekLabel]-gap-[ogonekWidth(fieldWidth)]-tight-[ogonekWidthLabel]-pair-[ogonekShortLabel]-gap-[ogonekTip(>=100)]-gap-[ogonekFullLabel]-inset-|",
 			"H:[uprightDots]-(>=inset)-|",
 			"H:|-inset-[sidebearingLabel]-gap-[sidebearing(fieldWidth)]-gap-[sidebearingText]-(>=inset)-|",
@@ -1547,7 +1618,7 @@ class MarkMaker(mekkaObject):
 			("handleAngle", ("handlesLabel", "handleAngleLabel", "handleSpread", "handleSpreadLabel")),
 			("ogonekWidth", ("ogonekLabel", "ogonekWidthLabel", "ogonekShortLabel", "ogonekTip", "ogonekFullLabel")),
 			("cedillaProportion", ("cedillaSecondLabel", "cedillaProportionLabel", "cedillaSize", "cedillaSizeLabel", "cedillaMiter", "cedillaMiterLabel")),
-			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel", "cedillaOffset", "cedillaOffsetLabel")),
+			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel", "cedillaOffset", "cedillaOffsetLabel", "cedillaBelly", "cedillaBellyLabel")),
 			("sidebearing", ("sidebearingLabel", "sidebearingText")),
 			("italicCompensation", ("italicLabel", "italicText")),
 			("scope", ("scopeLabel", )),
@@ -1767,6 +1838,7 @@ class MarkMaker(mekkaObject):
 				"cedillaAngle": self.prefFloat("cedillaAngle"),
 				"cedillaOvershoot": self.prefFloat("cedillaOvershoot"),
 				"cedillaOffset": self.prefFloat("cedillaOffset"),
+				"cedillaBelly": self.prefFloat("cedillaBelly"),
 				"cedillaProportion": self.prefFloat("cedillaProportion"),
 				"cedillaSize": self.prefFloat("cedillaSize"),
 				"cedillaMiter": self.prefFloat("cedillaMiter"),
