@@ -179,6 +179,73 @@ def splitCubic(p0, p1, p2, p3, t):
 	return (p0, a, d, f), (f, e, c, p3)
 
 
+def balanceCurve(contour, index):
+	"""
+	Balances the handles of the curve that starts at the on-curve node `index`, as Glyphs' Balance Handles does: the handles keep
+	their directions, and both get the same length relative to the distance from their end to the intersection of the two handle
+	lines, the mean of the two ratios they had. Returns the contour unchanged (the same list) if the handle lines do not meet in
+	front of both handles (S-curves, parallel handles).
+	"""
+	count = len(contour)
+	(x0, y0, _), (x1, y1, _), (x2, y2, _), (x3, y3, _) = (contour[(index + step) % count] for step in range(4))
+	denominator = (x0 - x1) * (y2 - y3) - (y0 - y1) * (x2 - x3)
+	if denominator == 0:
+		return contour
+	meetX = ((x0 * y1 - y0 * x1) * (x2 - x3) - (x0 - x1) * (x2 * y3 - y2 * x3)) / denominator
+	meetY = ((x0 * y1 - y0 * x1) * (y2 - y3) - (y0 - y1) * (x2 * y3 - y2 * x3)) / denominator
+	startReach, endReach = math.hypot(meetX - x0, meetY - y0), math.hypot(meetX - x3, meetY - y3)
+	startLength, endLength = math.hypot(x1 - x0, y1 - y0), math.hypot(x2 - x3, y2 - y3)
+	inFront = (x1 - x0) * (meetX - x0) + (y1 - y0) * (meetY - y0) > 0 and (x2 - x3) * (meetX - x3) + (y2 - y3) * (meetY - y3) > 0
+	if not (inFront and startLength > 0 and endLength > 0 and startReach > 0 and endReach > 0):
+		return contour
+	ratio = (startLength / startReach + endLength / endReach) / 2.0
+	result = list(contour)
+	result[(index + 1) % count] = (x0 + (meetX - x0) * ratio, y0 + (meetY - y0) * ratio, True)
+	result[(index + 2) % count] = (x3 + (meetX - x3) * ratio, y3 + (meetY - y3) * ratio, True)
+	return result
+
+
+def isG2Smooth(contour):
+	"""True if the curvature is the same on both sides of every green node (smooth node between two curves), with the same sign."""
+	count = len(contour)
+	for index, (x, y, isOffcurve) in enumerate(contour):
+		if isOffcurve or count < 6:
+			continue
+		prevFar, prevNear, nextNear, nextFar = contour[index - 2], contour[index - 1], contour[(index + 1) % count], contour[(index + 2) % count]
+		if not (prevFar[2] and prevNear[2] and nextNear[2] and nextFar[2]):
+			continue
+		incoming = math.hypot(x - prevNear[0], y - prevNear[1])
+		outgoing = math.hypot(nextNear[0] - x, nextNear[1] - y)
+		if incoming == 0 or outgoing == 0:
+			continue
+		before = 2.0 / 3.0 * ((prevNear[0] - prevFar[0]) * (y - prevNear[1]) - (prevNear[1] - prevFar[1]) * (x - prevNear[0])) / incoming ** 3
+		after = 2.0 / 3.0 * ((nextNear[0] - x) * (nextFar[1] - nextNear[1]) - (nextNear[1] - y) * (nextFar[0] - nextNear[0])) / outgoing ** 3
+		if (abs(before) > 1e-6 or abs(after) > 1e-6) and abs(before - after) > 1e-3 * max(abs(before), abs(after)):
+			return False
+	return True
+
+
+def balancedAndHarmonized(contour):
+	"""
+	Post-treatment of the curves: balances the handles of each curve, then G2-harmonizes the green nodes. A curve whose balancing
+	would leave a green node without G2 continuity (the sine-like curves of the tilde, an inflection with near zero curvature)
+	keeps its handles.
+	"""
+	result = contour
+	best = harmonized(contour)
+	count = len(contour)
+	for index in range(count):
+		if contour[index][2] or not (contour[(index + 1) % count][2] and contour[(index + 2) % count][2]):
+			continue
+		trial = balanceCurve(result, index)
+		if trial is result:
+			continue
+		harmonizedTrial = harmonized(trial)
+		if isG2Smooth(harmonizedTrial):
+			result, best = trial, harmonizedTrial
+	return best
+
+
 def harmonized(contour):
 	"""
 	G2-harmonizes the green nodes, the smooth on-curve nodes between two curves: each moves along the line between its two handles
@@ -840,7 +907,7 @@ def markContours(markName, settings):
 		anchorX = thinnest / 2.0  # the _ogonek anchor is on the right end of the top line
 	else:
 		raise ValueError("unknown mark " + markName)
-	return [harmonized(contour) for contour in contours], anchorX  # all green nodes on their G2 positions
+	return [balancedAndHarmonized(contour) for contour in contours], anchorX  # handles balanced, then all green nodes on their G2 positions
 
 
 def placedMark(markName, settings, referenceY, distance, italicAngle, sidebearing, position):
@@ -1126,7 +1193,7 @@ class MarkMaker(mekkaObject):
 
 		tooltipText = "Handle angles of tilde and ogonek, with two fields. At each end cut two handles meet, one on each edge of the stroke. The first field is the mean of their angles against the horizontal, the second the compensation: the angle between them. Positive values spread them apart, negative ones turn them toward each other, 0 makes them parallel."
 		makeLabel("handlesLabel", "Handles", tooltipText)
-		addField("handleAngle", "° average angle", 0, "Average angle of the two handles at an end cut, in degrees against the horizontal (steeper is more). 0 keeps the angle they have anyway, the natural steepness of the wave at the ends of the tilde or of the curve at the tip of the ogonek; 1 and 2 count as 3, the flattest possible. On the tilde it applies to both ends. A handle gets a new length that keeps its height, so the curvature at the other end of its curve (the crest, the trough, the lowest point of the bowl) stays, and the green nodes are G2-harmonized afterwards.")
+		addField("handleAngle", "° average angle", 0, "Average angle of the two handles at an end cut, in degrees against the horizontal (steeper is more). 0 keeps the angle they have anyway, the natural steepness of the wave at the ends of the tilde or of the curve at the tip of the ogonek; 1 and 2 count as 3, the flattest possible. On the tilde it applies to both ends. A handle first gets a length that keeps its height, then all handles of the curves are balanced and the green nodes G2-harmonized, so the curvature at the other end of the curve changes a little.")
 		addField("handleSpread", "° compensation", 0, "Handle angle compensation, in degrees: the angle between the two handles at an end cut, around their average angle. Positive values spread them apart (on the tilde the handle of the top left and of the bottom right curve turns counterclockwise, the other one clockwise; on the ogonek the handle at the end of the outer curve turns counterclockwise, the one at the end of the inner curve clockwise), negative values turn them toward each other, 0 makes them parallel.")
 
 		tooltipText = "The cedilla: the lean of its connector, how far it starts above the baseline, and a sideways offset of its anchor."
