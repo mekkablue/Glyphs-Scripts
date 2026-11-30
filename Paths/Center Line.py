@@ -263,7 +263,7 @@ def bestOpposingSegment(layer, original, hits, t, measureLength, rayOrigin=None)
 		if not candIntersections:
 			return False
 		candMid = seg.pointAtTime_(tRay)
-		candHits = sorted([p.pointValue() for p in candIntersections], key=lambda p: distance(p, candMid))
+		candHits = sorted([NSPoint(p.x, p.y) for p in candIntersections], key=lambda p: distance(p, candMid))
 		for hit in candHits[1:]:
 			hitNodes = segmentNodesAtPoint(layer, hit)
 			if not hitNodes:
@@ -797,9 +797,9 @@ def createCenterLinesForSelectedSegments(layer, t=0.5, inBackground=False, selec
 			middleOfSegment = segment.pointAtTime_(t)
 
 			if intersections and len(intersections) > 2:
-				rayOrigin = intersections[-1].pointValue()
+				rayOrigin = NSPoint(intersections[-1].x, intersections[-1].y)
 				hits = sorted(
-					[i.pointValue() for i in intersections[1:-1]],
+					[NSPoint(i.x, i.y) for i in intersections[1:-1]],
 					key=lambda intersection: distance(intersection, middleOfSegment)
 					)
 				bestHit = bestOpposingSegment(relevantLayer, original=segmentNodes, hits=hits, t=t, measureLength=measureLength, rayOrigin=rayOrigin)

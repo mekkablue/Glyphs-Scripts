@@ -32,7 +32,8 @@ def intersectionOnXHeight(thisLayer):
 
 	# print("intersectionOnXHeight:", listOfIntersections, originPoint, targetPoint)  # DEBUG
 	if len(listOfIntersections) > 2:  # the first and last entries are the start and end points of the slice
-		rightmostIntersection = listOfIntersections[-2].pointValue()
+		# intersections are NSValues in Glyphs 3 and NSPoints in Glyphs 4, but .x/.y work in both:
+		rightmostIntersection = NSPoint(listOfIntersections[-2].x, listOfIntersections[-2].y)
 		return rightmostIntersection
 	else:
 		return None

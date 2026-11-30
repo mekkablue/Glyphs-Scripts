@@ -125,7 +125,7 @@ def measureLayerAtHeightFromLeftOrRight(thisLayer, height, leftSide=True):
 	intersections = thisLayer.intersectionsBetweenPoints(NSPoint(leftX, y), NSPoint(rightX, y))
 	if len(intersections) <= 2:  # only the start and end points of the slice: no outline at this height
 		return None
-	measurement = intersections[returnIndex].pointValue().x
+	measurement = intersections[returnIndex].x
 	if leftSide:
 		distance = measurement - leftX
 	else:

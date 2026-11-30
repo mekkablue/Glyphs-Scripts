@@ -49,7 +49,7 @@ def measureLayerAtHeightLeftFromLeftOrRight(thisLayer, height, leftSide=True):
 		returnIndex = 1
 		if not leftSide:
 			returnIndex = -2
-		measurement = thisLayer.intersectionsBetweenPoints(NSPoint(leftX, y), NSPoint(rightX, y))[returnIndex].pointValue().x
+		measurement = thisLayer.intersectionsBetweenPoints(NSPoint(leftX, y), NSPoint(rightX, y))[returnIndex].x
 		if leftSide:
 			distance = measurement - leftX
 		else:

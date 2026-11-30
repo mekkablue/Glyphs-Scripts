@@ -162,7 +162,7 @@ def measureCareofLayerAtHeight(thisLayer, height, leftSide=True, transformStruct
 	returnIndex = 1 if leftSide else -2
 	measurements = thisLayer.intersectionsBetweenPoints(NSPoint(leftX, height), NSPoint(rightX, height))
 	if len(measurements) > 2:
-		measurement = measurements[returnIndex].pointValue().x
+		measurement = measurements[returnIndex].x
 		if leftSide:
 			return measurement - leftX
 		return rightX - measurement
