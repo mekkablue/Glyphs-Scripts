@@ -805,11 +805,12 @@ def solvedHandles(start, startDirection, end, endDirection, startCurvature, endC
 	return a, b
 
 
-def nudgedExtremes(contour, distance):
+def nudgedExtremes(contour, distance, curvatureOuter, curvatureInner):
 	"""
-	Moves the extremes with vertical handles (the rightmost points of the outer and the inner curve of the cedilla) by `distance` to
-	the right. The curves on both sides of each get new handle lengths so that they keep the curvature they had at both of their
-	ends: the moved node and the other end. The directions of the handles stay.
+	Moves the extremes with vertical handles (the rightmost points of the outer and of the inner curve of the cedilla) by `distance`
+	to the right. The curves on both sides of each get handles of the length that the curvature settings ask for: the curvature is the
+	length of a handle relative to the distance from its node to the point where the two handle lines of the curve meet (the outer
+	curvature for the outer curve, the inner one for the inner curve). The directions of the handles stay, the far nodes stay.
 	"""
 	if not distance:
 		return contour
@@ -820,7 +821,9 @@ def nudgedExtremes(contour, distance):
 		if not contour[index][2] and contour[index - 1][2] and contour[(index + 1) % count][2]
 		and abs(contour[index - 1][0] - contour[index][0]) < 1e-6 and abs(contour[(index + 1) % count][0] - contour[index][0]) < 1e-6
 	]
-	for index in apexes:
+	apexes.sort(key=lambda index: -contour[index][0])  # the outer one is the rightmost
+	for rank, index in enumerate(apexes):
+		curvature = curvatureOuter if rank == 0 else curvatureInner
 		apex = contour[index]
 		moved = (apex[0] + distance, apex[1])
 		for step in (1, -1):  # the next and the previous curve
@@ -834,14 +837,17 @@ def nudgedExtremes(contour, distance):
 				continue
 			directionA = ((handle[0] - apex[0]) / handleLength, (handle[1] - apex[1]) / handleLength)
 			directionF = ((farHandle[0] - far[0]) / farLength, (farHandle[1] - far[1]) / farLength)
-			# curvature at both ends of the curve as it is (the curve is read from the apex to the far node, whatever the direction of the contour):
-			chord = (far[0] - apex[0], far[1] - apex[1])
-			middle = (farHandle[0] - handle[0], farHandle[1] - handle[1])
-			curvatureApex = 2.0 / 3.0 * abs(middle[0] * directionA[1] - middle[1] * directionA[0]) / handleLength ** 2
-			curvatureFar = 2.0 / 3.0 * abs(middle[0] * directionF[1] - middle[1] * directionF[0]) / farLength ** 2
-			newHandleLength, newFarLength = solvedHandles(moved, directionA, far, directionF, curvatureApex, curvatureFar, handleLength, farLength)
-			result[handleIndex] = (moved[0] + directionA[0] * newHandleLength, moved[1] + directionA[1] * newHandleLength, True)
-			result[farHandleIndex] = (far[0] + directionF[0] * newFarLength, far[1] + directionF[1] * newFarLength, True)
+			# where the two handle lines meet: moved + s * directionA = far + u * directionF
+			gap = (far[0] - moved[0], far[1] - moved[1])
+			determinant = directionA[1] * directionF[0] - directionA[0] * directionF[1]
+			if abs(determinant) < 1e-9:
+				continue
+			reachA = (gap[1] * directionF[0] - gap[0] * directionF[1]) / determinant
+			reachF = (gap[1] * directionA[0] - gap[0] * directionA[1]) / determinant
+			if reachA <= 0 or reachF <= 0:
+				continue
+			result[handleIndex] = (moved[0] + directionA[0] * curvature * reachA, moved[1] + directionA[1] * curvature * reachA, True)
+			result[farHandleIndex] = (far[0] + directionF[0] * curvature * reachF, far[1] + directionF[1] * curvature * reachF, True)
 		result[index] = (moved[0], moved[1], False)
 	return result
 
@@ -854,13 +860,14 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 	crossing into the other stroke, which makes a triangular overlap, as in the circumflex.
 	The proportion is the height of the joint (the upper edge of the bowl) above the bottom, relative to the height: the larger, the
 	larger the reverse c and the shorter the connector.
-	The belly moves the two extremes on the right, of the outer and the inner curve, outward by that many units; the curves next to them are
-	scaled individually, keeping their curvature at both ends. The miter cuts off the outermost corner of the left joint, where the connector meets the upper edge of the
-	bowl: the corner point becomes two points, each on one of its two segments at that many units from the corner, which joins
-	them with a diagonal (at most 90% of the shorter segment).
+	The belly moves the two extremes on the right, of the outer and the inner curve, outward by that many units; the curves next to them
+	get the handle lengths of the curvature settings again, see nudgedExtremes(). The topmost handle, that of the outer curve where it
+	runs into the connector, is always horizontal. The miter cuts off the outermost corner of the left joint, where the connector meets
+	the upper edge of the bowl: the corner point becomes two points at that many units from the corner, one on the connector and one on
+	the upper edge of the bowl, which are joined by a diagonal. If the miter is longer than that edge, the diagonal eats into the curve.
 	"""
 	def finish(nodes):
-		return oriented(nudgedExtremes(nodes, belly))  # the belly: the extremes on the right move outward
+		return oriented(nudgedExtremes(nodes, belly, curvatureOuter, curvatureInner))  # the belly: the extremes on the right move outward
 
 	tangent = math.tan(math.radians(angle))
 	top = overshoot
@@ -906,13 +913,33 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 
 	outer = outerArc(meeting)
 
-	# the knee cap: the corner of the left joint becomes two points at the same distance from it, one on each segment
+	# the miter: the corner of the left joint becomes two points at the same distance from it, one on the connector, one on the upper
+	# edge of the bowl. If the miter is longer than this edge, the second point is on the curve behind it (the diagonal eats into it):
 	kneeLeft = [junctionLeft]
-	upward = unit((topLeft[0] - junctionLeft[0], topLeft[1] - junctionLeft[1]))  # along the left edge of the connector
-	along = unit((inner[0][0] - junctionLeft[0], inner[0][1] - junctionLeft[1]))  # along the upper edge of the bowl
-	distance = min(max(miter, 0.0), 0.9 * min(math.hypot(topLeft[0] - junctionLeft[0], topLeft[1] - junctionLeft[1]), math.hypot(inner[0][0] - junctionLeft[0], inner[0][1] - junctionLeft[1])))
+	corner = junctionLeft
+	upward = unit((topLeft[0] - corner[0], topLeft[1] - corner[1]))  # along the left edge of the connector
+	along = unit((inner[0][0] - corner[0], inner[0][1] - corner[1]))  # along the upper edge of the bowl
+	distance = min(max(miter, 0.0), 0.9 * math.hypot(topLeft[0] - corner[0], topLeft[1] - corner[1]))
 	if distance > 0:
-		kneeLeft = [(junctionLeft[0] + upward[0] * distance, junctionLeft[1] + upward[1] * distance, False), (junctionLeft[0] + along[0] * distance, junctionLeft[1] + along[1] * distance, False)]
+		pointUp = (corner[0] + upward[0] * distance, corner[1] + upward[1] * distance, False)
+		edgeLength = math.hypot(inner[0][0] - corner[0], inner[0][1] - corner[1])
+		if distance < edgeLength:
+			kneeLeft = [pointUp, (corner[0] + along[0] * distance, corner[1] + along[1] * distance, False)]
+		else:
+			curve = [(x, y) for x, y, _ in inner[:4]]
+			farthest = math.hypot(curve[3][0] - corner[0], curve[3][1] - corner[1])
+			distance = min(distance, 0.9 * farthest)
+			low, high = 0.0, 1.0
+			for _ in range(40):
+				middle = (low + high) / 2.0
+				point = (cubicValue(curve[0][0], curve[1][0], curve[2][0], curve[3][0], middle), cubicValue(curve[0][1], curve[1][1], curve[2][1], curve[3][1], middle))
+				if math.hypot(point[0] - corner[0], point[1] - corner[1]) < distance:
+					low = middle
+				else:
+					high = middle
+			rest = splitCubic(*curve, (low + high) / 2.0)[1]
+			kneeLeft = [pointUp]
+			inner = [(rest[0][0], rest[0][1], False), (rest[1][0], rest[1][1], True), (rest[2][0], rest[2][1], True)] + list(inner[3:])
 	clean = [topLeft] + kneeLeft + inner + outer + [(topRight[0], topRight[1], False)]
 
 	# the overlap: the outer arc runs on into the connector, the right edge runs on into the bowl, and a line joins their ends.
@@ -920,7 +947,7 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 	cleanPolygon = outlinePoints(clean)
 	corner = outerPoint(meeting)
 	direction = unit(edge)
-	extra, reach = 14.0, 0.6 * thin
+	extra, reach = 90.0 - meeting, 0.6 * thin  # the outer arc runs on to its top, where its handle is horizontal; only if that fails, it stops earlier
 	for _ in range(24):
 		arcEnd = outerPoint(min(meeting + extra, 90.0))
 		edgeEnd = (corner[0] + direction[0] * reach, corner[1] + direction[1] * reach)
