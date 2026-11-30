@@ -473,11 +473,14 @@ def chevronPieces(style, parameter, angle, leftEnd, rightEnd, thick):
 	return leftOuter, leftInner, rightInner, rightOuter, leftEdge, rightEdge, cross
 
 
-def chevronFromPieces(pieces, thick, miter, kneeCap):
+def chevronFromPieces(pieces, thick, miter, kneeCap, slide=0.0, thinSide="left"):
 	"""
 	One outline for the whole circumflex. The outer apex is cut off by a horizontal line where the blunt end is miter percent of the
 	thickest long (0: a sharp tip); the inner apex is drawn kneeCap units toward the outer apex. The inner edges run on past
 	their crossing into the other arm, which makes a triangular overlap on the inside.
+	The slide (0 to 1) is the asymmetry: the inner apex, the node in the overlap, slides along the inner edge of the thick arm
+	toward the free end of the other, the thin arm (thinSide says which one), by that share of the way to where the edge leaves the
+	thin arm; it never leaves the overlap. The thin arm gets thinner near the apex, the thick arm stays as it is.
 	"""
 	leftOuter, leftInner, rightInner, rightOuter, leftEdge, rightEdge, cross = pieces
 	tip = lineIntersection(leftEdge[0], leftEdge[1], rightEdge[0], rightEdge[1]) or (cross[0], cross[1] + thick)
@@ -497,6 +500,19 @@ def chevronFromPieces(pieces, thick, miter, kneeCap):
 	notch = (cross[0], max(cross[1], min(cross[1] + kneeCap, topY - 0.25 * thick)))  # the inner apex, never close to the outer one
 	leftDirection = unit((notch[0] - leftInner[0], notch[1] - leftInner[1]))
 	rightDirection = unit((notch[0] - rightInner[0], notch[1] - rightInner[1]))
+	if slide > 0:
+		# along the inner edge of the thick arm, toward the thin arm; the overlap ends where that edge leaves the thin arm, at its outer edge
+		thickInner, thickDirection, thinEdge = (rightInner, rightDirection, leftEdge) if thinSide == "left" else (leftInner, leftDirection, rightEdge)
+		leave = lineIntersection(notch, thickDirection, thinEdge[0], thinEdge[1])
+		room = (leave[0] - notch[0]) * thickDirection[0] + (leave[1] - notch[1]) * thickDirection[1] if leave else 0.0
+		if room <= 0:
+			room = 0.3 * max(math.hypot(top[0][0] - notch[0], top[0][1] - notch[1]), 1.0)
+		distance = min(max(slide, 0.0), 1.0) * 0.9 * room
+		notch = (notch[0] + thickDirection[0] * distance, notch[1] + thickDirection[1] * distance)
+		# the apex stays below the outer apex; the edge of the thin arm now aims at the new apex
+		notch = (notch[0], min(notch[1], topY - 0.25 * thick))
+		leftDirection = unit((notch[0] - leftInner[0], notch[1] - leftInner[1]))
+		rightDirection = unit((notch[0] - rightInner[0], notch[1] - rightInner[1]))
 	clean = [leftOuter, leftInner, notch, rightInner, rightOuter] + top
 	reach = max(math.hypot(top[0][0] - notch[0], top[0][1] - notch[1]), 1.0) * 0.6
 	for _ in range(24):  # the overlap must stay inside the shape
@@ -508,12 +524,12 @@ def chevronFromPieces(pieces, thick, miter, kneeCap):
 	return oriented(polygon([leftOuter, leftInner, first, second, rightInner, rightOuter] + top))
 
 
-def chevronOutline(style, height, angle, leftEnd, rightEnd, thick, miter, kneeCap):
+def chevronOutline(style, height, angle, leftEnd, rightEnd, thick, miter, kneeCap, slide=0.0, thinSide="left"):
 	"""The circumflex with the bounding box this tall. The width follows from the angle."""
 	angle = min(max(angle, 2.0), 85.0)
 
 	def drawn(parameter):
-		contour = chevronFromPieces(chevronPieces(style, parameter, angle, leftEnd, rightEnd, thick), thick, miter, kneeCap)
+		contour = chevronFromPieces(chevronPieces(style, parameter, angle, leftEnd, rightEnd, thick), thick, miter, kneeCap, slide, thinSide)
 		_, minY, _, maxY = bounds([contour])
 		return contour, (maxY - minY) - height  # how much too tall
 
@@ -537,19 +553,19 @@ def chevronOutline(style, height, angle, leftEnd, rightEnd, thick, miter, kneeCa
 	return contour
 
 
-def chevronContours(style, height, angle, leftEnd, rightEnd, thick, miter, kneeCap, width=None):
+def chevronContours(style, height, angle, leftEnd, rightEnd, thick, miter, kneeCap, width=None, slide=0.0, thinSide="left"):
 	"""The circumflex. With a width, the angle is searched for that gives this bounding box width (the wider, the larger the angle)."""
 	if width is not None:
 		low, high = 2.0, 85.0
 		for _ in range(30):
 			middle = (low + high) / 2.0
-			minX, _, maxX, _ = bounds([chevronOutline(style, height, middle, leftEnd, rightEnd, thick, miter, kneeCap)])
+			minX, _, maxX, _ = bounds([chevronOutline(style, height, middle, leftEnd, rightEnd, thick, miter, kneeCap, slide, thinSide)])
 			if maxX - minX < width:
 				low = middle
 			else:
 				high = middle
 		angle = (low + high) / 2.0
-	return [chevronOutline(style, height, angle, leftEnd, rightEnd, thick, miter, kneeCap)]
+	return [chevronOutline(style, height, angle, leftEnd, rightEnd, thick, miter, kneeCap, slide, thinSide)]
 
 
 def breveContours(width, height, thinnest, thickest, curvatureOuter, curvatureInner):
@@ -962,10 +978,9 @@ def markContours(markName, settings):
 	elif markName == "hungarumlaut":
 		contours = hungarumlautContours(style, height * ACCENT_HEIGHT, settings["angle"], thinnest, thickest, settings["hungarumlautUpright"], settings["hungarumlautRightUpright"], width * HUNGARUMLAUT_SPAN)
 	elif markName in ("circumflex", "caron"):
-		difference = (thickest - thinnest) * settings["asymmetry"]
-		# the upstroke is thin, the downstroke thick: the left arm of the circumflex goes up, the left arm of the caron goes down
-		leftEnd, rightEnd = (thinnest, thinnest + difference) if markName == "circumflex" else (thinnest + difference, thinnest)
-		contours = chevronContours(style, height * ACCENT_HEIGHT, 40.0, leftEnd, rightEnd, thickest, settings["miter"], settings["kneeCap"], width=settings["chevronWidth"] or width)  # the angle follows from width and height
+		# both arms end as thin as the thinnest. The asymmetry slides the inner apex toward the thin arm, which is the left arm of the
+		# circumflex (its upstroke) and the right arm of the caron (drawn as the circumflex upside down, so the left arm is thick):
+		contours = chevronContours(style, height * ACCENT_HEIGHT, 40.0, thinnest, thinnest, thickest, settings["miter"], settings["kneeCap"], width=settings["chevronWidth"] or width, slide=settings["asymmetry"], thinSide="left" if markName == "circumflex" else "right")  # the angle follows from width and height
 		if markName == "caron":  # the caron is the circumflex upside down
 			contours = [mirrorVertically(contour) for contour in contours]
 	elif markName == "macron":
@@ -1258,13 +1273,13 @@ class MarkMaker(mekkaObject):
 		addField("ringThickness", "thickness", 0, "Thickness compensation of the ring, in units: added to the thinnest parts at the top and the bottom of the ring (the horizontals), which are as thick as the thinnest stroke otherwise. Negative values make them thinner. Only the inner ellipse changes.")
 		addField("ringSize", "% size", 90, "Size compensation of the ring, in percent: scales the whole ring, the outer circle and the inner ellipse together, around its center, so that the walls get thicker or thinner in proportion. 100 is the size that follows from the height field (1.3 times it). The ring stays centered on the center line.")
 
-		tooltipText = "Shape of acute, grave, hungarumlaut, circumflex, caron and tilde. Vertical (French, Polish): horizontal top and bottom segments, thinnest at the bottom, thickest at the top; the angle is that of the left segment of the acute (right of the grave) and of the inner segments of circumflex and caron; the tilde ends in horizontal cuts. Horizontal (Czech, Slovak): vertical left and right segments, thinnest on the left, thickest on the right (reverse in the grave); the bottom segment is as steep as the stroke leans by the angle; the tilde ends in vertical cuts. Rotated (Spanish, Mexican, Brazilian, Portuguese): a symmetric trapezoid, thinnest at the bottom, thickest at the top, rotated by the angle, to the right in the acute and to the left in the grave; the tilde ends in cuts across the stroke. The diagonal compensation shifts the anchor of acute and grave."
+		tooltipText = "Shape of acute, grave, hungarumlaut, circumflex, caron and tilde. Vertical (French, Polish): horizontal top and bottom segments, thinnest at the bottom, thickest at the top; the angle is that of the left segment of the acute (right of the grave); circumflex and caron have no angle of their own, it follows from their width and height; the tilde ends in horizontal cuts. Horizontal (Czech, Slovak): vertical left and right segments, thinnest on the left, thickest on the right (reverse in the grave); the bottom segment is as steep as the stroke leans by the angle; the tilde ends in vertical cuts. Rotated (Spanish, Mexican, Brazilian, Portuguese): a symmetric trapezoid, thinnest at the bottom, thickest at the top, rotated by the angle, to the right in the acute and to the left in the grave; the tilde ends in cuts across the stroke. The diagonal compensation shifts the anchor of acute and grave."
 		makeLabel("styleLabel", "Style", tooltipText)
 		self.w.style = vanilla.PopUpButton("auto", styleChoices, callback=self.SavePreferences, sizeStyle="small")
 		self.w.style.setToolTip(tooltipText)
 		addField("diagonal", "% diagonal compensation", 100, "Anchor placement in acute and grave, in percent. 0: the anchor is in the center of the mark’s bounding box. 100: the black of the acute is divided 1/3 left, 2/3 right of the anchor, and that of the grave 2/3 left, 1/3 right, as in the Monotype and Linotype tradition.")
 
-		tooltipText = "Circumflex and caron. Their width and height are those of the Width and Height fields, independent of each other; the angle of the inner segments follows from them. The slider goes from symmetric (both arms get as thin at their free end as the thinnest) to asymmetric (the free end of the downstroke gets as thick as the thickest: the right arm of the circumflex, the left arm of the caron)."
+		tooltipText = "Circumflex and caron. Their width and height are those of the Width and Height fields, independent of each other; the angle of the inner segments follows from them. Both arms end as thin as the thinnest. The slider goes from symmetric to asymmetric: the inner apex, the node in the overlap, slides along the inner edge of the thick arm toward the free end of the thin arm (the left arm of the circumflex, the right arm of the caron), but never out of the overlap, so the thin arm gets thinner near the apex."
 		makeLabel("contrastLabel", "Caron ^", tooltipText)
 		self.w.symmetricLabel = vanilla.TextBox("auto", "symmetric", sizeStyle="small")
 		self.w.symmetricLabel.setToolTip(tooltipText)
