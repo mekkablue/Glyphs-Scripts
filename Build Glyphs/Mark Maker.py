@@ -1112,6 +1112,8 @@ def pathFromContour(contour):
 
 class MarkMaker(mekkaObject):
 	prefDict = {
+		"thinnest": fallbackThinnest,
+		"thickest": fallbackThickest,
 		"distance": 160,
 		"width": 380,
 		"breveWidth": 85,
@@ -1204,7 +1206,7 @@ class MarkMaker(mekkaObject):
 			setattr(self.w, name, field)
 			return formatter
 
-		tooltipText = "Thinnest and thickest stroke of the marks, in units. They start at 20 and 80; the refresh button takes the first horizontal and vertical stem of the current master. An empty field counts as its default. The thickest has to be at least 1 unit more than the thinnest."
+		tooltipText = "Thinnest and thickest stroke of the marks, in units. They are remembered and start at 20 and 80, also when nothing is stored or a field is empty; the refresh button takes the first horizontal and vertical stem of the current master. The thickest has to be at least 1 unit more than the thinnest."
 		makeLabel("strokesLabel", "Strokes", tooltipText)
 		addField("thinnest", "thinnest", fallbackThinnest, "Thinnest stroke in units: the height of the macron (at 0% macron thickness), the ends of the breve, the crest, trough and both ends of the tilde, the top and bottom of the ring, the bowl of the cedilla and the upstroke of circumflex and caron if they are asymmetric. Smaller than the thickest.")
 		addField("thickest", "thickest", fallbackThickest, "Thickest stroke in units: acute, grave, hungarumlaut, the bottom of the breve, the middle of the tilde (measured at right angles to the stroke), the sides of the ring, the stems of cedilla and ogonek, and the downstroke of circumflex and caron if they are asymmetric. At least 1 unit more than the thinnest.")
@@ -1500,8 +1502,6 @@ class MarkMaker(mekkaObject):
 				rules.append(aligned(otherName, fieldName, "centerY"))
 		self.w.addAutoPosSizeRules(rules, metrics={"inset": 15, "gap": 8, "row": 8, "section": 12, "checkRow": 5, "tight": 5, "pair": 10, "fieldWidth": 35})
 
-		# thinnest and thickest are properties of the font, not of this script, so they are preset and not remembered:
-		self.presetStrokes(None)  # the defaults; the refresh button takes the stems of the current master
 
 		# resizable horizontally; the narrowest width at which every row fits is the minimum:
 		makeWindowResizable(self.w, fitWidth=True)
@@ -1538,8 +1538,24 @@ class MarkMaker(mekkaObject):
 			except (TypeError, ValueError):
 				pass
 
+	def LoadPreferences(self):
+		super().LoadPreferences()
+		self.enforceStrokeDefaults()
+
+	def enforceStrokeDefaults(self):
+		"""Thinnest and thickest are never empty: a field without a number (nothing stored, or something unusable) gets its default."""
+		for name, default in (("thinnest", fallbackThinnest), ("thickest", fallbackThickest)):
+			field = getattr(self.w, name)
+			try:
+				float(field.get())
+			except (TypeError, ValueError):
+				field.set(str(default))
+				self.setPref(name, default)
+
 	def SavePreferences(self, sender=None):
 		super().SavePreferences(sender)
+		for name, value in zip(("thinnest", "thickest"), self.strokeValues()):
+			self.setPref(name, value)  # what is drawn is what is stored: an emptied field counts as its default
 		self.setStatus("🤖 Ready. 💬 See tooltips for help.")
 		if self.drawn and self.prefBool("liveUpdate"):
 			self.liveRedraw()
