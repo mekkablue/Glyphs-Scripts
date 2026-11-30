@@ -3,11 +3,13 @@ __doc__ = """
 Takes a default set of figures (e.g., dnom), and derives the others (.numr, superior/.sups, inferior/.sinf, .subs) as component copies. Respects the italic angle.
 
 Optionally also draws the fraction bar between zero.numr and zero.dnom, and composes onequarter, onehalf and threequarters from numerator, fraction and denominator, backing up existing glyphs in backup layers.
+
+Reset calculates sensible default values from the current master. Hold down the Option key to turn Build into Move, which only moves the components in already existing derivatives.
 """
 
 import math
 import vanilla
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutConstraintOrientationVertical, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSAlternateKeyMask, NSColor, NSEvent, NSEventMaskFlagsChanged, NSLayoutConstraintOrientationHorizontal, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutConstraintOrientationVertical, NSLayoutPriorityWindowSizeStayPut
 from Foundation import NSPoint
 from GlyphsApp import Glyphs, GSComponent, Message
 from mekkablue import mekkaObject, newGlyphWithName, makeWindowResizable
@@ -20,6 +22,17 @@ FRACTION_MIN_WIDTH = 40  # minimum advance width
 FRACTION_FALLBACK_THICKNESS = 50  # if there is neither a slash nor a one.numr to measure
 FRACTION_DIAMETER_HEIGHT = 0.45  # relative height in one.numr at which its stem is measured
 
+# reset: the values the Reset button puts into the fields
+RESET_DEFAULT_SUFFIX = ".dnom"  # denominators sit on the baseline, so they are the natural default
+RESET_REFERENCE_FIGURES = ("one", "four", "five", "seven")  # the figures with flat tops and flat bottoms, i.e. without overshoot
+RESET_STICK_OUT = 1 / 8  # how far superior reaches above the cap height and inferior below the baseline, relative to the cap height
+RESET_ROUNDING = 10  # offsets are rounded to multiples of this
+
+
+def roundedTo(value, grid=RESET_ROUNDING):
+	"""Returns value rounded to the nearest multiple of grid, as an int."""
+	return int(round(value / grid)) * grid
+
 
 def stemAtHeight(layer, relativeHeight):
 	"""Returns (horizontal width of the first stem at that relative bbox height, bounds), measured on the decomposed layer, or (None, None)."""
@@ -30,8 +43,10 @@ def stemAtHeight(layer, relativeHeight):
 	height = bounds.origin.y + bounds.size.height * relativeHeight
 	startPoint = NSPoint(bounds.origin.x - 10, height)
 	endPoint = NSPoint(bounds.origin.x + bounds.size.width + 10, height)
-	# the first and last points are the start and end point of the measurement line
-	crossings = sorted(point.pointValue().x for point in list(decomposed.intersectionsBetweenPoints(startPoint, endPoint))[1:-1])
+	# the first and last points are the start and end point of the measurement line.
+	# Read the coordinate as .x, not .pointValue().x: Glyphs 4 returns plain CGPoints here, while
+	# Glyphs 3 returns NSValues — for which the Python wrapper defines .x and .y, so .x works on both.
+	crossings = sorted(point.x for point in list(decomposed.intersectionsBetweenPoints(startPoint, endPoint))[1:-1])
 	if len(crossings) < 2 or crossings[1] <= crossings[0]:
 		return None, None
 	return crossings[1] - crossings[0], bounds
@@ -89,8 +104,10 @@ class smallFigureBuilder(mekkaObject):
 		)
 
 		# UI elements:
-		# the only multi-line label in this window; its height is fixed, so the layout
-		# never has to derive a height from wrapped text:
+		# the only multi-line label in this window; the rules below give it a fixed height of
+		# 42 (three lines at the minimum window width), so the window height never depends on
+		# how many lines the text wraps into, and dragging the right edge does not move the
+		# bottom edge:
 		self.w.text_0 = vanilla.TextBox("auto", "Takes the Default Suffix figures (e.g. .dnom) and builds compound copies with suffixes in Derivatives (comma-separated suffix:yOffset pairs). Respects Italic Angle when placing components.", sizeStyle='small', selectable=True)
 
 		self.w.text_1 = vanilla.TextBox("auto", "Default Suffix:", sizeStyle='small')
@@ -111,23 +128,45 @@ class smallFigureBuilder(mekkaObject):
 		self.w.addFraction.setToolTip("Draws a slanted fraction bar from the top of zero.numr to the bottom of zero.dnom, as thick as the slash (else the stem of one.numr, else 50). The bar is tucked under the surrounding numerators and denominators, RSB =|, at least 40 units wide, and as slanted as needed to span two consecutive zero.dnom. An existing fraction is backed up in a backup layer first. Needs zero.numr and zero.dnom, which this script builds before the fraction.")
 
 		self.w.composeVulgarFractions = vanilla.CheckBox("auto", "Compose ¼ ½ ¾", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.composeVulgarFractions.setToolTip("Builds onequarter, onehalf and threequarters in all masters, ignoring ‘Only apply to current master’: each is an automatically aligned composite of numerator (.numr), fraction and denominator (.dnom). Existing glyphs are backed up in backup layers first. Needs the figures and the fraction; tick ‘Add fraction’ to build it first.")
+		self.w.composeVulgarFractions.setToolTip("Builds onequarter, onehalf and threequarters in all masters, ignoring ‘Only apply to current master’: each is an automatically aligned composite of numerator (.numr), fraction and denominator (.dnom). Existing glyphs are backed up in backup layers first. Needs the figures and the fraction; tick ‘Add fraction’ to build it first. Exactly these three because they are the only precomposed fractions in Windows-1252, so legacy apps expect them as glyphs; all other fractions are better left to the frac OT feature, which composes them from .numr, fraction and .dnom on the fly.")
 
 		self.w.openTab = vanilla.CheckBox("auto", "Open tab with affected glyphs", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.openTab.setToolTip("If checked, will open a new tab with all figures that have default and derivative suffixes. Useful for checking.")
 		self.w.reuseTab = vanilla.CheckBox("auto", "Reuse current tab", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.reuseTab.setToolTip("If checked, will reuse the current tab rather than open a new one. Will open a new one if no tab is currently open and active, though.")
 
-		# Run Button:
-		self.w.reportButton = vanilla.Button("auto", "Open Report", callback=self.openMacroWindow)
-		self.w.reportButton.setToolTip("Opens the Macro window with the report of the last run.")
+		# Status line and buttons:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle='small')
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Reports what the script is doing and how the last run ended.")
+
+		self.w.resetButton = vanilla.Button("auto", "Reset", callback=self.resetValues)
+		self.w.resetButton.setToolTip(
+			"Puts default values into the two fields above, measured in the current master. "
+			"Default Suffix becomes .dnom, because denominators sit on the baseline. "
+			"Derivatives are calculated from the flat tops and bottoms of one.dnom, four.dnom, five.dnom and seven.dnom: "
+			".numr butts their lowest top against the cap height, superior sticks out above the cap height and inferior below the baseline, "
+			"each by an eighth of the cap height. All offsets are rounded to multiples of 10 units."
+		)
 		self.w.runButton = vanilla.Button("auto", "Build", callback=self.smallFigureBuilderMain)
-		self.w.runButton.setToolTip("Builds the derivative figures from the default suffix figures.")
+		self.w.runButton.setToolTip(
+			"Builds the derivative figures from the default suffix figures. "
+			"Hold down the Option key to turn this into ‘Move’: then no glyph is created or overwritten, and only the components in "
+			"already existing derivative figures are moved to the current offsets. Useful after building for the whole font, when you go "
+			"through the masters and adjust the offsets master by master."
+		)
 		self.w.setDefaultButton(self.w.runButton)
 
-		# the description is the one block that wraps: it takes the width it is given
-		# (and the height fixed in the rules below) instead of demanding one long line
+		# the description is the one block that wraps: together with its fixed height in the
+		# rules below, this makes it take the width it is given instead of demanding one long line
 		self.w.text_0.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
+		# the status line takes the leftover width of its line; the buttons stay as wide as their titles need:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		for button in (self.w.resetButton, self.w.runButton):
+			button.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			button.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# the two field labels hug their text and share a width, so the fields line up:
 		for label in (self.w.text_1, self.w.text_2):
@@ -149,19 +188,24 @@ class smallFigureBuilder(mekkaObject):
 				"H:|-inset-[text_2]-gap-[derive]-inset-|",
 				"H:|-inset-[currentMasterOnly]-(>=inset)-|",
 				"H:|-inset-[decomposeDefaultFigures]-(>=inset)-|",
-				"H:|-inset-[addFraction]-(>=inset)-|",
-				"H:|-inset-[composeVulgarFractions]-(>=inset)-|",
+				"H:|-inset-[addFraction]-gap-[composeVulgarFractions]-(>=inset)-|",
 				"H:|-inset-[openTab]-gap-[reuseTab]-(>=inset)-|",
-				"H:|-(>=inset)-[reportButton(>=70)]-gap-[runButton(>=70)]-inset-|",
-				"V:|-gap-[text_0]-row-[default]-row-[derive]-row-[currentMasterOnly]-row-[decomposeDefaultFigures]-row-[addFraction]-row-[composeVulgarFractions]-row-[openTab]-inset-[runButton]-inset-|",
-				"V:[reportButton]-inset-|",
+				"H:|-inset-[status]-inset-|",
+				"H:|-(>=inset)-[resetButton(>=70)]-gap-[runButton(>=70)]-inset-|",
+				"V:|-gap-[text_0(42)]-row-[default]-row-[derive]-row-[currentMasterOnly]-row-[decomposeDefaultFigures]-row-[addFraction]-row-[openTab]-row-[status]-inset-[runButton]-inset-|",
+				"V:[resetButton]-inset-|",
 				{"view1": self.w.text_2, "attribute1": "width", "view2": self.w.text_1, "attribute2": "width"},
 				{"view1": self.w.text_1, "attribute1": "centerY", "view2": self.w.default, "attribute2": "centerY"},
 				{"view1": self.w.text_2, "attribute1": "centerY", "view2": self.w.derive, "attribute2": "centerY"},
+				{"view1": self.w.composeVulgarFractions, "attribute1": "centerY", "view2": self.w.addFraction, "attribute2": "centerY"},
 				{"view1": self.w.reuseTab, "attribute1": "centerY", "view2": self.w.openTab, "attribute2": "centerY"},
 			],
 			metrics={"inset": 15, "gap": 8, "row": 8},
 		)
+
+		# the Option key turns Build into Move, so the button title follows the key:
+		self.optionKeyMonitor = NSEvent.addLocalMonitorForEventsMatchingMask_handler_(NSEventMaskFlagsChanged, self.optionKeyChanged)
+		self.w.bind("close", self.removeMonitor)
 
 		makeWindowResizable(self.w)  # resizable horizontally only
 
@@ -175,8 +219,72 @@ class smallFigureBuilder(mekkaObject):
 	def updateUI(self, sender=None):
 		self.w.reuseTab.enable(self.w.openTab.get())
 
-	def openMacroWindow(self, sender=None):
-		Glyphs.showMacroWindow()
+	def optionKeyChanged(self, event):
+		self.w.runButton.setTitle("Move" if self.optionKeyPressed(event) else "Build")
+		return event
+
+	def removeMonitor(self, sender=None):
+		if self.optionKeyMonitor is not None:
+			NSEvent.removeMonitor_(self.optionKeyMonitor)
+			self.optionKeyMonitor = None
+
+	def optionKeyPressed(self, event=None):
+		flags = event.modifierFlags() if event else NSEvent.modifierFlags()
+		return bool(flags & NSAlternateKeyMask)
+
+	def resetValues(self, sender=None):
+		"""Puts the default suffix and freshly measured derivative offsets into the two fields."""
+		try:
+			font = Glyphs.font
+			if font is None:
+				self.setStatus("❌ No font open.")
+				return
+			master = font.selectedFontMaster
+			capHeight = master.capHeight
+			if not capHeight:
+				self.setStatus(f"❌ {master.name}: no cap height.")
+				return
+
+			# the flat tops and bottoms of the figures without overshoot:
+			tops = []
+			bottoms = []
+			missingNames = []
+			for figure in RESET_REFERENCE_FIGURES:
+				glyphName = f"{figure}{RESET_DEFAULT_SUFFIX}"
+				glyph = font.glyphs[glyphName]
+				bounds = glyph.layers[master.id].bounds if glyph else None
+				if bounds is None or bounds.size.height <= 0:
+					missingNames.append(glyphName)
+					continue
+				tops.append(bounds.origin.y + bounds.size.height)
+				bottoms.append(bounds.origin.y)
+			if not tops:
+				self.setStatus(f"❌ {master.name}: no {', '.join(missingNames)} to measure.")
+				return
+
+			lowestTop = min(tops)  # the top the numerators are supposed to reach
+			highestBottom = max(bottoms)  # the baseline of the denominators
+			stickOut = capHeight * RESET_STICK_OUT
+
+			numrOffset = roundedTo(capHeight - lowestTop)
+			superiorOffset = roundedTo(capHeight + stickOut - lowestTop)
+			inferiorOffset = roundedTo(-stickOut - highestBottom)
+
+			self.w.default.set(RESET_DEFAULT_SUFFIX)
+			self.w.derive.set(f".numr:{numrOffset}, superior:{superiorOffset}, inferior:{inferiorOffset}")
+			self.SavePreferences()
+
+			status = f"✅ Reset for {master.name}: {numrOffset}, {superiorOffset}, {inferiorOffset}."
+			if missingNames:
+				status = f"⚠️ Reset without {', '.join(missingNames)}: {numrOffset}, {superiorOffset}, {inferiorOffset}."
+			self.setStatus(status)
+
+		except Exception as e:
+			self.setStatus("❌ Reset failed, see Macro Window.")
+			Glyphs.showMacroWindow()
+			print(f"Build Small Figures Reset Error: {e}")
+			import traceback
+			print(traceback.format_exc())
 
 	def decomposeComponents(self, glyph, masterID=None):
 		for layer in glyph.layers:
@@ -230,6 +338,7 @@ class smallFigureBuilder(mekkaObject):
 				print(f"\t⚠️ {glyphName}: missing {', '.join(missingNames)}, skipping")
 				continue
 			glyph = font.glyphs[glyphName]
+			self.setStatus(f"🔠 {glyphName}")
 			if glyph:
 				self.backUpAndClear(glyph, masterIDs)
 				updatedCount += 1
@@ -314,9 +423,15 @@ class smallFigureBuilder(mekkaObject):
 			"angle": math.degrees(math.atan2(height, run)),
 		}
 
-	def buildFraction(self, font, masters):
+	def buildFraction(self, font, masters, existingOnly=False):
 		"""Creates the fraction glyph, or backs up and overwrites it. Returns "created", "updated" or None."""
 		print("\n➗ Building fraction:")
+		self.setStatus("🔠 fraction")
+		glyph = font.glyphs["fraction"]
+		if not glyph and existingOnly:
+			print("\t⚠️ fraction: does not exist yet, not creating it in Move mode")
+			return None
+
 		plans = {}
 		for master in masters:
 			plan = self.fractionPlanForMaster(font, master)
@@ -325,7 +440,6 @@ class smallFigureBuilder(mekkaObject):
 		if not plans:
 			return None
 
-		glyph = font.glyphs["fraction"]
 		if glyph:
 			result = "updated"
 			self.backUpAndClear(glyph, plans)
@@ -360,11 +474,16 @@ class smallFigureBuilder(mekkaObject):
 		return result
 
 	def smallFigureBuilderMain(self, sender):
+		# Option key held down: move the existing derivatives instead of building them
+		moveOnly = self.optionKeyPressed()
+		verb = "Move" if moveOnly else "Build"
 		try:
 			self.SavePreferences()
+			self.setStatus("🛠️ %s…" % ("Moving" if moveOnly else "Building"))
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("❌ No font open.")
 				Message(title="No Font Open", message="This script requires a font. Open a font source and try again.", OKButton=None)
 				return
 
@@ -373,6 +492,8 @@ class smallFigureBuilder(mekkaObject):
 			print("Build Small Figures, report for: %s" % thisFont.familyName)
 			if thisFont.filepath:
 				print(thisFont.filepath)
+			if moveOnly:
+				print("⌥ Option key: moving existing derivatives only, creating and overwriting nothing.")
 			print()
 
 			# parse user entries and preferences:
@@ -389,6 +510,7 @@ class smallFigureBuilder(mekkaObject):
 
 			createdGlyphCount = 0
 			updatedGlyphCount = 0
+			movedGlyphCount = 0
 
 			# go through 1, 2, 3, 4, 5...
 			for i, fig in enumerate(figures):
@@ -405,7 +527,7 @@ class smallFigureBuilder(mekkaObject):
 					))
 
 					# decompose if necessary:
-					if decomposeDefaultFigures:
+					if decomposeDefaultFigures and not moveOnly:
 						print(" - decomposing %s" % defaultGlyphName)
 						if currentMasterOnly:
 							mID = thisFont.selectedFontMaster.id
@@ -419,23 +541,31 @@ class smallFigureBuilder(mekkaObject):
 						# create or overwrite derived glyph:
 						deriveGlyphName = "%s%s" % (fig, deriveSuffix)
 						deriveGlyph = thisFont.glyphs[deriveGlyphName]
+						self.setStatus("🔠 %s" % deriveGlyphName)
 						if not deriveGlyph:
+							if moveOnly:
+								print(" - ⚠️ %s does not exist yet, nothing to move" % deriveGlyphName)
+								continue
 							deriveGlyph = newGlyphWithName(deriveGlyphName)
 							thisFont.glyphs.append(deriveGlyph)
 							print(" - creating new glyph %s" % deriveGlyphName)
 							createdGlyphCount += 1
+						elif moveOnly:
+							print(" - moving components in %s" % deriveGlyphName)
 						else:
 							print(" - overwriting glyph %s" % deriveGlyphName)
 							updatedGlyphCount += 1
 
-						# copy glyph attributes:
-						deriveGlyph.leftKerningGroup = defaultGlyph.leftKerningGroup
-						deriveGlyph.rightKerningGroup = defaultGlyph.rightKerningGroup
+						if not moveOnly:
+							# copy glyph attributes:
+							deriveGlyph.leftKerningGroup = defaultGlyph.leftKerningGroup
+							deriveGlyph.rightKerningGroup = defaultGlyph.rightKerningGroup
 
-						# reset category & subcategory:
-						deriveGlyph.updateGlyphInfo()
+							# reset category & subcategory:
+							deriveGlyph.updateGlyphInfo()
 
-						# add component on each master layer:
+						# add or move component on each master layer:
+						movedOnAnyLayer = False
 						for thisMaster in thisFont.masters:
 							isCurrentMaster = thisMaster.id == thisFont.selectedFontMaster.id
 							if isCurrentMaster or not currentMasterOnly:
@@ -444,23 +574,38 @@ class smallFigureBuilder(mekkaObject):
 								offsetPos = NSPoint(0, offset)
 								if thisMaster.italicAngle != 0.0:
 									offsetPos = italicize(offsetPos, italicAngle=thisMaster.italicAngle)
-								defaultComponent = GSComponent(defaultGlyphName, offsetPos)
 								deriveLayer = deriveGlyph.layers[mID]
-								deriveLayer.clear()
-								deriveLayer.shapes.append(defaultComponent)
+								if moveOnly:
+									# only reposition the components that are already there:
+									existingComponents = [component for component in deriveLayer.components if component.componentName == defaultGlyphName]
+									if not existingComponents:
+										print("   - ⚠️ no %s component on layer ‘%s’, skipping" % (defaultGlyphName, deriveLayer.name))
+										continue
+									for existingComponent in existingComponents:
+										existingComponent.position = offsetPos
+									movedOnAnyLayer = True
+								else:
+									defaultComponent = GSComponent(defaultGlyphName, offsetPos)
+									deriveLayer.clear()
+									deriveLayer.shapes.append(defaultComponent)
+						if movedOnAnyLayer:
+							movedGlyphCount += 1
 
 			# draw the fraction, after the figures it is measured on exist:
 			fractionResult = None
 			if self.pref("addFraction"):
 				fractionMasters = [thisFont.selectedFontMaster] if currentMasterOnly else list(thisFont.masters)
-				fractionResult = self.buildFraction(thisFont, fractionMasters)
+				fractionResult = self.buildFraction(thisFont, fractionMasters, existingOnly=moveOnly)
 				if fractionResult == "created":
 					createdGlyphCount += 1
 				elif fractionResult == "updated":
 					updatedGlyphCount += 1
 
-			# compose ¼ ½ ¾, after the fraction they contain exists:
-			vulgarCreated, vulgarUpdated = self.composeVulgarFractions(thisFont) if self.pref("composeVulgarFractions") else (0, 0)
+			# compose ¼ ½ ¾, after the fraction they contain exists;
+			# skipped in Move mode: their components are automatically aligned, so there is nothing to move:
+			if self.pref("composeVulgarFractions") and moveOnly:
+				print("\n¼ Not composing vulgar fractions: their components are automatically aligned, nothing to move.")
+			vulgarCreated, vulgarUpdated = self.composeVulgarFractions(thisFont) if self.pref("composeVulgarFractions") and not moveOnly else (0, 0)
 			createdGlyphCount += vulgarCreated
 			updatedGlyphCount += vulgarUpdated
 
@@ -483,19 +628,27 @@ class smallFigureBuilder(mekkaObject):
 					# opens new Edit tab:
 					thisFont.newTab(tabText)
 
-			# Floating notification:
-			Glyphs.showNotification(
-				"%s: small figures built" % (thisFont.familyName),
-				"%i glyph%s created, %i glyph%s updated. Detailed info in Macro Window." % (
+			# Status line and floating notification:
+			if moveOnly:
+				summary = "%i glyph%s moved" % (movedGlyphCount, "" if movedGlyphCount == 1 else "s")
+				if updatedGlyphCount:
+					summary += ", %i glyph%s updated" % (updatedGlyphCount, "" if updatedGlyphCount == 1 else "s")
+			else:
+				summary = "%i glyph%s created, %i glyph%s updated" % (
 					createdGlyphCount,
 					"" if createdGlyphCount == 1 else "s",
 					updatedGlyphCount,
 					"" if updatedGlyphCount == 1 else "s",
-				),
+				)
+			self.setStatus("✅ %s." % summary)
+			Glyphs.showNotification(
+				"%s: small figures %s" % (thisFont.familyName, "moved" if moveOnly else "built"),
+				"%s. Detailed info in Macro Window." % summary,
 			)
 
 		except Exception as e:
 			# brings macro window to front and reports error:
+			self.setStatus("❌ %s failed, see Macro Window." % verb)
 			Glyphs.showMacroWindow()
 			print("Build Small Figures Error: %s" % e)
 			import traceback
