@@ -756,7 +756,14 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 	else:
 		meeting = 60.0
 	inner = ellipseArc(junctionCenterX, centerY, innerRadiusX, innerRadiusY, 90, -90, curvatureInner)
-	outer = ellipseArc(junctionCenterX, centerY, radiusX, radiusY, -90, meeting, curvatureOuter)
+
+	def outerArc(endDegrees):
+		"""The outer arc from its lowest point; its rightmost point (0 degrees) is always a node, an extremum with vertical handles."""
+		if endDegrees <= 1.0:
+			return ellipseArc(junctionCenterX, centerY, radiusX, radiusY, -90, endDegrees, curvatureOuter)
+		return ellipseArc(junctionCenterX, centerY, radiusX, radiusY, -90, 0, curvatureOuter) + ellipseArc(junctionCenterX, centerY, radiusX, radiusY, 0, endDegrees, curvatureOuter)[1:]
+
+	outer = outerArc(meeting)
 
 	# the knee cap: the corner of the left joint becomes two points at the same distance from it, one on each segment
 	kneeLeft = [junctionLeft]
@@ -778,7 +785,7 @@ def cedillaContour(width, height, thin, thick, angle, overshoot, curvatureOuter,
 		edgeEnd = (corner[0] + direction[0] * reach, corner[1] + direction[1] * reach)
 		middle = ((arcEnd[0] + edgeEnd[0]) / 2.0, (arcEnd[1] + edgeEnd[1]) / 2.0)
 		if pointInPolygon(arcEnd, cleanPolygon) and pointInPolygon(edgeEnd, cleanPolygon) and pointInPolygon(middle, cleanPolygon):
-			outer = ellipseArc(junctionCenterX, centerY, radiusX, radiusY, -90, min(meeting + extra, 90.0), curvatureOuter)
+			outer = outerArc(min(meeting + extra, 90.0))
 			return oriented([topLeft] + kneeLeft + inner + outer + [(edgeEnd[0], edgeEnd[1], False), (topRight[0], topRight[1], False)])
 		extra *= 0.8
 		reach *= 0.8
@@ -876,7 +883,9 @@ def markContours(markName, settings):
 		contours = [oriented(rectangle(-width / 2.0, -barHeight / 2.0, width / 2.0, barHeight / 2.0))]
 	elif markName == "breve":
 		outer = settings["breveCurvature"]
-		contours = breveContours(width * settings["breveWidth"] / 100.0, height * BREVE_HEIGHT, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
+		# the macron thickness compensation (the bar's height against the thinnest) thickens the thickest part of the breve, too:
+		bottom = max(thickest + max(thinnest + (thickest - thinnest) * settings["macronThickness"] / 100.0, 2.0) - thinnest, 2.0)
+		contours = breveContours(width * settings["breveWidth"] / 100.0, height * BREVE_HEIGHT, thinnest, bottom, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
 	elif markName == "tilde":
 		outer = settings["tildeCurvature"]
 		contours = tildeContours(style, width * TILDE_WIDTH, height, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["tildeClosure"], settings["handleAngle"], settings["handleSpread"])
@@ -1029,9 +1038,9 @@ class MarkMaker(mekkaObject):
 		"ogonekWidth": 100,
 		"ogonekTip": 100,
 		"ringCurvature": 58,
-		"ringContrast": 0,
+		"ringContrast": 80,
 		"ringThickness": 0,
-		"ringSize": 100,
+		"ringSize": 90,
 		"cedillaCurvature": 58,
 		"tildeCurvature": 36,
 		"tildeClosure": 0,
@@ -1099,10 +1108,10 @@ class MarkMaker(mekkaObject):
 		addField("height", "Height", 160, "Height of the tilde in units, bounding box included. Breve and cedilla derive their height from it (the ogonek reaches the descender), and acute, grave, hungarumlaut, circumflex and caron are all the same height, 1.4 times this.")
 		addField("angle", "Angle", 20, "Angle of the acute in degrees, clockwise from vertical, relative to the italic angle: slanted masters slant it further. The grave is its mirror image, and the hungarumlaut has two acutes. In the Vertical style it is the angle of the left segment, in the Horizontal style the stroke leans like this, in the Rotated style the trapezoid is rotated by it.")
 
-		tooltipText = "Compensations of breve and macron. Breve width: relative to the macron width, 100% is as wide as the macron; a breve usually looks better narrower. Macron thickness: between the thinnest (0%) and the thickest (100%) stroke; negative values are thinner than the thinnest, values above 100 are thicker than the thickest."
+		tooltipText = "Compensations of breve and macron. Breve width: relative to the macron width, 100% is as wide as the macron; a breve usually looks better narrower. Macron thickness: between the thinnest (0%) and the thickest (100%) stroke; negative values are thinner than the thinnest, values above 100 are thicker than the thickest. The thickest part of the breve gets the same change."
 		makeLabel("compensateLabel", "Breve, macron", tooltipText)
 		addField("breveWidth", "% breve width", 85, "Width of the breve relative to the macron width, in percent: 100 is as wide as the macron. A breve usually looks better a bit narrower, so the default is 85. Values above 100 make it wider than the macron.")
-		addField("macronThickness", "% macron thickness", 0, "Height of the macron as a percentage between the thinnest stroke (0) and the thickest stroke (100). Negative values make it thinner than the thinnest, values above 100 thicker than the thickest. The macron is at least 2 units high.")
+		addField("macronThickness", "% macron thickness", 0, "Height of the macron as a percentage between the thinnest stroke (0) and the thickest stroke (100). Negative values make it thinner than the thinnest, values above 100 thicker than the thickest. The macron is at least 2 units high. The breve follows: its thickest part (the bottom) gets the same amount added to the thickest stroke that the macron has above the thinnest stroke, so 0 leaves the breve as it is.")
 
 		tooltipText = "Variants to add. .case: the marks above the capitals, with the _top anchor on the cap height and the Distance, Width, Height and Angle of the .case row. .narrow: dieresis, breve, caron, circumflex and tilde for narrow letters, with the Width of the .narrow row. Legacy marks: grave, acute… as composites of the combining marks, always auto-aligned."
 		makeLabel("addLabel", "Add", tooltipText)
@@ -1147,9 +1156,9 @@ class MarkMaker(mekkaObject):
 
 		tooltipText = "Compensations of the ring. The first two only change the inner ellipse; the outer circle stays as the width says. Contrast compensation: the thickness of the walls on the left and right, from the thickest stroke (0%) to the thinnest stroke (100%). Thickness compensation: units added to the thinnest parts at the top and the bottom. Size compensation (the third field) is different: it scales the whole ring, outside and inside, around its center."
 		makeLabel("ringLabel", "Ring", tooltipText)
-		addField("ringContrast", "% contrast", 0, "Contrast compensation of the ring, in percent: the thickness of the walls on the left and on the right (the verticals), between the thickest stroke (0%) and the thinnest stroke (100%). 0 keeps the thickest, 100 makes them as thin as the thinnest, so that the ring has no contrast. Values above 100 make them thinner than the thinnest, negative values thicker than the thickest. Only the inner ellipse changes.")
+		addField("ringContrast", "% contrast", 80, "Contrast compensation of the ring, in percent: the thickness of the walls on the left and on the right (the verticals), between the thickest stroke (0%) and the thinnest stroke (100%). 0 keeps the thickest, 100 makes them as thin as the thinnest, so that the ring has no contrast. Values above 100 make them thinner than the thinnest, negative values thicker than the thickest. Only the inner ellipse changes.")
 		addField("ringThickness", "thickness", 0, "Thickness compensation of the ring, in units: added to the thinnest parts at the top and the bottom of the ring (the horizontals), which are as thick as the thinnest stroke otherwise. Negative values make them thinner. Only the inner ellipse changes.")
-		addField("ringSize", "% size", 100, "Size compensation of the ring, in percent: scales the whole ring, the outer circle and the inner ellipse together, around its center, so that the walls get thicker or thinner in proportion. 100 is the size that follows from the macron width (0.55 times it). The ring stays centered on the center line.")
+		addField("ringSize", "% size", 90, "Size compensation of the ring, in percent: scales the whole ring, the outer circle and the inner ellipse together, around its center, so that the walls get thicker or thinner in proportion. 100 is the size that follows from the macron width (0.55 times it). The ring stays centered on the center line.")
 
 		tooltipText = "Shape of acute, grave, hungarumlaut, circumflex, caron and tilde. Vertical (French, Polish): horizontal top and bottom segments, thinnest at the bottom, thickest at the top; the angle is that of the left segment of the acute (right of the grave) and of the inner segments of circumflex and caron; the tilde ends in horizontal cuts. Horizontal (Czech, Slovak): vertical left and right segments, thinnest on the left, thickest on the right (reverse in the grave); the bottom segment is as steep as the stroke leans by the angle; the tilde ends in vertical cuts. Rotated (Spanish, Mexican, Brazilian, Portuguese): a symmetric trapezoid, thinnest at the bottom, thickest at the top, rotated by the angle, to the right in the acute and to the left in the grave; the tilde ends in cuts across the stroke. The diagonal compensation shifts the anchor of acute and grave."
 		makeLabel("styleLabel", "Style", tooltipText)
