@@ -59,8 +59,8 @@ KAPPA = 0.5522847498  # Bézier handle length for circles, relative to the radiu
 TILDE_HANDLE_START = 0.33  # Bézier handle length of the slope of the tilde (fraction of a quarter wave) that approximates a sine wave
 DIAGONAL_SHARE = 1 / 6  # acute: 1/3 of the black is left of the anchor, 2/3 right (grave reversed): the anchor is 1/6 off the bbox center
 DOT_GAP = 1.3  # dieresis: the centers of the dots are at least this many dot sizes apart
-fallbackThinnest = 40  # if the master has no horizontal stem
-fallbackThickest = 70  # if the master has no vertical stem
+fallbackThinnest = 20  # default of the thinnest stroke, also when the field is empty
+fallbackThickest = 80  # default of the thickest stroke, also when the field is empty
 
 styleChoices = (
 	"🇫🇷🇵🇱 Vertical",
@@ -620,6 +620,72 @@ def setHandlePair(firstEnd, firstHandle, secondEnd, secondHandle, average, sprea
 	)
 
 
+def inflectionOffset(p0, p1, p2, p3):
+	"""
+	For a curve from the crest of the upper edge of the tilde to its trough: twice the distance of the origin (the center of the
+	wave) from the tangent at the inflection point of the curve, measured at right angles to the tangent and positive if the
+	tangent runs above the origin. The lower edge is the upper one turned by 180 degrees around the origin, so this is the thickness
+	of the stroke between the two inflection points, at right angles to their parallel tangents. None if the curve has no inflection.
+	"""
+	def derivatives(u):
+		first = [3 * (1 - u) ** 2 * (b - a) + 6 * (1 - u) * u * (c - b) + 3 * u * u * (d - c) for a, b, c, d in zip(p0, p1, p2, p3)]
+		second = [6 * (1 - u) * (c - 2 * b + a) + 6 * u * (d - 2 * c + b) for a, b, c, d in zip(p0, p1, p2, p3)]
+		return first, second
+
+	def bend(u):
+		first, second = derivatives(u)
+		return first[0] * second[1] - first[1] * second[0]
+
+	steps = 60
+	previous = bend(0.0)
+	for step in range(1, steps + 1):
+		u = step / float(steps)
+		current = bend(u)
+		if previous == 0 or previous * current < 0:
+			low, high = (step - 1) / float(steps), u
+			for _ in range(40):
+				middle = (low + high) / 2.0
+				if bend(middle) * bend(low) > 0:
+					low = middle
+				else:
+					high = middle
+			u = (low + high) / 2.0
+			first, _ = derivatives(u)
+			length = math.hypot(first[0], first[1])
+			if length == 0:
+				return None
+			normal = (-first[1] / length, first[0] / length)
+			if normal[1] < 0:
+				normal = (-normal[0], -normal[1])
+			x, y = (cubicValue(a, b, c, d, u) for a, b, c, d in zip(p0, p1, p2, p3))
+			return 2.0 * (x * normal[0] + y * normal[1])
+		previous = current
+	return None
+
+
+def tildeLongHandle(quarter, amplitude, thinnest, thickest, shortHandle):
+	"""
+	The length of the handle at the crest of the upper edge (at the trough of the lower edge) that makes the stroke as thick as
+	the thickest at its inflection points, at right angles, with the handle at the trough (at the crest of the lower edge) as short
+	as given. The thicker the stroke, the longer this handle; the length stays between a seventh of a quarter and three quarters.
+	"""
+	crest = (-quarter, amplitude + thinnest / 2.0)
+	trough = (quarter, -amplitude + thinnest / 2.0)
+
+	def thickness(length):
+		return inflectionOffset(crest, (crest[0] + length, crest[1]), (trough[0] - shortHandle, trough[1]), trough)
+
+	low, high = 0.15 * quarter, 3.0 * quarter
+	for _ in range(40):
+		middle = (low + high) / 2.0
+		value = thickness(middle)
+		if value is None or value < thickest:
+			low = middle
+		else:
+			high = middle
+	return (low + high) / 2.0
+
+
 def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0):
 	amplitude = max((height - thinnest) / 2.0, 1.0)  # the crest reaches amplitude + thinnest/2
 	quarter = waveWidth / 4.0
@@ -635,24 +701,20 @@ def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, c
 	leftUpper, leftLower = tildeEnd(style, -waveWidth / 2.0, -closure / 2.0, thinnest, endSlope)
 	rightUpper, rightLower = tildeEnd(style, waveWidth / 2.0, closure / 2.0, thinnest, endSlope)
 
+	# There is no node at the inflection points: each edge runs from the crest to the trough in one curve. Its handle on the inner side
+	# of a bend is short, the one on the outer side as long as the thickest asks for (the lower edge is the upper one turned by 180
+	# degrees around the center of the wave, so the long handle sits at the crest of the upper and at the trough of the lower edge):
+	shortHandle = curvatureInner * 2.0 * quarter
+	longHandle = tildeLongHandle(quarter, amplitude, thinnest, thickest, shortHandle)
+
 	def edge(sign, leftEnd, rightEnd):
 		"""Nodes of the upper (+1) or lower (-1) edge, left to right. The curve on the outer side of a bend is the outer one."""
 		crestHandle = (curvatureOuter if sign > 0 else curvatureInner) * quarter
 		troughHandle = (curvatureInner if sign > 0 else curvatureOuter) * quarter
 		crest = (-quarter, amplitude + sign * thinnest / 2.0)
-		# the thickest is measured at right angles to the stroke, between the lines through the handles of the two middle nodes (which
-		# are parallel, with the slope of the wave), not vertically: the middle nodes are further apart vertically than the thickest
-		zero = (0.0, sign * min(thickest * math.hypot(1.0, slope) / 2.0, 0.92 * (amplitude + thinnest / 2.0)))  # never reaching the crest or the trough
 		trough = (quarter, -amplitude + sign * thinnest / 2.0)
 		leftHandle = (leftEnd[0] + start, leftEnd[1] + endSlope * start)
 		rightHandle = (rightEnd[0] - start, rightEnd[1] - endSlope * start)
-		# the handles at the middle node must not reach past the crest or the trough either, with thick strokes on a low tilde. Both
-		# are shortened by the same factor, so that the node stays smooth:
-		zeroRise = slope * start
-		zeroFactor = 1.0
-		for room in (0.85 * (crest[1] - zero[1]), 0.85 * (zero[1] - trough[1])):
-			if zeroRise > room > 0:
-				zeroFactor = min(zeroFactor, room / zeroRise)
 		# the handles at the ends must stay below the crest and above the trough, otherwise the curve bends the wrong way into the
 		# extreme (an S-bend, which no G2 position can fix). That happens when an end is close to the crest, with a large closure:
 		leftRise, rightRise = leftHandle[1] - leftEnd[1], rightEnd[1] - rightHandle[1]
@@ -663,14 +725,13 @@ def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, c
 			rightHandle = (rightEnd[0] - start * rightRoom / rightRise, rightEnd[1] - rightRoom)
 		return [
 			(leftEnd[0], leftEnd[1], False), (leftHandle[0], leftHandle[1], True),
-			(crest[0] - crestHandle, crest[1], True), (crest[0], crest[1], False), (crest[0] + crestHandle, crest[1], True),
-			(zero[0] - start * zeroFactor, zero[1] + zeroRise * zeroFactor, True), (zero[0], zero[1], False), (zero[0] + start * zeroFactor, zero[1] - zeroRise * zeroFactor, True),
-			(trough[0] - troughHandle, trough[1], True), (trough[0], trough[1], False), (trough[0] + troughHandle, trough[1], True),
+			(crest[0] - crestHandle, crest[1], True), (crest[0], crest[1], False), (crest[0] + (longHandle if sign > 0 else shortHandle), crest[1], True),
+			(trough[0] - (shortHandle if sign > 0 else longHandle), trough[1], True), (trough[0], trough[1], False), (trough[0] + troughHandle, trough[1], True),
 			(rightHandle[0], rightHandle[1], True), (rightEnd[0], rightEnd[1], False),
 		]
 
 	upper, lower = edge(1, leftUpper, rightUpper), edge(-1, leftLower, rightLower)
-	endNodes = [(round(nodes[index][0], 6), round(nodes[index][1], 6)) for nodes in (upper, lower) for index in (0, 12)]
+	endNodes = [(round(nodes[index][0], 6), round(nodes[index][1], 6)) for nodes in (upper, lower) for index in (0, 9)]
 	return oriented(upper + list(reversed(lower))), endNodes
 
 
@@ -1127,7 +1188,7 @@ class MarkMaker(mekkaObject):
 			setattr(self.w, name, field)
 			return formatter
 
-		tooltipText = "Thinnest and thickest stroke of the marks, in units. Preset from the first horizontal and vertical stem of the current master. The thickest is at least 1 unit more than the thinnest."
+		tooltipText = "Thinnest and thickest stroke of the marks, in units. They start at 20 and 80; the refresh button takes the first horizontal and vertical stem of the current master. An empty field counts as its default. The thickest has to be at least 1 unit more than the thinnest."
 		makeLabel("strokesLabel", "Strokes", tooltipText)
 		addField("thinnest", "thinnest", fallbackThinnest, "Thinnest stroke in units: the height of the macron (at 0% macron thickness), the ends of the breve, the crest, trough and both ends of the tilde, the top and bottom of the ring, the bowl of the cedilla and the upstroke of circumflex and caron if they are asymmetric. Smaller than the thickest.")
 		addField("thickest", "thickest", fallbackThickest, "Thickest stroke in units: acute, grave, hungarumlaut, the bottom of the breve, the middle of the tilde (measured at right angles to the stroke), the sides of the ring, the stems of cedilla and ogonek, and the downstroke of circumflex and caron if they are asymmetric. At least 1 unit more than the thinnest.")
@@ -1182,7 +1243,7 @@ class MarkMaker(mekkaObject):
 		makeLabel("curvatureLabel", "Curvature", tooltipText)
 		addField("ringCurvature", "ring", 58, "Outer curvature of the ring in percent. The inner curve is 2% more, plus 1% times thickest divided by thinnest, rounded down.")
 		addField("cedillaCurvature", "cedilla", 58, "Outer curvature of the bowl of the cedilla in percent. The inner curve is 2% more, plus 1% times thickest divided by thinnest, rounded down.")
-		addField("tildeCurvature", "tilde", 36, "Length of the handles at the crest and the trough of the tilde, in percent of a quarter wave; the outer edge of each bend gets this, the inner edge 2% more, plus 1% times thickest divided by thinnest, rounded down.")
+		addField("tildeCurvature", "tilde", 36, "Length of the handles at the crest and the trough of the tilde, in percent of a quarter wave; the outer edge of each bend gets this, the inner edge 2% more, plus 1% times thickest divided by thinnest, rounded down. The tilde has no nodes at its inflection points: from crest to trough each edge is one curve, whose handle on the inner side of the bend is that of the inner curvature in percent of half a wave, and whose handle on the outer side is as long as the thickest stroke needs, measured at right angles between the inflection points.")
 		addField("breveCurvature", "breve", 58, "Outer curvature of the breve in percent. The inner curve is 2% more, plus 1% times thickest divided by thinnest, rounded down.")
 		self.w.curvatureText = vanilla.TextBox("auto", "", sizeStyle="small")
 		self.w.curvatureText.setToolTip("The inner curvatures that follow from the outer ones and from the thinnest and thickest stroke.")
@@ -1419,7 +1480,7 @@ class MarkMaker(mekkaObject):
 		self.w.addAutoPosSizeRules(rules, metrics={"inset": 15, "gap": 8, "row": 8, "section": 12, "checkRow": 5, "tight": 5, "pair": 10, "fieldWidth": 35})
 
 		# thinnest and thickest are properties of the font, not of this script, so they are preset and not remembered:
-		self.presetStrokes(font)
+		self.presetStrokes(None)  # the defaults; the refresh button takes the stems of the current master
 
 		# resizable horizontally; the narrowest width at which every row fits is the minimum:
 		makeWindowResizable(self.w, fitWidth=True)
@@ -1431,11 +1492,14 @@ class MarkMaker(mekkaObject):
 	# ------------------------------------------------------------------ UI
 
 	def strokeValues(self):
-		"""Returns (thinnest, thickest) as integers, or None while the fields hold no numbers."""
-		try:
-			return int(round(float(self.w.thinnest.get()))), int(round(float(self.w.thickest.get())))
-		except (TypeError, ValueError):
-			return None
+		"""Returns (thinnest, thickest) as integers. A field that is empty or holds no number counts as its default."""
+		values = []
+		for field, default in ((self.w.thinnest, fallbackThinnest), (self.w.thickest, fallbackThickest)):
+			try:
+				values.append(int(round(float(field.get()))))
+			except (TypeError, ValueError):
+				values.append(default)
+		return tuple(values)
 
 	def updateUI(self, sender=None):
 		addCase = self.w.addCase.get()
