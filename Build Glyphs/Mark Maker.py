@@ -184,7 +184,7 @@ def balanceCurve(contour, index):
 	Balances the handles of the curve that starts at the on-curve node `index`, as Glyphs' Balance Handles does: the handles keep
 	their directions, and both get the same length relative to the distance from their end to the intersection of the two handle
 	lines, the mean of the two ratios they had. Returns the contour unchanged (the same list) if the handle lines do not meet in
-	front of both handles (S-curves, parallel handles).
+	front of both handles (S-curves, parallel handles), or if the balanced handles would reach the meeting point.
 	"""
 	count = len(contour)
 	(x0, y0, _), (x1, y1, _), (x2, y2, _), (x3, y3, _) = (contour[(index + step) % count] for step in range(4))
@@ -199,6 +199,8 @@ def balanceCurve(contour, index):
 	if not (inFront and startLength > 0 and endLength > 0 and startReach > 0 and endReach > 0):
 		return contour
 	ratio = (startLength / startReach + endLength / endReach) / 2.0
+	if ratio >= 0.999:  # the handles would reach the meeting point or pass it: the curve would bend backwards
+		return contour
 	result = list(contour)
 	result[(index + 1) % count] = (x0 + (meetX - x0) * ratio, y0 + (meetY - y0) * ratio, True)
 	result[(index + 2) % count] = (x3 + (meetX - x3) * ratio, y3 + (meetY - y3) * ratio, True)
@@ -225,26 +227,7 @@ def isG2Smooth(contour):
 	return True
 
 
-def middleTangentSound(contour, steepest=80.0):
-	"""
-	False if the middle of an S-curve (a curve with a horizontal handle at each end, as the tilde has between crest and trough) bends
-	backwards: the tangent at t=0.5 must never become vertical, it stays within `steepest` degrees of the horizontal.
-	"""
-	count = len(contour)
-	for index in range(count):
-		points = [contour[(index + step) % count] for step in range(4)]
-		if points[0][2] or points[3][2] or not (points[1][2] and points[2][2]):
-			continue
-		if abs(points[1][1] - points[0][1]) > 1e-6 or abs(points[2][1] - points[3][1]) > 1e-6 or abs(points[3][1] - points[0][1]) < 1e-6:
-			continue
-		across = 0.75 * (points[3][0] + points[2][0] - points[1][0] - points[0][0])
-		along = 0.75 * (points[3][1] + points[2][1] - points[1][1] - points[0][1])
-		if math.degrees(math.atan2(abs(along), abs(across))) > steepest or across * (points[3][0] - points[0][0]) < 0:
-			return False
-	return True
-
-
-def balancedAndHarmonized(contour, extraCheck=None):
+def balancedAndHarmonized(contour):
 	"""
 	Post-treatment of the curves: balances the handles of each curve, then G2-harmonizes the green nodes. A curve whose balancing
 	would leave a green node without G2 continuity (the sine-like curves of the tilde, an inflection with near zero curvature)
@@ -260,7 +243,7 @@ def balancedAndHarmonized(contour, extraCheck=None):
 		if trial is result:
 			continue
 		harmonizedTrial = harmonized(trial)
-		if isG2Smooth(harmonizedTrial) and (extraCheck is None or extraCheck(harmonizedTrial)):
+		if isG2Smooth(harmonizedTrial):
 			result, best = trial, harmonizedTrial
 	return best
 
@@ -660,76 +643,6 @@ def setHandlePair(firstEnd, firstHandle, secondEnd, secondHandle, average, sprea
 	)
 
 
-def inflectionOffset(p0, p1, p2, p3):
-	"""
-	For a curve from the crest of the upper edge of the tilde to its trough: twice the distance of the origin (the center of the
-	wave) from the tangent at the inflection point of the curve, measured at right angles to the tangent and positive if the
-	tangent runs above the origin. The lower edge is the upper one turned by 180 degrees around the origin, so this is the thickness
-	of the stroke between the two inflection points, at right angles to their parallel tangents. None if the curve has no inflection.
-	"""
-	def derivatives(u):
-		first = [3 * (1 - u) ** 2 * (b - a) + 6 * (1 - u) * u * (c - b) + 3 * u * u * (d - c) for a, b, c, d in zip(p0, p1, p2, p3)]
-		second = [6 * (1 - u) * (c - 2 * b + a) + 6 * u * (d - 2 * c + b) for a, b, c, d in zip(p0, p1, p2, p3)]
-		return first, second
-
-	def bend(u):
-		first, second = derivatives(u)
-		return first[0] * second[1] - first[1] * second[0]
-
-	steps = 60
-	previous = bend(0.0)
-	for step in range(1, steps + 1):
-		u = step / float(steps)
-		current = bend(u)
-		if previous == 0 or previous * current < 0:
-			low, high = (step - 1) / float(steps), u
-			for _ in range(40):
-				middle = (low + high) / 2.0
-				if bend(middle) * bend(low) > 0:
-					low = middle
-				else:
-					high = middle
-			u = (low + high) / 2.0
-			first, _ = derivatives(u)
-			length = math.hypot(first[0], first[1])
-			if length == 0:
-				return None
-			normal = (-first[1] / length, first[0] / length)
-			if normal[1] < 0:
-				normal = (-normal[0], -normal[1])
-			x, y = (cubicValue(a, b, c, d, u) for a, b, c, d in zip(p0, p1, p2, p3))
-			return 2.0 * (x * normal[0] + y * normal[1])
-		previous = current
-	return None
-
-
-def tildeLongHandle(quarter, amplitude, thinnest, thickest, shortHandle):
-	"""
-	The length of the handle at the crest of the upper edge (at the trough of the lower edge) that makes the stroke as thick as
-	the thickest at its inflection points, at right angles, with the handle at the trough (at the crest of the lower edge) as short
-	as given. The thicker the stroke, the longer this handle; the length stays between a seventh of a quarter and three quarters.
-	"""
-	crest = (-quarter, amplitude + thinnest / 2.0)
-	trough = (quarter, -amplitude + thinnest / 2.0)
-
-	def thickness(length):
-		return inflectionOffset(crest, (crest[0] + length, crest[1]), (trough[0] - shortHandle, trough[1]), trough)
-
-	# The middle of the S-curve must not bend backwards: at t=0.5 the tangent of the curve has the slope 4A / (4q - L1 - L2) (A: the
-	# amplitude, q: a quarter wave, L1 and L2: the two handles), which becomes vertical for L1 + L2 = 4q. It stays within 80 degrees:
-	steepest = math.tan(math.radians(80.0))
-	limit = 4.0 * quarter - shortHandle - 4.0 * amplitude / steepest
-	low, high = 0.15 * quarter, max(min(3.0 * quarter, limit), 0.2 * quarter)
-	for _ in range(40):
-		middle = (low + high) / 2.0
-		value = thickness(middle)
-		if value is None or value < thickest:
-			low = middle
-		else:
-			high = middle
-	return (low + high) / 2.0
-
-
 def halfTurned(nodes):
 	"""The nodes turned by 180 degrees around the origin, in the same order."""
 	return [(-x, -y, isOffcurve) for x, y, isOffcurve in nodes]
@@ -741,37 +654,37 @@ def halfTurnSymmetric(contour):
 	return list(contour[:half]) + halfTurned(contour[:half])
 
 
-def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0, longScale=1.0):
+def tildeOutline(style, waveWidth, height, thinnest, curvatureOuter, curvatureInner, closure=0.0, waveOuter=0.8, waveInner=0.4, minNudge=0.0):
 	amplitude = max((height - thinnest) / 2.0, 1.0)  # the crest reaches amplitude + thinnest/2
 	quarter = waveWidth / 4.0
-	# a negative closure puts the left end above, the right end below the middle; they must stay below the lower edge of the crest and
-	# above the upper edge of the trough, otherwise the curves would have to bend the wrong way into them:
-	closure = min(max(closure, -1.8 * max(amplitude - thinnest / 2.0, 1.0)), 1.8 * amplitude)
-	# the ends are closure/2 below and above the middle. Crest, trough and the middle stay where they are, so the curves keep their
-	# extremes on nodes; the steepness of the ends follows from how far they have to rise to the crest and from the trough:
+	# The ends are closure/2 below (left) and above (right) the middle, so that the right end is closure above the left end. The ends
+	# and their handles are only moved, the steepness stays that of the wave:
 	slope = 2 * math.pi * amplitude / waveWidth
-	endSlope = slope * (amplitude + closure / 2.0) / amplitude
 	start = TILDE_HANDLE_START * quarter
-	# both ends are cut as thin as the thinnest; the middle of the wave is the thickest:
-	leftUpper, leftLower = tildeEnd(style, -waveWidth / 2.0, -closure / 2.0, thinnest, endSlope)
-	rightUpper, rightLower = tildeEnd(style, waveWidth / 2.0, closure / 2.0, thinnest, endSlope)
+	# both ends are cut as thin as the thinnest:
+	leftUpper, leftLower = tildeEnd(style, -waveWidth / 2.0, -closure / 2.0, thinnest, slope)
+	rightUpper, rightLower = tildeEnd(style, waveWidth / 2.0, closure / 2.0, thinnest, slope)
 
-	# There is no node at the inflection points: each edge runs from the crest to the trough in one curve. Its handle on the inner side
-	# of a bend is short, the one on the outer side as long as the thickest asks for (the lower edge is the upper one turned by 180
-	# degrees around the center of the wave, so the long handle sits at the crest of the upper and at the trough of the lower edge):
-	shortHandle = curvatureInner * 2.0 * quarter
-	longHandle = tildeLongHandle(quarter, amplitude, thinnest, thickest, shortHandle) * longScale
+	# There is no node at the inflection points: each edge runs from the crest to the trough in one curve, with horizontal handles at
+	# both ends. Their lengths are percentages of the width of this middle part, the one on the outer side of a bend (the crest of the
+	# upper edge, the trough of the lower edge) is the long one. The tangent in the middle of the curve (t=0.5) has the slope
+	# 4A / (4q - L1 - L2), for A the amplitude, q a quarter wave and L1 and L2 the handles: it must never become vertical, so the
+	# handles are shortened together if it would get steeper than 80 degrees.
+	middle = 2.0 * quarter
+	longHandle, shortHandle = waveOuter * middle, waveInner * middle
+	room = 4.0 * quarter - 4.0 * amplitude / math.tan(math.radians(80.0))
+	if longHandle + shortHandle > room > 0:
+		longHandle, shortHandle = longHandle * room / (longHandle + shortHandle), shortHandle * room / (longHandle + shortHandle)
 
-	def edge(sign, leftEnd, rightEnd):
-		"""Nodes of the upper (+1) or lower (-1) edge, left to right. The curve on the outer side of a bend is the outer one."""
-		crestHandle = (curvatureOuter if sign > 0 else curvatureInner) * quarter
-		troughHandle = (curvatureInner if sign > 0 else curvatureOuter) * quarter
-		crest = (-quarter, amplitude + sign * thinnest / 2.0)
-		trough = (quarter, -amplitude + sign * thinnest / 2.0)
-		leftHandle = (leftEnd[0] + start, leftEnd[1] + endSlope * start)
-		rightHandle = (rightEnd[0] - start, rightEnd[1] - endSlope * start)
+	def edge(leftEnd, rightEnd):
+		"""Nodes of the upper edge, left to right."""
+		crestHandle, troughHandle = curvatureOuter * quarter, curvatureInner * quarter
+		crest = (-quarter, amplitude + thinnest / 2.0)
+		trough = (quarter, -amplitude + thinnest / 2.0 + minNudge)  # the inner extreme can be nudged vertically
+		leftHandle = (leftEnd[0] + start, leftEnd[1] + slope * start)
+		rightHandle = (rightEnd[0] - start, rightEnd[1] - slope * start)
 		# the handles at the ends must stay below the crest and above the trough, otherwise the curve bends the wrong way into the
-		# extreme (an S-bend, which no G2 position can fix). That happens when an end is close to the crest, with a large closure:
+		# extreme (an S-bend, which no G2 position can fix). That only happens when an end is close to the crest:
 		leftRise, rightRise = leftHandle[1] - leftEnd[1], rightEnd[1] - rightHandle[1]
 		leftRoom, rightRoom = 0.85 * (crest[1] - leftEnd[1]), 0.85 * (rightEnd[1] - trough[1])
 		if leftRise > leftRoom > 0:
@@ -780,25 +693,24 @@ def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, c
 			rightHandle = (rightEnd[0] - start * rightRoom / rightRise, rightEnd[1] - rightRoom)
 		return [
 			(leftEnd[0], leftEnd[1], False), (leftHandle[0], leftHandle[1], True),
-			(crest[0] - crestHandle, crest[1], True), (crest[0], crest[1], False), (crest[0] + (longHandle if sign > 0 else shortHandle), crest[1], True),
-			(trough[0] - (shortHandle if sign > 0 else longHandle), trough[1], True), (trough[0], trough[1], False), (trough[0] + troughHandle, trough[1], True),
+			(crest[0] - crestHandle, crest[1], True), (crest[0], crest[1], False), (crest[0] + longHandle, crest[1], True),
+			(trough[0] - shortHandle, trough[1], True), (trough[0], trough[1], False), (trough[0] + troughHandle, trough[1], True),
 			(rightHandle[0], rightHandle[1], True), (rightEnd[0], rightEnd[1], False),
 		]
 
 	# Only the upper edge is drawn. The lower edge is the upper one turned by 180 degrees around the center of the wave, so that its
 	# three curves are exactly the same, rotated. Together they make the outline, which is not yet oriented:
-	upper = edge(1, leftUpper, rightUpper)
+	upper = edge(leftUpper, rightUpper)
 	lower = halfTurned(upper)
 	endNodes = [(round(nodes[index][0], 6), round(nodes[index][1], 6)) for nodes in (upper, lower) for index in (0, 9)]
 	return upper + lower, endNodes
 
 
-def correctedTildeHandles(contour, endNodes, handleAngle, handleSpread):
+def tildeHandleAngles(contour, endNodes, handleAngle, handleSpread):
 	"""
-	The handle correction of the tilde (average angle and spread of the two handles at each end cut, see setHandlePair()). It comes
-	after the balancing and the G2 harmonization, on the finished curves: each turned handle keeps its height above the tangent at
-	the crest or trough, so the curvature that the curve has there is reapplied exactly (as long as the handle stays within a
-	third and three times its length), and the green nodes stay on their G2 positions.
+	The handle correction of the tilde: the two handles at each end cut get the average angle against the horizontal (0 keeps the
+	one they have) and the spread between them (positive turns them apart, see setHandlePair()). Only their directions change, not
+	their lengths, which the balancing of the handles sets afterwards.
 	"""
 	count = len(contour)
 	positions = {(round(node[0], 6), round(node[1], 6)): index for index, node in enumerate(contour) if not node[2]}
@@ -806,40 +718,44 @@ def correctedTildeHandles(contour, endNodes, handleAngle, handleSpread):
 	for coordinates in endNodes:
 		index = positions[coordinates]
 		handleIndex = next(candidate for candidate in ((index - 1) % count, (index + 1) % count) if contour[candidate][2])
-		ends["left" if coordinates[0] < 0 else "right"].append((coordinates, index, handleIndex))
+		ends["left" if coordinates[0] < 0 else "right"].append((coordinates, handleIndex))
 	result = list(contour)
 	for side, pair in ends.items():
 		# top left and bottom right count as the first of their pair, so that a positive spread turns them counterclockwise:
 		pair.sort(key=lambda entry: entry[0][1], reverse=(side == "left"))
-		(firstEnd, _, firstIndex), (secondEnd, _, secondIndex) = pair
-		first, second = setHandlePair(firstEnd, contour[firstIndex][:2], secondEnd, contour[secondIndex][:2], handleAngle, handleSpread)
-		result[firstIndex] = first + (True,)
-		result[secondIndex] = second + (True,)
-	return harmonized(result)
+		(firstEnd, firstIndex), (secondEnd, secondIndex) = pair
+		angles = []
+		for end, index in ((firstEnd, firstIndex), (secondEnd, secondIndex)):
+			angle, sign = steepness(end, contour[index][:2])
+			angles.append((angle, sign))
+		base = min(max(handleAngle, 3.0), 87.0) if handleAngle > 0 else (angles[0][0] + angles[1][0]) / 2.0
+		targets = (base + angles[0][1] * handleSpread / 2.0, base - angles[1][1] * handleSpread / 2.0)
+		for (end, index), target in zip(((firstEnd, firstIndex), (secondEnd, secondIndex)), targets):
+			target = math.radians(min(max(target, 3.0), 87.0))
+			vectorX, vectorY = contour[index][0] - end[0], contour[index][1] - end[1]
+			length = math.hypot(vectorX, vectorY)
+			result[index] = (end[0] + math.copysign(math.cos(target), vectorX) * length, end[1] + math.copysign(math.sin(target), vectorY) * length, True)
+	return result
 
 
-def tildeContours(style, width, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0, handleAngle=0.0, handleSpread=0.0):
+def tildeContours(style, width, height, thinnest, curvatureOuter, curvatureInner, closure=0.0, handleAngle=0.0, handleSpread=0.0, waveOuter=0.8, waveInner=0.4, minNudge=0.0):
 	"""
-	A sine wave of one period: thickest in the center, thinnest at the crest, the trough and both ends, which are cut as the style
-	says. Returns the finished contours: balanced, G2-harmonized, and, if the handle fields ask for it, with the handles corrected.
+	A sine wave of one period: thinnest at the crest, the trough and both ends, which are cut as the style says. Returns the finished
+	contours: the handles at the ends turned as the handle fields say, then the handles of all curves balanced (except the middle part
+	of the wave, whose handles are parallel and have no intersection), the green nodes G2-harmonized, and the lower edge made from the
+	upper one, turned by 180 degrees.
 	"""
-	def drawn(longScale):
-		waveWidth = width
-		for _ in range(6):  # the cuts at the ends change the width, so the wave is corrected until the bounding box fits
-			contour, endNodes = tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure, longScale)
-			minX, _, maxX, _ = bounds([contour])
-			waveWidth += width - (maxX - minX)
-		return halfTurnSymmetric(balancedAndHarmonized(contour, middleTangentSound)), endNodes
-
-	# The long handle makes the stroke as thick as asked. If that bends the middle of an S-curve backwards in the end (the tangent at
-	# t=0.5 steeper than 80 degrees, after the balancing and the G2 harmonization moved things), the thickest has to give way:
-	for longScale in (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4):
-		contour, endNodes = drawn(longScale)
-		if middleTangentSound(contour):
-			break
+	waveWidth = width
+	for _ in range(6):  # the cuts at the ends change the width, so the wave is corrected until the bounding box fits
+		contour, endNodes = tildeOutline(style, waveWidth, height, thinnest, curvatureOuter, curvatureInner, closure, waveOuter, waveInner, minNudge)
+		minX, _, maxX, _ = bounds([contour])
+		waveWidth += width - (maxX - minX)
 	if handleAngle or handleSpread:
-		contour = halfTurnSymmetric(correctedTildeHandles(contour, endNodes, handleAngle, handleSpread))
-	return [oriented(contour)]
+		contour = tildeHandleAngles(contour, endNodes, handleAngle, handleSpread)
+	for index in range(len(contour)):
+		if not contour[index][2] and contour[(index + 1) % len(contour)][2] and contour[(index + 2) % len(contour)][2]:
+			contour = balanceCurve(contour, index)  # no result for the middle part: its handle lines are parallel
+	return [oriented(halfTurnSymmetric(harmonized(contour)))]
 
 
 def ringContours(diameter, verticalWall, horizontalWall, curvatureOuter, curvatureInner):
@@ -1113,7 +1029,7 @@ def markContours(markName, settings):
 		contours = breveContours(width * settings["breveWidth"] / 100.0, height * BREVE_HEIGHT, thinnest, bottom, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0)
 	elif markName == "tilde":
 		outer = settings["tildeCurvature"]
-		contours = tildeContours(style, width * TILDE_WIDTH, height, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["tildeClosure"], settings["handleAngle"], settings["handleSpread"])
+		contours = tildeContours(style, width * TILDE_WIDTH, height, thinnest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["tildeClosure"], settings["handleAngle"], settings["handleSpread"], settings["tildeWaveOuter"] / 100.0, settings["tildeWaveInner"] / 100.0, settings["tildeMin"])
 		finished = True
 	elif markName == "ring":
 		outer = settings["ringCurvature"]
@@ -1278,6 +1194,9 @@ class MarkMaker(mekkaObject):
 		"cedillaCurvature": 58,
 		"tildeCurvature": 36,
 		"tildeClosure": 0,
+		"tildeWaveOuter": 80,
+		"tildeWaveInner": 40,
+		"tildeMin": 0,
 		"handleAngle": 0,
 		"handleSpread": 0,
 		"breveCurvature": 58,
@@ -1291,7 +1210,7 @@ class MarkMaker(mekkaObject):
 	}
 
 	def __init__(self):
-		windowWidth = 470
+		windowWidth = 860
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),
@@ -1332,7 +1251,7 @@ class MarkMaker(mekkaObject):
 		tooltipText = "Thinnest and thickest stroke of the marks, in units. They are remembered and start at 20 and 80, also when nothing is stored or a field is empty; the refresh button takes the first horizontal and vertical stem of the current master. The thickest has to be at least 1 unit more than the thinnest."
 		makeLabel("strokesLabel", "Strokes", tooltipText)
 		addField("thinnest", "thinnest", fallbackThinnest, "Thinnest stroke in units: the height of the macron (at 0% macron thickness), the ends of the breve, the crest, trough and both ends of the tilde, the top and bottom of the ring, the bowl of the cedilla and the upstroke of circumflex and caron if they are asymmetric. Smaller than the thickest.")
-		addField("thickest", "thickest", fallbackThickest, "Thickest stroke in units: acute, grave, hungarumlaut, the bottom of the breve, the middle of the tilde (measured at right angles to the stroke), the sides of the ring, the stems of cedilla and ogonek, and the downstroke of circumflex and caron if they are asymmetric. At least 1 unit more than the thinnest.")
+		addField("thickest", "thickest", fallbackThickest, "Thickest stroke in units: acute, grave, hungarumlaut, the bottom of the breve, the sides of the ring, the stems of cedilla and ogonek, and the downstroke of circumflex and caron if they are asymmetric. At least 1 unit more than the thinnest.")
 		self.w.resetStrokes = UpdateButton("auto", callback=self.resetStrokes)
 		self.w.resetStrokes.setToolTip("Resets thinnest and thickest to the first horizontal and vertical stem of the current master.")
 
@@ -1344,12 +1263,11 @@ class MarkMaker(mekkaObject):
 		addField("angle", "Angle", 20, "Angle of the acute in degrees, clockwise from vertical, relative to the italic angle: slanted masters slant it further. The grave is its mirror image, and the hungarumlaut has two acutes. In the Vertical style it is the angle of the left segment, in the Horizontal style the stroke leans like this, in the Rotated style the trapezoid is rotated by it.")
 
 		tooltipText = "Compensations of the breve. Width: relative to the macron width, 100% is as wide as the macron; a breve usually looks better narrower. Thickness: corrects the thickest part of the breve, the bottom, by a percentage of the difference between the thickest and the thinnest stroke: -40% makes it thinner than the thickest stroke, positive values thicker."
-		makeLabel("compensateLabel", "Breve", tooltipText)
-		addField("breveWidth", "% breve width", 85, "Width of the breve relative to the macron width, in percent: 100 is as wide as the macron. A breve usually looks better a bit narrower, so the default is 85. Values above 100 make it wider than the macron.")
-		addField("breveThickness", "% thickness", -40, "Correction of the thickest part of the breve, the bottom, in percent of the difference between the thickest and the thinnest stroke, added to the thickest stroke: 0 is as thick as the thickest stroke, -40 (the default) is thinner by 40% of the difference, positive values are thicker. The ends of the breve stay as thin as the thinnest stroke. The bottom is at least 2 units thick.")
+		makeLabel("compensateLabel", "Breve, macron", tooltipText)
+		addField("breveWidth", "% breve w", 85, "Width of the breve relative to the macron width, in percent: 100 is as wide as the macron. A breve usually looks better a bit narrower, so the default is 85. Values above 100 make it wider than the macron.")
+		addField("breveThickness", "% breve th", -40, "Correction of the thickest part of the breve, the bottom, in percent of the difference between the thickest and the thinnest stroke, added to the thickest stroke: 0 is as thick as the thickest stroke, -40 (the default) is thinner by 40% of the difference, positive values are thicker. The ends of the breve stay as thin as the thinnest stroke. The bottom is at least 2 units thick.")
 		tooltipText = "Compensation of the macron. Thickness: its height, between the thinnest (0%) and the thickest (100%) stroke; negative values are thinner than the thinnest, values above 100 are thicker than the thickest."
-		makeLabel("macronLabel", "Macron", tooltipText)
-		addField("macronThickness", "% thickness", 30, "Height of the macron as a percentage between the thinnest stroke (0) and the thickest stroke (100). Negative values make it thinner than the thinnest, values above 100 thicker than the thickest. The macron is at least 2 units high. The breve has its own thickness correction.")
+		addField("macronThickness", "% macron th", 30, "Height of the macron as a percentage between the thinnest stroke (0) and the thickest stroke (100). Negative values make it thinner than the thinnest, values above 100 thicker than the thickest. The macron is at least 2 units high. The breve has its own thickness correction.")
 
 		tooltipText = "Variants to add. .case: the marks above the capitals, with the _top anchor on the cap height and the Distance, Width, Height and Angle of the .case row. .narrow: dieresis, breve, caron, circumflex and tilde for narrow letters, with the Width of the .narrow row. Legacy marks: grave, acute… as composites of the combining marks, always auto-aligned."
 		makeLabel("addLabel", "Add", tooltipText)
@@ -1379,16 +1297,15 @@ class MarkMaker(mekkaObject):
 		addField("dotCurvature", "% curvature", 58, "Length of the handles of round dots relative to their radius, in percent. 55 is a true circle, more is squarer. Only for round dots.")
 
 		tooltipText = "Width of the dots, in units: first the dot of the dotaccent, then the dots of the dieresis. Their height is the ratio of that."
-		makeLabel("dotSizesLabel", "Dot sizes", tooltipText)
-		addField("dotAccentSize", "dotaccent", 100, "Width of the dot of the dotaccent, in units.")
-		addField("dotDieresisSize", "dieresis", 90, "Width of each of the dots of the dieresis, in units.")
-		addField("dieresisWidth", "width correction", 0, "Width correction of the dieresis, in units, added to the Width field for the bounding box of both dots: positive values move the dots further apart, negative values closer together (the dots keep a minimum gap).")
+		addField("dotAccentSize", "dot", 100, "Width of the dot of the dotaccent, in units.")
+		addField("dotDieresisSize", "dier.", 90, "Width of each of the dots of the dieresis, in units.")
+		addField("dieresisWidth", "dier. +", 0, "Width correction of the dieresis, in units, added to the Width field for the bounding box of both dots: positive values move the dots further apart, negative values closer together (the dots keep a minimum gap).")
 
 		tooltipText = "Curvature of the round shapes, in percent of the radius (55 is a true circle). It is the outer curvature of ring, cedilla and breve, and the length of the handles at the crest and trough of the tilde, relative to a quarter wave. The inner curves are 2% more, plus 1% times thickest divided by thinnest, rounded down."
 		makeLabel("curvatureLabel", "Curvature", tooltipText)
 		addField("ringCurvature", "ring", 58, "Outer curvature of the ring in percent. The inner curve is 2% more, plus 1% times thickest divided by thinnest, rounded down.")
 		addField("cedillaCurvature", "cedilla", 58, "Outer curvature of the bowl of the cedilla in percent. The inner curve is 2% more, plus 1% times thickest divided by thinnest, rounded down.")
-		addField("tildeCurvature", "tilde", 36, "Length of the handles at the crest and the trough of the tilde, in percent of a quarter wave; the outer edge of each bend gets this, the inner edge 2% more, plus 1% times thickest divided by thinnest, rounded down. The tilde has no nodes at its inflection points: from crest to trough each edge is one curve, whose handle on the inner side of the bend is that of the inner curvature in percent of half a wave, and whose handle on the outer side is as long as the thickest stroke needs, measured at right angles between the inflection points.")
+		addField("tildeCurvature", "tilde", 36, "Length of the handles at the crest and the trough of the tilde, in percent of a quarter wave; the outer edge of each bend gets this, the inner edge 2% more, plus 1% times thickest divided by thinnest, rounded down. The handles of the middle part of the tilde, between crest and trough, are set by the Wave fields.")
 		addField("breveCurvature", "breve", 58, "Outer curvature of the breve in percent. The inner curve is 2% more, plus 1% times thickest divided by thinnest, rounded down.")
 		self.w.curvatureText = vanilla.TextBox("auto", "", sizeStyle="small")
 		self.w.curvatureText.setToolTip("The inner curvatures that follow from the outer ones and from the thinnest and thickest stroke.")
@@ -1415,15 +1332,14 @@ class MarkMaker(mekkaObject):
 		self.w.asymmetricLabel.setToolTip(tooltipText)
 
 		tooltipText = "Apex of circumflex and caron, as for < and > in Build Math Operators. Miter cuts off the pointed outer apex with a horizontal line, so that the blunt end is this percentage of the thickest stroke long (0 keeps the sharp point). Knee cap draws the inner apex this many units toward the outer apex, which lightens the joint of the arms; in the cedilla it draws the outermost corner of the left joint toward the center."
-		makeLabel("apexLabel", "Apex", tooltipText)
 		addField("miter", "% miter", 100, "Cuts off the pointed outer apex of circumflex and caron with a horizontal line, so that the blunt end is this percentage of the thickest stroke long. 0 keeps the sharp point; 100 is as long as the thickest stroke, which is the flat top of the Vertical style.")
-		addField("kneeCap", "knee cap", 0, "Knee cap compensation. Circumflex and caron: the inner apex is drawn this many units toward the outer apex, to lighten the joint of the arms; it never gets closer than a quarter of the thickest stroke to the outer apex.")
+		addField("kneeCap", "knee", 0, "Knee cap compensation. Circumflex and caron: the inner apex is drawn this many units toward the outer apex, to lighten the joint of the arms; it never gets closer than a quarter of the thickest stroke to the outer apex.")
 
 		tooltipText = "The hungarumlaut (double acute): two acutes of the Style. Both are drawn more upright than the acute, and the right one is more upright than the left. The width correction moves the two closer together or further apart."
 		makeLabel("hungarumlautLabel", "Hungarumlaut", tooltipText)
-		addField("hungarumlautUpright", "° more upright", 4, "Angle compensation: both strokes of the hungarumlaut are this many degrees more upright than the acute, so that the pair does not look as if it were falling over.")
-		addField("hungarumlautRightUpright", "° right more upright", 2, "Shape compensation: the right stroke of the hungarumlaut is this many degrees more upright than the left one.")
-		addField("hungarumlautWidth", "width correction", 0, "Width correction of the hungarumlaut, in units, added to the distance between its two strokes (and so to its width): negative values move them closer together than the default, positive values further apart. 0 is the default distance, a fraction of the macron width.")
+		addField("hungarumlautUpright", "° upright", 4, "Angle compensation: both strokes of the hungarumlaut are this many degrees more upright than the acute, so that the pair does not look as if it were falling over.")
+		addField("hungarumlautRightUpright", "° right", 2, "Shape compensation: the right stroke of the hungarumlaut is this many degrees more upright than the left one.")
+		addField("hungarumlautWidth", "width +", 0, "Width correction of the hungarumlaut, in units, added to the distance between its two strokes (and so to its width): negative values move them closer together than the default, positive values further apart. 0 is the default distance, a fraction of the macron width.")
 
 		tooltipText = "The ogonek: how much of the curves at its bottom right is kept. The outer curve is cut off at this fraction of its length, the inner curve at the same place (the opposing parameter). Both are stretched to the right edge of the bounding box, the inner one a bit more, so that the straight line connecting them is as long as the thinnest."
 		makeLabel("ogonekLabel", "Ogonek", tooltipText)
@@ -1435,23 +1351,24 @@ class MarkMaker(mekkaObject):
 		self.w.ogonekFullLabel = vanilla.TextBox("auto", "full tip", sizeStyle="small")
 		self.w.ogonekFullLabel.setToolTip(tooltipText)
 
-		tooltipText = "The tilde: how far its right end is above its left end."
+		tooltipText = "The tilde. Closure: vertical nudge of the right end against the left end. Angle and spread: the angles of the handles at the end cuts (also used by the ogonek). Wave: the horizontal handles of the middle part, outer and inner, in percent of its width. Min: vertical nudge of the inner extremes."
 		makeLabel("tildeLabel", "Tilde", tooltipText)
-		addField("tildeClosure", "closure", 0, "Closure of the tilde, in units: the distance between the vertical centers of its ends. 0 puts both ends at the same height, a positive value puts the right end above the left end, a negative value below it, as far as the shape allows. Crest, trough and middle stay where they are.")
+		addField("tildeClosure", "closure", 0, "Closure of the tilde, in units: the vertical nudge of the end cuts. The right end is moved up and the left end down by half of it each, so that the right end ends up this much above the left end; a negative value does the opposite. 0 puts both ends at the same height. There is no limit; the handles of the ends move with them. Crest and trough stay where they are.")
 
-		tooltipText = "Handle angles of tilde and ogonek, with two fields. At each end cut two handles meet, one on each edge of the stroke. The first field is the mean of their angles against the horizontal, the second the compensation: the angle between them. Positive values spread them apart, negative ones turn them toward each other, 0 makes them parallel."
-		makeLabel("handlesLabel", "Handles", tooltipText)
-		addField("handleAngle", "° average angle", 0, "Average angle of the two handles at an end cut, in degrees against the horizontal (steeper is more). 0 keeps the angle they have anyway, the natural steepness of the wave at the ends of the tilde or of the curve at the tip of the ogonek; 1 and 2 count as 3, the flattest possible. On the tilde it applies to both ends. A handle first gets a length that keeps its height, then all handles of the curves are balanced and the green nodes G2-harmonized, so the curvature at the other end of the curve changes a little.")
-		addField("handleSpread", "° compensation", 0, "Handle angle compensation, in degrees: the angle between the two handles at an end cut, around their average angle. Positive values spread them apart (on the tilde the handle of the top left and of the bottom right curve turns counterclockwise, the other one clockwise; on the ogonek the handle at the end of the outer curve turns counterclockwise, the one at the end of the inner curve clockwise), negative values turn them toward each other, 0 makes them parallel.")
+		tooltipText = "Handle angles of tilde and ogonek. At each end cut two handles meet, one on each edge of the stroke. Angle is the mean of their angles against the horizontal, spread the angle between them. Positive values spread them apart, negative ones turn them toward each other, 0 makes them parallel."
+		addField("handleAngle", "° angle", 0, "Average angle of the two handles at an end cut, in degrees against the horizontal (steeper is more). 0 keeps the angle they have anyway, the natural steepness of the wave at the ends of the tilde or of the curve at the tip of the ogonek; 1 and 2 count as 3, the flattest possible. On the tilde it applies to both ends. Only the direction of the handles changes: their lengths are set afterwards by the balancing of the handles of all curves, then the green nodes are G2-harmonized.")
+		addField("handleSpread", "° spread", 0, "Spread of the handle angles, in degrees: the angle between the two handles at an end cut, around their average angle. Positive values spread them apart (on the tilde the handle of the top left and of the bottom right curve turns counterclockwise, the other one clockwise; on the ogonek the handle at the end of the outer curve turns counterclockwise, the one at the end of the inner curve clockwise), negative values turn them toward each other, 0 makes them parallel.")
+		addField("tildeWaveOuter", "% wave out", 80, "Wave, outer handles: the horizontal handles of the middle part of the tilde, between crest and trough, on the outer side of the bends (the crest of the upper edge, the trough of the lower edge), in percent of the width of this middle part, before the G2 harmonization. The tangent in the middle of the part never gets steeper than 80 degrees: if the two handles together would make it so, both get shorter.")
+		addField("tildeWaveInner", "% in", 40, "Wave, inner handles: the horizontal handles of the middle part of the tilde on the inner side of the bends (the trough of the upper edge, the crest of the lower edge), in percent of the width of this middle part, before the G2 harmonization.")
+		addField("tildeMin", "min", 0, "Min: how far the two inner extremes of the tilde (the trough of the upper edge and the crest of the lower edge) are nudged vertically, in units: positive moves the trough of the upper edge up and the crest of the lower edge down, which makes the stroke thinner there, negative makes it thicker. Their handles move with them.")
 
 		tooltipText = "The cedilla: the lean of its connector, how far it starts above the baseline, and a sideways offset of its anchor."
 		makeLabel("cedillaLabel", "Cedilla", tooltipText)
 		addField("cedillaAngle", "° angle", -35, "Angle of the connector of the cedilla in degrees from the vertical: its bottom moves to the right, a negative angle to the left. The connector is as thin as the thinnest at the top and as thick as the thickest at the bottom.")
-		addField("cedillaOvershoot", "overshoot", 10, "How far the cedilla starts above the baseline, in units, so that it overlaps the letter. The left end of the top line of the ogonek is moved up by the same amount.")
+		addField("cedillaOvershoot", "over", 10, "How far the cedilla starts above the baseline, in units, so that it overlaps the letter. The left end of the top line of the ogonek is moved up by the same amount.")
 		addField("cedillaBelly", "belly", 50, "Belly of the cedilla, in units: the two extremes on the right, of the outer and of the inner curve of the bowl, are moved this many units outward (to the right). The curves next to them are scaled individually and keep their curvature at both ends, so the bowl swells without changing its character. 0 leaves the bowl as it is; negative values pull the extremes in.")
-		addField("cedillaOffset", "offset", 0, "Compensation: the _bottom anchor sits on the thin top of the connector, and is moved sideways by this many units (negative: to the left). A positive offset moves the cedilla to the left under the letter.")
-		makeLabel("cedillaSecondLabel", "", "The proportion and the size of the cedilla.")
-		addField("cedillaProportion", "% proportion", 70, "Proportion of the cedilla, in percent: the height of the joint, where the connector meets the reverse c, above the bottom of the cedilla, relative to its height. 70 is the default; larger values make the reverse c larger and the connector shorter, smaller values make the connector larger and the reverse c smaller. The reverse c cannot get smaller than its strokes need.")
+		addField("cedillaOffset", "off", 0, "Compensation: the _bottom anchor sits on the thin top of the connector, and is moved sideways by this many units (negative: to the left). A positive offset moves the cedilla to the left under the letter.")
+		addField("cedillaProportion", "% prop", 70, "Proportion of the cedilla, in percent: the height of the joint, where the connector meets the reverse c, above the bottom of the cedilla, relative to its height. 70 is the default; larger values make the reverse c larger and the connector shorter, smaller values make the connector larger and the reverse c smaller. The reverse c cannot get smaller than its strokes need.")
 		addField("cedillaMiter", "miter", 20, "Miter of the cedilla, in units: the outermost corner of the left joint, where the connector meets the bowl, becomes two points, each this many units from the corner on one of its two segments, so that a diagonal cuts it off. At most 90% of the shorter segment. 0 keeps the sharp corner; the default is 20.")
 		addField("cedillaSize", "% size", 90, "Size of the cedilla, in percent of the depth of the descender of the master, including the overshoot of the descender if it has one: 100 reaches down to the descender. The cedilla starts above the baseline by its overshoot, so the bottom is at the percentage of the descender.")
 
@@ -1501,7 +1418,7 @@ class MarkMaker(mekkaObject):
 		self.w.descriptionText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# the labels end at one x-position:
-		labelNames = ("strokesLabel", "marksLabel", "compensateLabel", "macronLabel", "addLabel", "caseLabel", "narrowLabel", "dotsLabel", "dotSizesLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "apexLabel", "hungarumlautLabel", "ringLabel", "tildeLabel", "handlesLabel", "cedillaLabel", "cedillaSecondLabel", "ogonekLabel")
+		labelNames = ("strokesLabel", "marksLabel", "compensateLabel", "addLabel", "caseLabel", "dotsLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "hungarumlautLabel", "ringLabel", "tildeLabel", "cedillaLabel", "ogonekLabel")
 		widestLabel = "sidebearingLabel"
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
@@ -1510,7 +1427,7 @@ class MarkMaker(mekkaObject):
 			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 		miniLabelNames = (
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
-			"narrowWidthLabel", "breveWidthLabel", "breveThicknessLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "dieresisWidthLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel", "ogonekWidthLabel",
+			"narrowLabel", "narrowWidthLabel", "tildeWaveOuterLabel", "tildeWaveInnerLabel", "tildeMinLabel", "breveWidthLabel", "breveThicknessLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "dieresisWidthLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel", "ogonekWidthLabel",
 			"miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "hungarumlautWidthLabel", "tildeClosureLabel", "handleAngleLabel", "handleSpreadLabel", "cedillaAngleLabel", "cedillaProportionLabel", "cedillaSizeLabel", "cedillaMiterLabel", "cedillaOvershootLabel", "cedillaOffsetLabel", "cedillaBellyLabel",
 			"ringCurvatureLabel", "ringContrastLabel", "ringThicknessLabel", "ringSizeLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
@@ -1535,24 +1452,18 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[descriptionText]-inset-|",
 			"H:|-inset-[strokesLabel]-gap-[thinnest(fieldWidth)]-tight-[thinnestLabel]-pair-[thickest(fieldWidth)]-tight-[thickestLabel]-gap-[resetStrokes]-(>=inset)-|",
 			"H:|-inset-[marksLabel]-gap-[distance(fieldWidth)]-tight-[distanceLabel]-pair-[width(fieldWidth)]-tight-[widthLabel]-pair-[height(fieldWidth)]-tight-[heightLabel]-pair-[angle(fieldWidth)]-tight-[angleLabel]-(>=inset)-|",
-			"H:|-inset-[compensateLabel]-gap-[breveWidth(fieldWidth)]-tight-[breveWidthLabel]-pair-[breveThickness(fieldWidth)]-tight-[breveThicknessLabel]-(>=inset)-|",
-			"H:|-inset-[macronLabel]-gap-[macronThickness(fieldWidth)]-tight-[macronThicknessLabel]-(>=inset)-|",
+			"H:|-inset-[compensateLabel]-gap-[breveWidth(fieldWidth)]-tight-[breveWidthLabel]-pair-[breveThickness(fieldWidth)]-tight-[breveThicknessLabel]-pair-[macronThickness(fieldWidth)]-tight-[macronThicknessLabel]-(>=inset)-|",
 			"H:|-inset-[addLabel]-gap-[addCase]-gap-[addNarrow]-gap-[addLegacy]-(>=inset)-|",
-			"H:|-inset-[caseLabel]-gap-[caseDistance(fieldWidth)]-tight-[caseDistanceLabel]-pair-[caseWidth(fieldWidth)]-tight-[caseWidthLabel]-pair-[caseHeight(fieldWidth)]-tight-[caseHeightLabel]-pair-[caseAngle(fieldWidth)]-tight-[caseAngleLabel]-(>=inset)-|",
-			"H:|-inset-[narrowLabel]-gap-[narrowWidth(fieldWidth)]-tight-[narrowWidthLabel]-(>=inset)-|",
-			"H:|-inset-[dotsLabel]-gap-[dotShape]-gap-[dotRatio(fieldWidth)]-tight-[dotRatioLabel]-pair-[dotCurvature(fieldWidth)]-tight-[dotCurvatureLabel]-(>=inset)-|",
-			"H:|-inset-[dotSizesLabel]-gap-[dotAccentSize(fieldWidth)]-tight-[dotAccentSizeLabel]-pair-[dotDieresisSize(fieldWidth)]-tight-[dotDieresisSizeLabel]-pair-[dieresisWidth(fieldWidth)]-tight-[dieresisWidthLabel]-(>=inset)-|",
+			"H:|-inset-[caseLabel]-gap-[caseDistance(fieldWidth)]-tight-[caseDistanceLabel]-pair-[caseWidth(fieldWidth)]-tight-[caseWidthLabel]-pair-[caseHeight(fieldWidth)]-tight-[caseHeightLabel]-pair-[caseAngle(fieldWidth)]-tight-[caseAngleLabel]-gap-[narrowLabel]-gap-[narrowWidth(fieldWidth)]-tight-[narrowWidthLabel]-(>=inset)-|",
+			"H:|-inset-[dotsLabel]-gap-[dotShape]-gap-[dotRatio(fieldWidth)]-tight-[dotRatioLabel]-pair-[dotCurvature(fieldWidth)]-tight-[dotCurvatureLabel]-pair-[dotAccentSize(fieldWidth)]-tight-[dotAccentSizeLabel]-pair-[dotDieresisSize(fieldWidth)]-tight-[dotDieresisSizeLabel]-pair-[dieresisWidth(fieldWidth)]-tight-[dieresisWidthLabel]-(>=inset)-|",
 			"H:|-inset-[styleLabel]-gap-[style]-gap-[diagonal(fieldWidth)]-tight-[diagonalLabel]-inset-|",
 			"H:|-inset-[curvatureLabel]-gap-[ringCurvature(fieldWidth)]-tight-[ringCurvatureLabel]-pair-[cedillaCurvature(fieldWidth)]-tight-[cedillaCurvatureLabel]-pair-[tildeCurvature(fieldWidth)]-tight-[tildeCurvatureLabel]-pair-[breveCurvature(fieldWidth)]-tight-[breveCurvatureLabel]-(>=inset)-|",
 			"H:[curvatureText]-(>=inset)-|",
 			"H:|-inset-[ringLabel]-gap-[ringContrast(fieldWidth)]-tight-[ringContrastLabel]-pair-[ringThickness(fieldWidth)]-tight-[ringThicknessLabel]-pair-[ringSize(fieldWidth)]-tight-[ringSizeLabel]-(>=inset)-|",
-			"H:|-inset-[contrastLabel]-gap-[symmetricLabel]-gap-[asymmetry(>=100)]-gap-[asymmetricLabel]-inset-|",
-			"H:|-inset-[apexLabel]-gap-[miter(fieldWidth)]-tight-[miterLabel]-pair-[kneeCap(fieldWidth)]-tight-[kneeCapLabel]-(>=inset)-|",
+			"H:|-inset-[contrastLabel]-gap-[miter(fieldWidth)]-tight-[miterLabel]-pair-[kneeCap(fieldWidth)]-tight-[kneeCapLabel]-pair-[symmetricLabel]-gap-[asymmetry(>=100)]-gap-[asymmetricLabel]-inset-|",
 			"H:|-inset-[hungarumlautLabel]-gap-[hungarumlautUpright(fieldWidth)]-tight-[hungarumlautUprightLabel]-pair-[hungarumlautRightUpright(fieldWidth)]-tight-[hungarumlautRightUprightLabel]-pair-[hungarumlautWidth(fieldWidth)]-tight-[hungarumlautWidthLabel]-(>=inset)-|",
-			"H:|-inset-[tildeLabel]-gap-[tildeClosure(fieldWidth)]-tight-[tildeClosureLabel]-(>=inset)-|",
-			"H:|-inset-[handlesLabel]-gap-[handleAngle(fieldWidth)]-tight-[handleAngleLabel]-pair-[handleSpread(fieldWidth)]-tight-[handleSpreadLabel]-(>=inset)-|",
-			"H:|-inset-[cedillaSecondLabel]-gap-[cedillaProportion(fieldWidth)]-tight-[cedillaProportionLabel]-pair-[cedillaSize(fieldWidth)]-tight-[cedillaSizeLabel]-pair-[cedillaMiter(fieldWidth)]-tight-[cedillaMiterLabel]-(>=inset)-|",
-			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-pair-[cedillaOffset(fieldWidth)]-tight-[cedillaOffsetLabel]-pair-[cedillaBelly(fieldWidth)]-tight-[cedillaBellyLabel]-(>=inset)-|",
+			"H:|-inset-[tildeLabel]-gap-[tildeClosure(fieldWidth)]-tight-[tildeClosureLabel]-pair-[handleAngle(fieldWidth)]-tight-[handleAngleLabel]-pair-[handleSpread(fieldWidth)]-tight-[handleSpreadLabel]-pair-[tildeWaveOuter(fieldWidth)]-tight-[tildeWaveOuterLabel]-pair-[tildeWaveInner(fieldWidth)]-tight-[tildeWaveInnerLabel]-pair-[tildeMin(fieldWidth)]-tight-[tildeMinLabel]-(>=inset)-|",
+			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-pair-[cedillaOffset(fieldWidth)]-tight-[cedillaOffsetLabel]-pair-[cedillaBelly(fieldWidth)]-tight-[cedillaBellyLabel]-pair-[cedillaProportion(fieldWidth)]-tight-[cedillaProportionLabel]-pair-[cedillaSize(fieldWidth)]-tight-[cedillaSizeLabel]-pair-[cedillaMiter(fieldWidth)]-tight-[cedillaMiterLabel]-(>=inset)-|",
 			"H:|-inset-[ogonekLabel]-gap-[ogonekWidth(fieldWidth)]-tight-[ogonekWidthLabel]-pair-[ogonekShortLabel]-gap-[ogonekTip(>=100)]-gap-[ogonekFullLabel]-inset-|",
 			"H:[uprightDots]-(>=inset)-|",
 			"H:|-inset-[sidebearingLabel]-gap-[sidebearing(fieldWidth)]-gap-[sidebearingText]-(>=inset)-|",
@@ -1567,14 +1478,14 @@ class MarkMaker(mekkaObject):
 				# general first: strokes, measurements, style, sidebearings, italics
 				"-section-[thinnest]-row-[distance]-row-[style]-row-[sidebearing]-row-[italicCompensation]"
 				# the variants
-				"-section-[addCase]-row-[caseDistance]-row-[narrowWidth]"
+				"-section-[addCase]-row-[caseDistance]"
 				# curvature of all the round shapes
 				"-section-[ringCurvature]-checkRow-[curvatureText]"
 				# dots
-				"-section-[dotShape]-row-[dotAccentSize]-checkRow-[uprightDots]"
+				"-section-[dotShape]-checkRow-[uprightDots]"
 				# the single marks, specific last: circumflex and caron, double acute, breve and macron, ring, tilde, cedilla, ogonek
-				"-section-[asymmetry]-row-[miter]-row-[hungarumlautUpright]-row-[breveWidth]-row-[macronThickness]-row-[ringContrast]"
-				"-row-[tildeClosure]-row-[handleAngle]-row-[cedillaAngle]-row-[cedillaProportion]-row-[ogonekWidth]"
+				"-section-[asymmetry]-row-[hungarumlautUpright]-row-[breveWidth]-row-[ringContrast]"
+				"-row-[tildeClosure]-row-[cedillaAngle]-row-[ogonekWidth]"
 				"-section-[scope]-section-[overwrite]-checkRow-[backup]-checkRow-[liveUpdate]-section-[status]-inset-[drawButton]-inset-|"
 			),
 			"V:[tabButton]-inset-|",
@@ -1584,7 +1495,7 @@ class MarkMaker(mekkaObject):
 			aligned("liveUpdate", "scope", "leading"),
 			aligned("clearBackgroundsButton", "backup", "centerY"),
 			aligned("curvatureText", "ringCurvature", "leading"),
-			aligned("uprightDots", "dotAccentSize", "leading"),
+			aligned("uprightDots", "dotShape", "leading"),
 			# the mini labels of the columns stand above each other, the dots and the stroke fields too:
 			aligned("caseDistanceLabel", "distanceLabel", "width"),
 			aligned("caseWidthLabel", "widthLabel", "width"),
@@ -1592,33 +1503,24 @@ class MarkMaker(mekkaObject):
 			aligned("caseAngleLabel", "angleLabel", "width"),
 			aligned("thinnestLabel", "distanceLabel", "width"),
 			aligned("thickestLabel", "widthLabel", "width"),
-			aligned("narrowWidthLabel", "distanceLabel", "width"),
-			aligned("dotAccentSizeLabel", "distanceLabel", "width"),
-			aligned("dotDieresisSizeLabel", "widthLabel", "width"),
 		]
 		rules += [aligned(labelName, widestLabel, "width") for labelName in labelNames if labelName != widestLabel]
 		# everything in a row sits on the vertical center of its field:
 		rowFields = (
 			("thinnest", ("strokesLabel", "thinnestLabel", "thickest", "thickestLabel", "resetStrokes")),
-			("breveWidth", ("compensateLabel", "breveWidthLabel", "breveThickness", "breveThicknessLabel")),
-			("macronThickness", ("macronLabel", "macronThicknessLabel")),
+			("breveWidth", ("compensateLabel", "breveWidthLabel", "breveThickness", "breveThicknessLabel", "macronThickness", "macronThicknessLabel")),
 			("distance", ("marksLabel", "distanceLabel", "width", "widthLabel", "height", "heightLabel", "angle", "angleLabel")),
 			("addCase", ("addLabel", "addNarrow", "addLegacy")),
-			("caseDistance", ("caseLabel", "caseDistanceLabel", "caseWidth", "caseWidthLabel", "caseHeight", "caseHeightLabel", "caseAngle", "caseAngleLabel")),
-			("narrowWidth", ("narrowLabel", "narrowWidthLabel")),
-			("dotShape", ("dotsLabel", "dotRatio", "dotRatioLabel", "dotCurvature", "dotCurvatureLabel")),
-			("dotAccentSize", ("dotSizesLabel", "dotAccentSizeLabel", "dotDieresisSize", "dotDieresisSizeLabel", "dieresisWidth", "dieresisWidthLabel")),
+			("caseDistance", ("caseLabel", "caseDistanceLabel", "caseWidth", "caseWidthLabel", "caseHeight", "caseHeightLabel", "caseAngle", "caseAngleLabel", "narrowLabel", "narrowWidth", "narrowWidthLabel")),
+			("dotShape", ("dotsLabel", "dotRatio", "dotRatioLabel", "dotCurvature", "dotCurvatureLabel", "dotAccentSize", "dotAccentSizeLabel", "dotDieresisSize", "dotDieresisSizeLabel", "dieresisWidth", "dieresisWidthLabel")),
 			("style", ("styleLabel", "diagonal", "diagonalLabel")),
 			("ringContrast", ("ringLabel", "ringContrastLabel", "ringThickness", "ringThicknessLabel", "ringSize", "ringSizeLabel")),
 			("ringCurvature", ("curvatureLabel", "ringCurvatureLabel", "cedillaCurvature", "cedillaCurvatureLabel", "tildeCurvature", "tildeCurvatureLabel", "breveCurvature", "breveCurvatureLabel")),
-			("asymmetry", ("contrastLabel", "symmetricLabel", "asymmetricLabel")),
-			("miter", ("apexLabel", "miterLabel", "kneeCap", "kneeCapLabel")),
+			("asymmetry", ("contrastLabel", "symmetricLabel", "asymmetricLabel", "miter", "miterLabel", "kneeCap", "kneeCapLabel")),
 			("hungarumlautUpright", ("hungarumlautLabel", "hungarumlautUprightLabel", "hungarumlautRightUpright", "hungarumlautRightUprightLabel", "hungarumlautWidth", "hungarumlautWidthLabel")),
-			("tildeClosure", ("tildeLabel", "tildeClosureLabel")),
-			("handleAngle", ("handlesLabel", "handleAngleLabel", "handleSpread", "handleSpreadLabel")),
+			("tildeClosure", ("tildeLabel", "tildeClosureLabel", "handleAngle", "handleAngleLabel", "handleSpread", "handleSpreadLabel", "tildeWaveOuter", "tildeWaveOuterLabel", "tildeWaveInner", "tildeWaveInnerLabel", "tildeMin", "tildeMinLabel")),
 			("ogonekWidth", ("ogonekLabel", "ogonekWidthLabel", "ogonekShortLabel", "ogonekTip", "ogonekFullLabel")),
-			("cedillaProportion", ("cedillaSecondLabel", "cedillaProportionLabel", "cedillaSize", "cedillaSizeLabel", "cedillaMiter", "cedillaMiterLabel")),
-			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel", "cedillaOffset", "cedillaOffsetLabel", "cedillaBelly", "cedillaBellyLabel")),
+			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel", "cedillaOffset", "cedillaOffsetLabel", "cedillaBelly", "cedillaBellyLabel", "cedillaProportion", "cedillaProportionLabel", "cedillaSize", "cedillaSizeLabel", "cedillaMiter", "cedillaMiterLabel")),
 			("sidebearing", ("sidebearingLabel", "sidebearingText")),
 			("italicCompensation", ("italicLabel", "italicText")),
 			("scope", ("scopeLabel", )),
@@ -1851,6 +1753,9 @@ class MarkMaker(mekkaObject):
 				"cedillaCurvature": self.prefFloat("cedillaCurvature"),
 				"tildeCurvature": self.prefFloat("tildeCurvature"),
 				"tildeClosure": self.prefFloat("tildeClosure"),
+				"tildeWaveOuter": self.prefFloat("tildeWaveOuter"),
+				"tildeWaveInner": self.prefFloat("tildeWaveInner"),
+				"tildeMin": self.prefFloat("tildeMin"),
 				"handleAngle": self.prefFloat("handleAngle"),
 				"handleSpread": self.prefFloat("handleSpread"),
 				"breveCurvature": self.prefFloat("breveCurvature"),
