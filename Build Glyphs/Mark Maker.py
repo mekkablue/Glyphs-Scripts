@@ -478,9 +478,10 @@ def chevronFromPieces(pieces, thick, miter, kneeCap, slide=0.0, thinSide="left")
 	One outline for the whole circumflex. The outer apex is cut off by a horizontal line where the blunt end is miter percent of the
 	thickest long (0: a sharp tip); the inner apex is drawn kneeCap units toward the outer apex. The inner edges run on past
 	their crossing into the other arm, which makes a triangular overlap on the inside.
-	The slide (0 to 1) is the asymmetry: the inner apex, the node in the overlap, slides along the inner edge of the thick arm
-	toward the free end of the other, the thin arm (thinSide says which one), by that share of the way to where the edge leaves the
-	thin arm; it never leaves the overlap. The thin arm gets thinner near the apex, the thick arm stays as it is.
+	The slide (0 to 1) is the asymmetry: the node in the overlap at the end of the inner edge of the thick arm (the right one for a
+	thin left arm, thinSide says which) moves parallel to the outer edge of the thin arm toward the thin arm's free end, by that share
+	of the way to where it would leave the shape. The inner edge of the thick arm turns with it, and the inner apex moves down along
+	the inner edge of the thin arm.
 	"""
 	leftOuter, leftInner, rightInner, rightOuter, leftEdge, rightEdge, cross = pieces
 	tip = lineIntersection(leftEdge[0], leftEdge[1], rightEdge[0], rightEdge[1]) or (cross[0], cross[1] + thick)
@@ -500,19 +501,6 @@ def chevronFromPieces(pieces, thick, miter, kneeCap, slide=0.0, thinSide="left")
 	notch = (cross[0], max(cross[1], min(cross[1] + kneeCap, topY - 0.25 * thick)))  # the inner apex, never close to the outer one
 	leftDirection = unit((notch[0] - leftInner[0], notch[1] - leftInner[1]))
 	rightDirection = unit((notch[0] - rightInner[0], notch[1] - rightInner[1]))
-	if slide > 0:
-		# along the inner edge of the thick arm, toward the thin arm; the overlap ends where that edge leaves the thin arm, at its outer edge
-		thickInner, thickDirection, thinEdge = (rightInner, rightDirection, leftEdge) if thinSide == "left" else (leftInner, leftDirection, rightEdge)
-		leave = lineIntersection(notch, thickDirection, thinEdge[0], thinEdge[1])
-		room = (leave[0] - notch[0]) * thickDirection[0] + (leave[1] - notch[1]) * thickDirection[1] if leave else 0.0
-		if room <= 0:
-			room = 0.3 * max(math.hypot(top[0][0] - notch[0], top[0][1] - notch[1]), 1.0)
-		distance = min(max(slide, 0.0), 1.0) * 0.9 * room
-		notch = (notch[0] + thickDirection[0] * distance, notch[1] + thickDirection[1] * distance)
-		# the apex stays below the outer apex; the edge of the thin arm now aims at the new apex
-		notch = (notch[0], min(notch[1], topY - 0.25 * thick))
-		leftDirection = unit((notch[0] - leftInner[0], notch[1] - leftInner[1]))
-		rightDirection = unit((notch[0] - rightInner[0], notch[1] - rightInner[1]))
 	clean = [leftOuter, leftInner, notch, rightInner, rightOuter] + top
 	reach = max(math.hypot(top[0][0] - notch[0], top[0][1] - notch[1]), 1.0) * 0.6
 	for _ in range(24):  # the overlap must stay inside the shape
@@ -521,6 +509,22 @@ def chevronFromPieces(pieces, thick, miter, kneeCap, slide=0.0, thinSide="left")
 		if pointInPolygon(first, clean) and pointInPolygon(second, clean):
 			break
 		reach *= 0.8
+	if slide > 0:
+		moving, edge = (second, leftEdge) if thinSide == "left" else (first, rightEdge)
+		direction = unit((-edge[1][0], -edge[1][1]))  # along the outer edge of the thin arm, toward its free end
+		low, high = 0.0, math.hypot(edge[1][0], edge[1][1])
+		for _ in range(30):  # how far the node can go and still be inside the shape
+			middle = (low + high) / 2.0
+			if pointInPolygon((moving[0] + direction[0] * middle, moving[1] + direction[1] * middle), clean):
+				low = middle
+			else:
+				high = middle
+		distance = min(max(slide, 0.0), 1.0) * 0.95 * low
+		moved = (moving[0] + direction[0] * distance, moving[1] + direction[1] * distance)
+		if thinSide == "left":
+			second = moved
+		else:
+			first = moved
 	return oriented(polygon([leftOuter, leftInner, first, second, rightInner, rightOuter] + top))
 
 
@@ -978,7 +982,7 @@ def markContours(markName, settings):
 	elif markName == "hungarumlaut":
 		contours = hungarumlautContours(style, height * ACCENT_HEIGHT, settings["angle"], thinnest, thickest, settings["hungarumlautUpright"], settings["hungarumlautRightUpright"], width * HUNGARUMLAUT_SPAN)
 	elif markName in ("circumflex", "caron"):
-		# both arms end as thin as the thinnest. The asymmetry slides the inner apex toward the thin arm, which is the left arm of the
+		# both arms end as thin as the thinnest. The asymmetry moves the overlap node of the thick arm toward the thin arm's free end, which is the left arm of the
 		# circumflex (its upstroke) and the right arm of the caron (drawn as the circumflex upside down, so the left arm is thick):
 		contours = chevronContours(style, height * ACCENT_HEIGHT, 40.0, thinnest, thinnest, thickest, settings["miter"], settings["kneeCap"], width=settings["chevronWidth"] or width, slide=settings["asymmetry"], thinSide="left" if markName == "circumflex" else "right")  # the angle follows from width and height
 		if markName == "caron":  # the caron is the circumflex upside down
@@ -1281,7 +1285,7 @@ class MarkMaker(mekkaObject):
 		self.w.style.setToolTip(tooltipText)
 		addField("diagonal", "% diagonal compensation", 100, "Anchor placement in acute and grave, in percent. 0: the anchor is in the center of the mark’s bounding box. 100: the black of the acute is divided 1/3 left, 2/3 right of the anchor, and that of the grave 2/3 left, 1/3 right, as in the Monotype and Linotype tradition.")
 
-		tooltipText = "Circumflex and caron. Their width and height are those of the Width and Height fields, independent of each other; the angle of the inner segments follows from them. Both arms end as thin as the thinnest. The slider goes from symmetric to asymmetric: the inner apex, the node in the overlap, slides along the inner edge of the thick arm toward the free end of the thin arm (the left arm of the circumflex, the right arm of the caron), but never out of the overlap, so the thin arm gets thinner near the apex."
+		tooltipText = "Circumflex and caron. Their width and height are those of the Width and Height fields, independent of each other; the angle of the inner segments follows from them. Both arms end as thin as the thinnest. The slider goes from symmetric to asymmetric: the node in the overlap at the end of the inner edge of the thick arm moves parallel to the outer edge of the thin arm toward its free end (circumflex: the thin arm is the left one and the node the right one; caron: turned by 180 degrees), but never out of the shape. The inner edge of the thick arm turns with it, and the inner apex moves toward the thin arm's free end."
 		makeLabel("contrastLabel", "Caron ^", tooltipText)
 		self.w.symmetricLabel = vanilla.TextBox("auto", "symmetric", sizeStyle="small")
 		self.w.symmetricLabel.setToolTip(tooltipText)
