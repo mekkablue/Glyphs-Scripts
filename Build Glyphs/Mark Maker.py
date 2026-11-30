@@ -1282,7 +1282,7 @@ class MarkMaker(mekkaObject):
 		self.w.resetStrokes = UpdateButton("auto", callback=self.resetStrokes)
 		self.w.resetStrokes.setToolTip("Resets thinnest and thickest to the first horizontal and vertical stem of the current master.")
 
-		tooltipText = "Measurements of the marks above the letters. Distance: from the x-height to the center line, on which all of them are vertically centered. Width: of the macron (the other marks derive from it). Height: of the tilde (the others derive from it). The angle of the acute is in the row of the Acute, grave."
+		tooltipText = "Measurements of the marks above the letters. Distance: from the x-height to the center line, on which all of them are vertically centered. Width: of the macron (the other marks derive from it). Height: of the tilde (the others derive from it). The angle of the acute is in the row of the Acute, grave. Sides: the left and the right sidebearing of all marks, in units (the left one is a metric key =n, the right one =|). Italic comp: see its own tooltip."
 		makeLabel("marksLabel", "Marks", tooltipText)
 		addField("distance", "Distance", 160, "Distance from the x-height to the center line, in units: the vertical centers of all marks above the letter sit on this line, so the acute and grave are centered on it, and the other marks with them.")
 		addField("width", "Width", 380, "Width of the macron in units; its height is between the thinnest and the thickest, see ‘macron thickness’ below. Circumflex, caron, dieresis (the bounding box of both dots) and the breve (times its width compensation) are as wide as this; tilde, hungarumlaut, cedilla and ogonek derive their width from it. The ring does not depend on it, only on the height.")
@@ -1402,15 +1402,10 @@ class MarkMaker(mekkaObject):
 		addField("cedillaSize", "% size", 90, "Size of the cedilla, in percent of the depth of the descender of the master, including the overshoot of the descender if it has one: 100 reaches down to the descender. The cedilla starts above the baseline by its overshoot, so the bottom is at the percentage of the descender.")
 
 		tooltipText = "Distance between the mark and the edge of the glyph, on each side, in units. The left one is a metric key =n, the right one is =|."
-		makeLabel("sidebearingLabel", "Sidebearings", tooltipText)
-		addField("sidebearing", None, 50, tooltipText)
-		self.w.sidebearingText = vanilla.TextBox("auto", "units, LSB =n and RSB =|", sizeStyle="small")
+		addField("sidebearing", "sides", 50, tooltipText)
 
 		tooltipText = "Added to the italic angle of each slanted master, in degrees: a negative value slants the marks less than the font. Upright masters stay upright."
-		makeLabel("italicLabel", "Italic", tooltipText)
-		addField("italicCompensation", None, -1, tooltipText, decimal=True)
-		self.w.italicText = vanilla.TextBox("auto", "° compensation, slanted masters only", sizeStyle="small")
-		self.w.italicText.setToolTip(tooltipText)
+		addField("italicCompensation", "italic comp", -1, tooltipText, decimal=True)
 		self.w.uprightDots = vanilla.CheckBox("auto", "Keep dots upright in italics", value=True, callback=self.SavePreferences, sizeStyle="small")
 		self.w.uprightDots.setToolTip("The dots of dotaccent and dieresis are not slanted in italic masters, only moved so that they sit on the italic axis. The anchors follow the italic angle.")
 
@@ -1438,7 +1433,7 @@ class MarkMaker(mekkaObject):
 		self.w.setDefaultButton(self.w.drawButton)
 
 		# secondary info text takes a semantic color:
-		for hint in (self.w.sidebearingText, self.w.italicText, self.w.symmetricLabel, self.w.asymmetricLabel, self.w.ogonekShortLabel, self.w.ogonekFullLabel):
+		for hint in (self.w.symmetricLabel, self.w.asymmetricLabel, self.w.ogonekShortLabel, self.w.ogonekFullLabel):
 			hint.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
 		# the status line shortens instead of widening the window:
 		self.w.status.getNSTextField().setLineBreakMode_(NSLineBreakByTruncatingTail)
@@ -1447,8 +1442,8 @@ class MarkMaker(mekkaObject):
 		self.w.descriptionText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# the labels end at one x-position:
-		labelNames = ("strokesLabel", "marksLabel", "acuteLabel", "compensateLabel", "addLabel", "caseLabel", "dotsLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "hungarumlautLabel", "ringLabel", "tildeLabel", "cedillaLabel", "ogonekLabel")
-		widestLabel = "sidebearingLabel"
+		labelNames = ("strokesLabel", "marksLabel", "acuteLabel", "compensateLabel", "addLabel", "caseLabel", "dotsLabel", "styleLabel", "contrastLabel", "scopeLabel", "curvatureLabel", "hungarumlautLabel", "ringLabel", "tildeLabel", "cedillaLabel", "ogonekLabel")
+		widestLabel = "compensateLabel"  # the label with the longest text
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
 			nsLabel.setAlignment_(NSTextAlignmentRight)
@@ -1456,7 +1451,7 @@ class MarkMaker(mekkaObject):
 			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 		miniLabelNames = (
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
-			"narrowLabel", "narrowWidthLabel", "tildeWaveOuterLabel", "tildeWaveInnerLabel", "tildeMinLabel", "breveWidthLabel", "breveThicknessLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "dieresisWidthLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel", "ogonekWidthLabel",
+			"narrowLabel", "narrowWidthLabel", "sidebearingLabel", "italicCompensationLabel", "tildeWaveOuterLabel", "tildeWaveInnerLabel", "tildeMinLabel", "breveWidthLabel", "breveThicknessLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "dieresisWidthLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel", "ogonekWidthLabel",
 			"miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "hungarumlautWidthLabel", "tildeClosureLabel", "handleAngleLabel", "handleSpreadLabel", "cedillaAngleLabel", "cedillaProportionLabel", "cedillaSizeLabel", "cedillaMiterLabel", "cedillaOvershootLabel", "cedillaOffsetLabel", "cedillaBellyLabel",
 			"ringCurvatureLabel", "ringContrastLabel", "ringThicknessLabel", "ringSizeLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
@@ -1480,7 +1475,7 @@ class MarkMaker(mekkaObject):
 		rules = [
 			"H:|-inset-[descriptionText]-inset-|",
 			"H:|-inset-[strokesLabel]-gap-[thinnest(fieldWidth)]-tight-[thinnestLabel]-pair-[thickest(fieldWidth)]-tight-[thickestLabel]-gap-[resetStrokes]-(>=inset)-|",
-			"H:|-inset-[marksLabel]-gap-[distance(fieldWidth)]-tight-[distanceLabel]-pair-[width(fieldWidth)]-tight-[widthLabel]-pair-[height(fieldWidth)]-tight-[heightLabel]-(>=inset)-|",
+			"H:|-inset-[marksLabel]-gap-[distance(fieldWidth)]-tight-[distanceLabel]-pair-[width(fieldWidth)]-tight-[widthLabel]-pair-[height(fieldWidth)]-tight-[heightLabel]-pair-[sidebearing(fieldWidth)]-tight-[sidebearingLabel]-pair-[italicCompensation(fieldWidth)]-tight-[italicCompensationLabel]-(>=inset)-|",
 			"H:|-inset-[compensateLabel]-gap-[breveWidth(fieldWidth)]-tight-[breveWidthLabel]-pair-[breveThickness(fieldWidth)]-tight-[breveThicknessLabel]-pair-[macronThickness(fieldWidth)]-tight-[macronThicknessLabel]-(>=inset)-|",
 			"H:|-inset-[addLabel]-gap-[addCase]-gap-[addNarrow]-gap-[addLegacy]-(>=inset)-|",
 			"H:|-inset-[caseLabel]-gap-[caseDistance(fieldWidth)]-tight-[caseDistanceLabel]-pair-[caseWidth(fieldWidth)]-tight-[caseWidthLabel]-pair-[caseHeight(fieldWidth)]-tight-[caseHeightLabel]-pair-[caseAngle(fieldWidth)]-tight-[caseAngleLabel]-gap-[narrowLabel]-gap-[narrowWidth(fieldWidth)]-tight-[narrowWidthLabel]-(>=inset)-|",
@@ -1496,8 +1491,6 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-pair-[cedillaOffset(fieldWidth)]-tight-[cedillaOffsetLabel]-pair-[cedillaBelly(fieldWidth)]-tight-[cedillaBellyLabel]-pair-[cedillaProportion(fieldWidth)]-tight-[cedillaProportionLabel]-pair-[cedillaSize(fieldWidth)]-tight-[cedillaSizeLabel]-pair-[cedillaMiter(fieldWidth)]-tight-[cedillaMiterLabel]-(>=inset)-|",
 			"H:|-inset-[ogonekLabel]-gap-[ogonekWidth(fieldWidth)]-tight-[ogonekWidthLabel]-pair-[ogonekShortLabel]-gap-[ogonekTip(>=50)]-gap-[ogonekFullLabel]-inset-|",
 			"H:[uprightDots]-(>=inset)-|",
-			"H:|-inset-[sidebearingLabel]-gap-[sidebearing(fieldWidth)]-gap-[sidebearingText]-(>=inset)-|",
-			"H:|-inset-[italicLabel]-gap-[italicCompensation(fieldWidth)]-gap-[italicText]-(>=inset)-|",
 			"H:|-inset-[scopeLabel]-gap-[scope(>=100)]-inset-|",
 			"H:[backup]-gap-[clearBackgroundsButton]-(>=inset)-|",
 			"H:[liveUpdate]-(>=inset)-|",
@@ -1506,7 +1499,7 @@ class MarkMaker(mekkaObject):
 			(
 				"V:|-inset-[descriptionText(42)]"
 				# general first: strokes, measurements, style, sidebearings, italics
-				"-section-[thinnest]-row-[distance]-row-[style]-row-[sidebearing]-row-[italicCompensation]"
+				"-section-[thinnest]-row-[distance]-row-[style]"
 				# the variants
 				"-section-[addCase]-row-[caseDistance]"
 				# curvature of all the round shapes
@@ -1538,7 +1531,7 @@ class MarkMaker(mekkaObject):
 		rowFields = (
 			("thinnest", ("strokesLabel", "thinnestLabel", "thickest", "thickestLabel", "resetStrokes")),
 			("breveWidth", ("compensateLabel", "breveWidthLabel", "breveThickness", "breveThicknessLabel", "macronThickness", "macronThicknessLabel")),
-			("distance", ("marksLabel", "distanceLabel", "width", "widthLabel", "height", "heightLabel")),
+			("distance", ("marksLabel", "distanceLabel", "width", "widthLabel", "height", "heightLabel", "sidebearing", "sidebearingLabel", "italicCompensation", "italicCompensationLabel")),
 			("addCase", ("addLabel", "addNarrow", "addLegacy")),
 			("caseDistance", ("caseLabel", "caseDistanceLabel", "caseWidth", "caseWidthLabel", "caseHeight", "caseHeightLabel", "caseAngle", "caseAngleLabel", "narrowLabel", "narrowWidth", "narrowWidthLabel")),
 			("dotShape", ("dotsLabel", "dotRatio", "dotRatioLabel", "dotCurvature", "dotCurvatureLabel", "dotAccentSize", "dotAccentSizeLabel", "dotDieresisSize", "dotDieresisSizeLabel", "dieresisWidth", "dieresisWidthLabel")),
@@ -1551,8 +1544,6 @@ class MarkMaker(mekkaObject):
 			("tildeClosure", ("tildeLabel", "tildeClosureLabel", "handleAngle", "handleAngleLabel", "handleSpread", "handleSpreadLabel", "tildeWaveOuter", "tildeWaveOuterLabel", "tildeWaveInner", "tildeWaveInnerLabel", "tildeMin", "tildeMinLabel")),
 			("ogonekWidth", ("ogonekLabel", "ogonekWidthLabel", "ogonekShortLabel", "ogonekTip", "ogonekFullLabel")),
 			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel", "cedillaOffset", "cedillaOffsetLabel", "cedillaBelly", "cedillaBellyLabel", "cedillaProportion", "cedillaProportionLabel", "cedillaSize", "cedillaSizeLabel", "cedillaMiter", "cedillaMiterLabel")),
-			("sidebearing", ("sidebearingLabel", "sidebearingText")),
-			("italicCompensation", ("italicLabel", "italicText")),
 			("scope", ("scopeLabel", )),
 		)
 		for fieldName, otherNames in rowFields:
