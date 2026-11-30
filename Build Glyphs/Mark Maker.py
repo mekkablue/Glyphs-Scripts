@@ -1237,7 +1237,7 @@ class MarkMaker(mekkaObject):
 	}
 
 	def __init__(self):
-		windowWidth = 860
+		windowWidth = 700
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),
@@ -1483,19 +1483,19 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[addLabel]-gap-[addCase]-gap-[addNarrow]-gap-[addLegacy]-(>=inset)-|",
 			"H:|-inset-[caseLabel]-gap-[caseDistance(fieldWidth)]-tight-[caseDistanceLabel]-pair-[caseWidth(fieldWidth)]-tight-[caseWidthLabel]-pair-[caseHeight(fieldWidth)]-tight-[caseHeightLabel]-pair-[caseAngle(fieldWidth)]-tight-[caseAngleLabel]-gap-[narrowLabel]-gap-[narrowWidth(fieldWidth)]-tight-[narrowWidthLabel]-(>=inset)-|",
 			"H:|-inset-[dotsLabel]-gap-[dotShape]-gap-[dotRatio(fieldWidth)]-tight-[dotRatioLabel]-pair-[dotCurvature(fieldWidth)]-tight-[dotCurvatureLabel]-pair-[dotAccentSize(fieldWidth)]-tight-[dotAccentSizeLabel]-pair-[dotDieresisSize(fieldWidth)]-tight-[dotDieresisSizeLabel]-pair-[dieresisWidth(fieldWidth)]-tight-[dieresisWidthLabel]-(>=inset)-|",
-			"H:|-inset-[styleLabel]-gap-[style]-gap-[diagonal(fieldWidth)]-tight-[diagonalLabel]-inset-|",
+			"H:|-inset-[styleLabel]-gap-[style(>=100)]-gap-[diagonal(fieldWidth)]-tight-[diagonalLabel]-inset-|",
 			"H:|-inset-[curvatureLabel]-gap-[ringCurvature(fieldWidth)]-tight-[ringCurvatureLabel]-pair-[cedillaCurvature(fieldWidth)]-tight-[cedillaCurvatureLabel]-pair-[tildeCurvature(fieldWidth)]-tight-[tildeCurvatureLabel]-pair-[breveCurvature(fieldWidth)]-tight-[breveCurvatureLabel]-(>=inset)-|",
 			"H:[curvatureText]-(>=inset)-|",
 			"H:|-inset-[ringLabel]-gap-[ringContrast(fieldWidth)]-tight-[ringContrastLabel]-pair-[ringThickness(fieldWidth)]-tight-[ringThicknessLabel]-pair-[ringSize(fieldWidth)]-tight-[ringSizeLabel]-(>=inset)-|",
-			"H:|-inset-[contrastLabel]-gap-[miter(fieldWidth)]-tight-[miterLabel]-pair-[kneeCap(fieldWidth)]-tight-[kneeCapLabel]-pair-[symmetricLabel]-gap-[asymmetry(>=100)]-gap-[asymmetricLabel]-inset-|",
+			"H:|-inset-[contrastLabel]-gap-[miter(fieldWidth)]-tight-[miterLabel]-pair-[kneeCap(fieldWidth)]-tight-[kneeCapLabel]-pair-[symmetricLabel]-gap-[asymmetry(>=50)]-gap-[asymmetricLabel]-inset-|",
 			"H:|-inset-[hungarumlautLabel]-gap-[hungarumlautUpright(fieldWidth)]-tight-[hungarumlautUprightLabel]-pair-[hungarumlautRightUpright(fieldWidth)]-tight-[hungarumlautRightUprightLabel]-pair-[hungarumlautWidth(fieldWidth)]-tight-[hungarumlautWidthLabel]-(>=inset)-|",
 			"H:|-inset-[tildeLabel]-gap-[tildeClosure(fieldWidth)]-tight-[tildeClosureLabel]-pair-[handleAngle(fieldWidth)]-tight-[handleAngleLabel]-pair-[handleSpread(fieldWidth)]-tight-[handleSpreadLabel]-pair-[tildeWaveOuter(fieldWidth)]-tight-[tildeWaveOuterLabel]-pair-[tildeWaveInner(fieldWidth)]-tight-[tildeWaveInnerLabel]-pair-[tildeMin(fieldWidth)]-tight-[tildeMinLabel]-(>=inset)-|",
 			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-pair-[cedillaOffset(fieldWidth)]-tight-[cedillaOffsetLabel]-pair-[cedillaBelly(fieldWidth)]-tight-[cedillaBellyLabel]-pair-[cedillaProportion(fieldWidth)]-tight-[cedillaProportionLabel]-pair-[cedillaSize(fieldWidth)]-tight-[cedillaSizeLabel]-pair-[cedillaMiter(fieldWidth)]-tight-[cedillaMiterLabel]-(>=inset)-|",
-			"H:|-inset-[ogonekLabel]-gap-[ogonekWidth(fieldWidth)]-tight-[ogonekWidthLabel]-pair-[ogonekShortLabel]-gap-[ogonekTip(>=100)]-gap-[ogonekFullLabel]-inset-|",
+			"H:|-inset-[ogonekLabel]-gap-[ogonekWidth(fieldWidth)]-tight-[ogonekWidthLabel]-pair-[ogonekShortLabel]-gap-[ogonekTip(>=50)]-gap-[ogonekFullLabel]-inset-|",
 			"H:[uprightDots]-(>=inset)-|",
 			"H:|-inset-[sidebearingLabel]-gap-[sidebearing(fieldWidth)]-gap-[sidebearingText]-(>=inset)-|",
 			"H:|-inset-[italicLabel]-gap-[italicCompensation(fieldWidth)]-gap-[italicText]-(>=inset)-|",
-			"H:|-inset-[scopeLabel]-gap-[scope]-inset-|",
+			"H:|-inset-[scopeLabel]-gap-[scope(>=100)]-inset-|",
 			"H:[backup]-gap-[clearBackgroundsButton]-(>=inset)-|",
 			"H:[liveUpdate]-(>=inset)-|",
 			"H:|-inset-[status]-inset-|",
