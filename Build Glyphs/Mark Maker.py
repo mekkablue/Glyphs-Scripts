@@ -730,6 +730,17 @@ def tildeLongHandle(quarter, amplitude, thinnest, thickest, shortHandle):
 	return (low + high) / 2.0
 
 
+def halfTurned(nodes):
+	"""The nodes turned by 180 degrees around the origin, in the same order."""
+	return [(-x, -y, isOffcurve) for x, y, isOffcurve in nodes]
+
+
+def halfTurnSymmetric(contour):
+	"""The first half of the nodes of the tilde (its upper edge) and the same turned by 180 degrees, so that the two halves are exactly alike."""
+	half = len(contour) // 2
+	return list(contour[:half]) + halfTurned(contour[:half])
+
+
 def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0, longScale=1.0):
 	amplitude = max((height - thinnest) / 2.0, 1.0)  # the crest reaches amplitude + thinnest/2
 	quarter = waveWidth / 4.0
@@ -774,9 +785,12 @@ def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, c
 			(rightHandle[0], rightHandle[1], True), (rightEnd[0], rightEnd[1], False),
 		]
 
-	upper, lower = edge(1, leftUpper, rightUpper), edge(-1, leftLower, rightLower)
+	# Only the upper edge is drawn. The lower edge is the upper one turned by 180 degrees around the center of the wave, so that its
+	# three curves are exactly the same, rotated. Together they make the outline, which is not yet oriented:
+	upper = edge(1, leftUpper, rightUpper)
+	lower = halfTurned(upper)
 	endNodes = [(round(nodes[index][0], 6), round(nodes[index][1], 6)) for nodes in (upper, lower) for index in (0, 9)]
-	return oriented(upper + list(reversed(lower))), endNodes
+	return upper + lower, endNodes
 
 
 def correctedTildeHandles(contour, endNodes, handleAngle, handleSpread):
@@ -815,7 +829,7 @@ def tildeContours(style, width, height, thinnest, thickest, curvatureOuter, curv
 			contour, endNodes = tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure, longScale)
 			minX, _, maxX, _ = bounds([contour])
 			waveWidth += width - (maxX - minX)
-		return balancedAndHarmonized(contour, middleTangentSound), endNodes
+		return halfTurnSymmetric(balancedAndHarmonized(contour, middleTangentSound)), endNodes
 
 	# The long handle makes the stroke as thick as asked. If that bends the middle of an S-curve backwards in the end (the tangent at
 	# t=0.5 steeper than 80 degrees, after the balancing and the G2 harmonization moved things), the thickest has to give way:
@@ -824,8 +838,8 @@ def tildeContours(style, width, height, thinnest, thickest, curvatureOuter, curv
 		if middleTangentSound(contour):
 			break
 	if handleAngle or handleSpread:
-		contour = correctedTildeHandles(contour, endNodes, handleAngle, handleSpread)
-	return [contour]
+		contour = halfTurnSymmetric(correctedTildeHandles(contour, endNodes, handleAngle, handleSpread))
+	return [oriented(contour)]
 
 
 def ringContours(diameter, verticalWall, horizontalWall, curvatureOuter, curvatureInner):
