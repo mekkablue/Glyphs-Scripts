@@ -225,7 +225,26 @@ def isG2Smooth(contour):
 	return True
 
 
-def balancedAndHarmonized(contour):
+def middleTangentSound(contour, steepest=80.0):
+	"""
+	False if the middle of an S-curve (a curve with a horizontal handle at each end, as the tilde has between crest and trough) bends
+	backwards: the tangent at t=0.5 must never become vertical, it stays within `steepest` degrees of the horizontal.
+	"""
+	count = len(contour)
+	for index in range(count):
+		points = [contour[(index + step) % count] for step in range(4)]
+		if points[0][2] or points[3][2] or not (points[1][2] and points[2][2]):
+			continue
+		if abs(points[1][1] - points[0][1]) > 1e-6 or abs(points[2][1] - points[3][1]) > 1e-6 or abs(points[3][1] - points[0][1]) < 1e-6:
+			continue
+		across = 0.75 * (points[3][0] + points[2][0] - points[1][0] - points[0][0])
+		along = 0.75 * (points[3][1] + points[2][1] - points[1][1] - points[0][1])
+		if math.degrees(math.atan2(abs(along), abs(across))) > steepest or across * (points[3][0] - points[0][0]) < 0:
+			return False
+	return True
+
+
+def balancedAndHarmonized(contour, extraCheck=None):
 	"""
 	Post-treatment of the curves: balances the handles of each curve, then G2-harmonizes the green nodes. A curve whose balancing
 	would leave a green node without G2 continuity (the sine-like curves of the tilde, an inflection with near zero curvature)
@@ -241,7 +260,7 @@ def balancedAndHarmonized(contour):
 		if trial is result:
 			continue
 		harmonizedTrial = harmonized(trial)
-		if isG2Smooth(harmonizedTrial):
+		if isG2Smooth(harmonizedTrial) and (extraCheck is None or extraCheck(harmonizedTrial)):
 			result, best = trial, harmonizedTrial
 	return best
 
@@ -407,10 +426,11 @@ def wedgeContour(style, height, angle, thin, thick):
 	return oriented(polygon(points))
 
 
-def hungarumlautContours(style, height, angle, thin, thick, upright, rightUpright, span):
+def hungarumlautContours(style, height, angle, thin, thick, upright, rightUpright, span, correction=0.0):
 	"""
 	Two acutes side by side without touching, together at least span wide. Both are more upright than the acute by `upright`
 	degrees, so that they do not look as if they were falling over, and the right one is more upright than the left by `rightUpright`.
+	The correction, in units, is added to the distance between the two strokes, after the default distance: negative moves them closer.
 	"""
 	left = wedgeContour(style, height, max(angle - upright, 0.0), thin, thick)
 	right = wedgeContour(style, height, max(angle - upright - rightUpright, 0.0), thin, thick)
@@ -419,7 +439,7 @@ def hungarumlautContours(style, height, angle, thin, thick, upright, rightUprigh
 	leftMinX, _, leftMaxX, _ = bounds([left])
 	rightMinX, _, rightMaxX, _ = bounds([right])
 	leftWidth, rightWidth = leftMaxX - leftMinX, rightMaxX - rightMinX
-	spacing = max(span - (leftWidth + rightWidth) / 2.0, (leftWidth + rightWidth) / 2.0 + thick * 0.5)  # distance between the centers
+	spacing = max(span - (leftWidth + rightWidth) / 2.0, (leftWidth + rightWidth) / 2.0 + thick * 0.5) + correction  # distance between the centers
 	return [translate(left, -spacing / 2.0 - (leftMinX + leftMaxX) / 2.0, 0), translate(right, spacing / 2.0 - (rightMinX + rightMaxX) / 2.0, 0)]
 
 
@@ -695,7 +715,11 @@ def tildeLongHandle(quarter, amplitude, thinnest, thickest, shortHandle):
 	def thickness(length):
 		return inflectionOffset(crest, (crest[0] + length, crest[1]), (trough[0] - shortHandle, trough[1]), trough)
 
-	low, high = 0.15 * quarter, 3.0 * quarter
+	# The middle of the S-curve must not bend backwards: at t=0.5 the tangent of the curve has the slope 4A / (4q - L1 - L2) (A: the
+	# amplitude, q: a quarter wave, L1 and L2: the two handles), which becomes vertical for L1 + L2 = 4q. It stays within 80 degrees:
+	steepest = math.tan(math.radians(80.0))
+	limit = 4.0 * quarter - shortHandle - 4.0 * amplitude / steepest
+	low, high = 0.15 * quarter, max(min(3.0 * quarter, limit), 0.2 * quarter)
 	for _ in range(40):
 		middle = (low + high) / 2.0
 		value = thickness(middle)
@@ -706,7 +730,7 @@ def tildeLongHandle(quarter, amplitude, thinnest, thickest, shortHandle):
 	return (low + high) / 2.0
 
 
-def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0):
+def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0, longScale=1.0):
 	amplitude = max((height - thinnest) / 2.0, 1.0)  # the crest reaches amplitude + thinnest/2
 	quarter = waveWidth / 4.0
 	# a negative closure puts the left end above, the right end below the middle; they must stay below the lower edge of the crest and
@@ -725,7 +749,7 @@ def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, c
 	# of a bend is short, the one on the outer side as long as the thickest asks for (the lower edge is the upper one turned by 180
 	# degrees around the center of the wave, so the long handle sits at the crest of the upper and at the trough of the lower edge):
 	shortHandle = curvatureInner * 2.0 * quarter
-	longHandle = tildeLongHandle(quarter, amplitude, thinnest, thickest, shortHandle)
+	longHandle = tildeLongHandle(quarter, amplitude, thinnest, thickest, shortHandle) * longScale
 
 	def edge(sign, leftEnd, rightEnd):
 		"""Nodes of the upper (+1) or lower (-1) edge, left to right. The curve on the outer side of a bend is the outer one."""
@@ -785,12 +809,20 @@ def tildeContours(style, width, height, thinnest, thickest, curvatureOuter, curv
 	A sine wave of one period: thickest in the center, thinnest at the crest, the trough and both ends, which are cut as the style
 	says. Returns the finished contours: balanced, G2-harmonized, and, if the handle fields ask for it, with the handles corrected.
 	"""
-	waveWidth = width
-	for _ in range(6):  # the cuts at the ends change the width, so the wave is corrected until the bounding box fits
-		contour, endNodes = tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure)
-		minX, _, maxX, _ = bounds([contour])
-		waveWidth += width - (maxX - minX)
-	contour = balancedAndHarmonized(contour)
+	def drawn(longScale):
+		waveWidth = width
+		for _ in range(6):  # the cuts at the ends change the width, so the wave is corrected until the bounding box fits
+			contour, endNodes = tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure, longScale)
+			minX, _, maxX, _ = bounds([contour])
+			waveWidth += width - (maxX - minX)
+		return balancedAndHarmonized(contour, middleTangentSound), endNodes
+
+	# The long handle makes the stroke as thick as asked. If that bends the middle of an S-curve backwards in the end (the tangent at
+	# t=0.5 steeper than 80 degrees, after the balancing and the G2 harmonization moved things), the thickest has to give way:
+	for longScale in (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4):
+		contour, endNodes = drawn(longScale)
+		if middleTangentSound(contour):
+			break
 	if handleAngle or handleSpread:
 		contour = correctedTildeHandles(contour, endNodes, handleAngle, handleSpread)
 	return [contour]
@@ -980,7 +1012,7 @@ def markContours(markName, settings):
 		share = 0.5 - settings["diagonal"] * DIAGONAL_SHARE if markName == "acute" else 0.5 + settings["diagonal"] * DIAGONAL_SHARE
 		anchorX = minX + share * (maxX - minX)  # the axis is where the black is divided 1/3 : 2/3 (acute) or 2/3 : 1/3 (grave)
 	elif markName == "hungarumlaut":
-		contours = hungarumlautContours(style, height * ACCENT_HEIGHT, settings["angle"], thinnest, thickest, settings["hungarumlautUpright"], settings["hungarumlautRightUpright"], width * HUNGARUMLAUT_SPAN)
+		contours = hungarumlautContours(style, height * ACCENT_HEIGHT, settings["angle"], thinnest, thickest, settings["hungarumlautUpright"], settings["hungarumlautRightUpright"], width * HUNGARUMLAUT_SPAN, settings["hungarumlautWidth"])
 	elif markName in ("circumflex", "caron"):
 		# both arms end as thin as the thinnest. The asymmetry moves the overlap node of the thick arm toward the thin arm's free end, which is the left arm of the
 		# circumflex (its upstroke) and the right arm of the caron (drawn as the circumflex upside down, so the left arm is thick):
@@ -1012,7 +1044,7 @@ def markContours(markName, settings):
 	elif markName == "dotaccent":
 		contours = [dotContour(0, settings["dotAccentSize"], settings["dotRatio"], settings["dotShape"] == 0, settings["dotCurvature"])]
 	elif markName == "dieresis":
-		contours = dieresisContours(width, settings["dotDieresisSize"], settings["dotRatio"], settings["dotShape"] == 0, settings["dotCurvature"])
+		contours = dieresisContours(width + settings["dieresisWidth"], settings["dotDieresisSize"], settings["dotRatio"], settings["dotShape"] == 0, settings["dotCurvature"])
 	elif markName == "cedilla":
 		outer = settings["cedillaCurvature"]
 		# the size is a percentage of the depth of the descender (with its overshoot); without a descender metric it is relative to
@@ -1138,6 +1170,7 @@ class MarkMaker(mekkaObject):
 		"dotCurvature": 58,
 		"dotAccentSize": 100,
 		"dotDieresisSize": 90,
+		"dieresisWidth": 0,
 		"style": 0,
 		"diagonal": 100,
 		"asymmetry": 0,
@@ -1145,6 +1178,7 @@ class MarkMaker(mekkaObject):
 		"kneeCap": 0,
 		"hungarumlautUpright": 4,
 		"hungarumlautRightUpright": 2,
+		"hungarumlautWidth": 0,
 		"cedillaAngle": 0,
 		"cedillaOvershoot": 10,
 		"cedillaOffset": 0,
@@ -1183,6 +1217,7 @@ class MarkMaker(mekkaObject):
 		self.backedUp = set()  # layers whose previous outlines we already looked at in this session
 		self.drawnKeys = set()  # (glyph name, layer ID) of the mark layers drawn in this session: only those are updated live
 		self.drawn = False  # live updates start after the first successful Draw
+		self.problem = ""  # why settings() returned None
 		self.liveMode = False
 		font = Glyphs.font
 
@@ -1263,6 +1298,7 @@ class MarkMaker(mekkaObject):
 		makeLabel("dotSizesLabel", "Dot sizes", tooltipText)
 		addField("dotAccentSize", "dotaccent", 100, "Width of the dot of the dotaccent, in units.")
 		addField("dotDieresisSize", "dieresis", 90, "Width of each of the dots of the dieresis, in units.")
+		addField("dieresisWidth", "width correction", 0, "Width correction of the dieresis, in units, added to the Width field for the bounding box of both dots: positive values move the dots further apart, negative values closer together (the dots keep a minimum gap).")
 
 		tooltipText = "Curvature of the round shapes, in percent of the radius (55 is a true circle). It is the outer curvature of ring, cedilla and breve, and the length of the handles at the crest and trough of the tilde, relative to a quarter wave. The inner curves are 2% more, plus 1% times thickest divided by thinnest, rounded down."
 		makeLabel("curvatureLabel", "Curvature", tooltipText)
@@ -1299,10 +1335,11 @@ class MarkMaker(mekkaObject):
 		addField("miter", "% miter", 100, "Cuts off the pointed outer apex of circumflex and caron with a horizontal line, so that the blunt end is this percentage of the thickest stroke long. 0 keeps the sharp point; 100 is as long as the thickest stroke, which is the flat top of the Vertical style.")
 		addField("kneeCap", "knee cap", 0, "Knee cap compensation. Circumflex and caron: the inner apex is drawn this many units toward the outer apex, to lighten the joint of the arms; it never gets closer than a quarter of the thickest stroke to the outer apex.")
 
-		tooltipText = "The double acute: two acutes of the Style. Both are drawn more upright than the acute, and the right one is more upright than the left."
-		makeLabel("hungarumlautLabel", "Dbl acute", tooltipText)
+		tooltipText = "The hungarumlaut (double acute): two acutes of the Style. Both are drawn more upright than the acute, and the right one is more upright than the left. The width correction moves the two closer together or further apart."
+		makeLabel("hungarumlautLabel", "Hungarumlaut", tooltipText)
 		addField("hungarumlautUpright", "° more upright", 4, "Angle compensation: both strokes of the hungarumlaut are this many degrees more upright than the acute, so that the pair does not look as if it were falling over.")
 		addField("hungarumlautRightUpright", "° right more upright", 2, "Shape compensation: the right stroke of the hungarumlaut is this many degrees more upright than the left one.")
+		addField("hungarumlautWidth", "width correction", 0, "Width correction of the hungarumlaut, in units, added to the distance between its two strokes (and so to its width): negative values move them closer together than the default, positive values further apart. 0 is the default distance, a fraction of the macron width.")
 
 		tooltipText = "The ogonek: how much of the curves at its bottom right is kept. The outer curve is cut off at this fraction of its length, the inner curve at the same place (the opposing parameter). Both are stretched to the right edge of the bounding box, the inner one a bit more, so that the straight line connecting them is as long as the thinnest."
 		makeLabel("ogonekLabel", "Ogonek", tooltipText)
@@ -1388,8 +1425,8 @@ class MarkMaker(mekkaObject):
 			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 		miniLabelNames = (
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
-			"narrowWidthLabel", "breveWidthLabel", "breveThicknessLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel", "ogonekWidthLabel",
-			"miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "tildeClosureLabel", "handleAngleLabel", "handleSpreadLabel", "cedillaAngleLabel", "cedillaProportionLabel", "cedillaSizeLabel", "cedillaMiterLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
+			"narrowWidthLabel", "breveWidthLabel", "breveThicknessLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "dieresisWidthLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel", "ogonekWidthLabel",
+			"miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "hungarumlautWidthLabel", "tildeClosureLabel", "handleAngleLabel", "handleSpreadLabel", "cedillaAngleLabel", "cedillaProportionLabel", "cedillaSizeLabel", "cedillaMiterLabel", "cedillaOvershootLabel", "cedillaOffsetLabel",
 			"ringCurvatureLabel", "ringContrastLabel", "ringThicknessLabel", "ringSizeLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
 		for labelName in miniLabelNames:
@@ -1419,14 +1456,14 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[caseLabel]-gap-[caseDistance(fieldWidth)]-tight-[caseDistanceLabel]-pair-[caseWidth(fieldWidth)]-tight-[caseWidthLabel]-pair-[caseHeight(fieldWidth)]-tight-[caseHeightLabel]-pair-[caseAngle(fieldWidth)]-tight-[caseAngleLabel]-(>=inset)-|",
 			"H:|-inset-[narrowLabel]-gap-[narrowWidth(fieldWidth)]-tight-[narrowWidthLabel]-(>=inset)-|",
 			"H:|-inset-[dotsLabel]-gap-[dotShape]-gap-[dotRatio(fieldWidth)]-tight-[dotRatioLabel]-pair-[dotCurvature(fieldWidth)]-tight-[dotCurvatureLabel]-(>=inset)-|",
-			"H:|-inset-[dotSizesLabel]-gap-[dotAccentSize(fieldWidth)]-tight-[dotAccentSizeLabel]-pair-[dotDieresisSize(fieldWidth)]-tight-[dotDieresisSizeLabel]-(>=inset)-|",
+			"H:|-inset-[dotSizesLabel]-gap-[dotAccentSize(fieldWidth)]-tight-[dotAccentSizeLabel]-pair-[dotDieresisSize(fieldWidth)]-tight-[dotDieresisSizeLabel]-pair-[dieresisWidth(fieldWidth)]-tight-[dieresisWidthLabel]-(>=inset)-|",
 			"H:|-inset-[styleLabel]-gap-[style]-gap-[diagonal(fieldWidth)]-tight-[diagonalLabel]-inset-|",
 			"H:|-inset-[curvatureLabel]-gap-[ringCurvature(fieldWidth)]-tight-[ringCurvatureLabel]-pair-[cedillaCurvature(fieldWidth)]-tight-[cedillaCurvatureLabel]-pair-[tildeCurvature(fieldWidth)]-tight-[tildeCurvatureLabel]-pair-[breveCurvature(fieldWidth)]-tight-[breveCurvatureLabel]-(>=inset)-|",
 			"H:[curvatureText]-(>=inset)-|",
 			"H:|-inset-[ringLabel]-gap-[ringContrast(fieldWidth)]-tight-[ringContrastLabel]-pair-[ringThickness(fieldWidth)]-tight-[ringThicknessLabel]-pair-[ringSize(fieldWidth)]-tight-[ringSizeLabel]-(>=inset)-|",
 			"H:|-inset-[contrastLabel]-gap-[symmetricLabel]-gap-[asymmetry(>=100)]-gap-[asymmetricLabel]-inset-|",
 			"H:|-inset-[apexLabel]-gap-[miter(fieldWidth)]-tight-[miterLabel]-pair-[kneeCap(fieldWidth)]-tight-[kneeCapLabel]-(>=inset)-|",
-			"H:|-inset-[hungarumlautLabel]-gap-[hungarumlautUpright(fieldWidth)]-tight-[hungarumlautUprightLabel]-pair-[hungarumlautRightUpright(fieldWidth)]-tight-[hungarumlautRightUprightLabel]-(>=inset)-|",
+			"H:|-inset-[hungarumlautLabel]-gap-[hungarumlautUpright(fieldWidth)]-tight-[hungarumlautUprightLabel]-pair-[hungarumlautRightUpright(fieldWidth)]-tight-[hungarumlautRightUprightLabel]-pair-[hungarumlautWidth(fieldWidth)]-tight-[hungarumlautWidthLabel]-(>=inset)-|",
 			"H:|-inset-[tildeLabel]-gap-[tildeClosure(fieldWidth)]-tight-[tildeClosureLabel]-(>=inset)-|",
 			"H:|-inset-[handlesLabel]-gap-[handleAngle(fieldWidth)]-tight-[handleAngleLabel]-pair-[handleSpread(fieldWidth)]-tight-[handleSpreadLabel]-(>=inset)-|",
 			"H:|-inset-[cedillaSecondLabel]-gap-[cedillaProportion(fieldWidth)]-tight-[cedillaProportionLabel]-pair-[cedillaSize(fieldWidth)]-tight-[cedillaSizeLabel]-pair-[cedillaMiter(fieldWidth)]-tight-[cedillaMiterLabel]-(>=inset)-|",
@@ -1485,13 +1522,13 @@ class MarkMaker(mekkaObject):
 			("caseDistance", ("caseLabel", "caseDistanceLabel", "caseWidth", "caseWidthLabel", "caseHeight", "caseHeightLabel", "caseAngle", "caseAngleLabel")),
 			("narrowWidth", ("narrowLabel", "narrowWidthLabel")),
 			("dotShape", ("dotsLabel", "dotRatio", "dotRatioLabel", "dotCurvature", "dotCurvatureLabel")),
-			("dotAccentSize", ("dotSizesLabel", "dotAccentSizeLabel", "dotDieresisSize", "dotDieresisSizeLabel")),
+			("dotAccentSize", ("dotSizesLabel", "dotAccentSizeLabel", "dotDieresisSize", "dotDieresisSizeLabel", "dieresisWidth", "dieresisWidthLabel")),
 			("style", ("styleLabel", "diagonal", "diagonalLabel")),
 			("ringContrast", ("ringLabel", "ringContrastLabel", "ringThickness", "ringThicknessLabel", "ringSize", "ringSizeLabel")),
 			("ringCurvature", ("curvatureLabel", "ringCurvatureLabel", "cedillaCurvature", "cedillaCurvatureLabel", "tildeCurvature", "tildeCurvatureLabel", "breveCurvature", "breveCurvatureLabel")),
 			("asymmetry", ("contrastLabel", "symmetricLabel", "asymmetricLabel")),
 			("miter", ("apexLabel", "miterLabel", "kneeCap", "kneeCapLabel")),
-			("hungarumlautUpright", ("hungarumlautLabel", "hungarumlautUprightLabel", "hungarumlautRightUpright", "hungarumlautRightUprightLabel")),
+			("hungarumlautUpright", ("hungarumlautLabel", "hungarumlautUprightLabel", "hungarumlautRightUpright", "hungarumlautRightUprightLabel", "hungarumlautWidth", "hungarumlautWidthLabel")),
 			("tildeClosure", ("tildeLabel", "tildeClosureLabel")),
 			("handleAngle", ("handlesLabel", "handleAngleLabel", "handleSpread", "handleSpreadLabel")),
 			("ogonekWidth", ("ogonekLabel", "ogonekWidthLabel", "ogonekShortLabel", "ogonekTip", "ogonekFullLabel")),
@@ -1587,7 +1624,7 @@ class MarkMaker(mekkaObject):
 		"""Redraws the mark layers that this session drew, after a value changed. Waits quietly while the values are not valid."""
 		settings = self.settings()
 		if settings is None:
-			self.setStatus("⚠️ Not updated: please enter numbers in the fields, the thickest stroke needs to be at least 1 unit more than the thinnest.")
+			self.setStatus(f"⚠️ Not updated: {self.problem}")
 			return
 		settings["overwrite"], settings["backup"] = True, False  # the layers hold our own outlines, and were backed up by the Draw
 		self.liveMode = True
@@ -1643,7 +1680,7 @@ class MarkMaker(mekkaObject):
 		"""Empties the background of the marks in the scope, after asking."""
 		settings = self.settings()
 		if settings is None:
-			self.setStatus("⚠️ Please enter numbers in the fields.")
+			self.setStatus(f"⚠️ {self.problem}")
 			return
 		names = []
 		for legacyName, combiningName, _, variant in self.jobs(settings):
@@ -1703,6 +1740,7 @@ class MarkMaker(mekkaObject):
 				"dotCurvature": self.prefFloat("dotCurvature") / 100.0,
 				"dotAccentSize": self.prefInt("dotAccentSize"),
 				"dotDieresisSize": self.prefInt("dotDieresisSize"),
+				"dieresisWidth": self.prefInt("dieresisWidth"),
 				"diagonal": self.prefFloat("diagonal") / 100.0,
 				"asymmetry": self.prefFloat("asymmetry") / 100.0,
 				"sidebearing": self.prefInt("sidebearing"),
@@ -1711,6 +1749,7 @@ class MarkMaker(mekkaObject):
 				"kneeCap": self.prefFloat("kneeCap"),
 				"hungarumlautUpright": self.prefFloat("hungarumlautUpright"),
 				"hungarumlautRightUpright": self.prefFloat("hungarumlautRightUpright"),
+				"hungarumlautWidth": self.prefFloat("hungarumlautWidth"),
 				"cedillaAngle": self.prefFloat("cedillaAngle"),
 				"cedillaOvershoot": self.prefFloat("cedillaOvershoot"),
 				"cedillaOffset": self.prefFloat("cedillaOffset"),
@@ -1732,17 +1771,24 @@ class MarkMaker(mekkaObject):
 				"chevronWidth": None,
 			}
 		except (TypeError, ValueError):
+			self.problem = "a field does not hold a number."
 			return None
-		if settings["thinnest"] < 0 or settings["thickest"] < settings["thinnest"] + 1 or settings["sidebearing"] < 0:
+		# Only what would break the drawing is refused; negative angles, distances and corrections are fine, and the message says which field.
+		problems = []
+		if settings["thinnest"] < 0:
+			problems.append("the thinnest stroke must not be negative")
+		if settings["thickest"] < settings["thinnest"] + 1:
+			problems.append("the thickest stroke needs to be at least 1 unit more than the thinnest")
+		for name in ("width", "height", "caseWidth", "caseHeight", "narrowWidth", "dotAccentSize", "dotDieresisSize", "breveWidth", "ogonekWidth", "ringSize", "cedillaSize"):
+			if settings[name] < 1:
+				problems.append(f"{name} needs to be at least 1")
+		for name in ("dotRatio", "dotCurvature", "ringCurvature", "cedillaCurvature", "tildeCurvature", "breveCurvature"):
+			if settings[name] <= 0:
+				problems.append(f"{name} needs to be more than 0")
+		if problems:
+			self.problem = problems[0][0].upper() + problems[0][1:] + (f" (and {len(problems) - 1} more)." if len(problems) > 1 else ".")
 			return None
-		if min(settings["width"], settings["height"], settings["caseWidth"], settings["caseHeight"], settings["narrowWidth"], settings["dotAccentSize"], settings["dotDieresisSize"], settings["breveWidth"], settings["ogonekWidth"], settings["ringSize"], settings["cedillaSize"]) < 1 or not 1 <= settings["cedillaProportion"] <= 99:
-			return None
-		if min(settings["distance"], settings["caseDistance"]) < 0 or settings["dotRatio"] <= 0 or settings["dotCurvature"] <= 0:
-			return None
-		if min(settings["miter"], settings["kneeCap"], settings["hungarumlautUpright"], settings["hungarumlautRightUpright"], settings["cedillaOvershoot"], settings["cedillaMiter"]) < 0:
-			return None
-		if not all(0 < settings[name] <= 100 for name in ("ringCurvature", "cedillaCurvature", "tildeCurvature", "breveCurvature")):
-			return None
+		self.problem = ""
 		settings["dotShape"] = self.prefInt("dotShape")
 		settings["style"] = self.prefInt("style")
 		for name in ("addCase", "addNarrow", "addLegacy", "overwrite", "uprightDots"):
@@ -1906,7 +1952,7 @@ class MarkMaker(mekkaObject):
 		"""Draws the marks in the scope, with a report in the Macro Window."""
 		settings = self.settings()
 		if settings is None:
-			self.setStatus("⚠️ Please enter numbers in the fields: the thickest stroke needs to be at least 1 unit more than the thinnest.")
+			self.setStatus(f"⚠️ {self.problem}")
 			return
 		targets = self.targets(settings["scope"])
 		if not targets:
