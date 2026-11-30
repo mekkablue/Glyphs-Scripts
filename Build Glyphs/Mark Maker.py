@@ -1895,6 +1895,7 @@ class MarkMaker(mekkaObject):
 			font.enableUpdateInterface()
 		if font.currentTab:
 			font.currentTab.redraw()
+			font.currentTab.reflow()
 		return count, skipped, []
 
 	def draw(self):
