@@ -611,7 +611,7 @@ def setHandlePair(firstEnd, firstHandle, secondEnd, secondHandle, average, sprea
 		return firstHandle, secondHandle
 	firstAngle, firstSign = steepness(firstEnd, firstHandle)
 	secondAngle, secondSign = steepness(secondEnd, secondHandle)
-	base = min(max(average, 3.0), 87.0) if average else (firstAngle + secondAngle) / 2.0
+	base = min(max(average, 3.0), 87.0) if average > 0 else (firstAngle + secondAngle) / 2.0
 	firstTarget = min(max(base + firstSign * spread / 2.0, 3.0), 87.0)
 	secondTarget = min(max(base - secondSign * spread / 2.0, 3.0), 87.0)
 	return (
@@ -620,7 +620,7 @@ def setHandlePair(firstEnd, firstHandle, secondEnd, secondHandle, average, sprea
 	)
 
 
-def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0, handleAngle=0.0, handleSpread=0.0):
+def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0):
 	amplitude = max((height - thinnest) / 2.0, 1.0)  # the crest reaches amplitude + thinnest/2
 	quarter = waveWidth / 4.0
 	# a negative closure puts the left end above, the right end below the middle; they must stay below the lower edge of the crest and
@@ -640,7 +640,9 @@ def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, c
 		crestHandle = (curvatureOuter if sign > 0 else curvatureInner) * quarter
 		troughHandle = (curvatureInner if sign > 0 else curvatureOuter) * quarter
 		crest = (-quarter, amplitude + sign * thinnest / 2.0)
-		zero = (0.0, sign * thickest / 2.0)
+		# the thickest is measured at right angles to the stroke, between the lines through the handles of the two middle nodes (which
+		# are parallel, with the slope of the wave), not vertically: the middle nodes are further apart vertically than the thickest
+		zero = (0.0, sign * min(thickest * math.hypot(1.0, slope) / 2.0, 0.92 * (amplitude + thinnest / 2.0)))  # never reaching the crest or the trough
 		trough = (quarter, -amplitude + sign * thinnest / 2.0)
 		leftHandle = (leftEnd[0] + start, leftEnd[1] + endSlope * start)
 		rightHandle = (rightEnd[0] - start, rightEnd[1] - endSlope * start)
@@ -668,21 +670,48 @@ def tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, c
 		]
 
 	upper, lower = edge(1, leftUpper, rightUpper), edge(-1, leftLower, rightLower)
-	if handleAngle or handleSpread:
-		# the handles at the end cuts: top left with bottom left, and bottom right with top right. The top left and the bottom right
-		# one count as the first of their pair, so a positive spread turns them counterclockwise:
-		upper[1], lower[1] = (lambda pair: (pair[0] + (True,), pair[1] + (True,)))(setHandlePair(upper[0][:2], upper[1][:2], lower[0][:2], lower[1][:2], handleAngle, handleSpread))
-		lower[11], upper[11] = (lambda pair: (pair[0] + (True,), pair[1] + (True,)))(setHandlePair(lower[12][:2], lower[11][:2], upper[12][:2], upper[11][:2], handleAngle, handleSpread))
-	return oriented(upper + list(reversed(lower)))
+	endNodes = [(round(nodes[index][0], 6), round(nodes[index][1], 6)) for nodes in (upper, lower) for index in (0, 12)]
+	return oriented(upper + list(reversed(lower))), endNodes
+
+
+def correctedTildeHandles(contour, endNodes, handleAngle, handleSpread):
+	"""
+	The handle correction of the tilde (average angle and spread of the two handles at each end cut, see setHandlePair()). It comes
+	after the balancing and the G2 harmonization, on the finished curves: each turned handle keeps its height above the tangent at
+	the crest or trough, so the curvature that the curve has there is reapplied exactly (as long as the handle stays within a
+	third and three times its length), and the green nodes stay on their G2 positions.
+	"""
+	count = len(contour)
+	positions = {(round(node[0], 6), round(node[1], 6)): index for index, node in enumerate(contour) if not node[2]}
+	ends = {"left": [], "right": []}
+	for coordinates in endNodes:
+		index = positions[coordinates]
+		handleIndex = next(candidate for candidate in ((index - 1) % count, (index + 1) % count) if contour[candidate][2])
+		ends["left" if coordinates[0] < 0 else "right"].append((coordinates, index, handleIndex))
+	result = list(contour)
+	for side, pair in ends.items():
+		# top left and bottom right count as the first of their pair, so that a positive spread turns them counterclockwise:
+		pair.sort(key=lambda entry: entry[0][1], reverse=(side == "left"))
+		(firstEnd, _, firstIndex), (secondEnd, _, secondIndex) = pair
+		first, second = setHandlePair(firstEnd, contour[firstIndex][:2], secondEnd, contour[secondIndex][:2], handleAngle, handleSpread)
+		result[firstIndex] = first + (True,)
+		result[secondIndex] = second + (True,)
+	return harmonized(result)
 
 
 def tildeContours(style, width, height, thinnest, thickest, curvatureOuter, curvatureInner, closure=0.0, handleAngle=0.0, handleSpread=0.0):
-	"""A sine wave of one period: thickest in the center, thinnest at the crest, the trough and both ends, which are cut as the style says."""
+	"""
+	A sine wave of one period: thickest in the center, thinnest at the crest, the trough and both ends, which are cut as the style
+	says. Returns the finished contours: balanced, G2-harmonized, and, if the handle fields ask for it, with the handles corrected.
+	"""
 	waveWidth = width
 	for _ in range(6):  # the cuts at the ends change the width, so the wave is corrected until the bounding box fits
-		contour = tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure, handleAngle, handleSpread)
+		contour, endNodes = tildeOutline(style, waveWidth, height, thinnest, thickest, curvatureOuter, curvatureInner, closure)
 		minX, _, maxX, _ = bounds([contour])
 		waveWidth += width - (maxX - minX)
+	contour = balancedAndHarmonized(contour)
+	if handleAngle or handleSpread:
+		contour = correctedTildeHandles(contour, endNodes, handleAngle, handleSpread)
 	return [contour]
 
 
@@ -860,6 +889,7 @@ def markContours(markName, settings):
 	width, height = settings["width"], settings["height"]
 	style = settings["style"]
 	anchorX = 0.0
+	finished = False  # the tilde does its own balancing and handle correction
 	if markName in ("acute", "grave"):
 		contour = wedgeContour(style, height * ACCENT_HEIGHT, settings["angle"], thinnest, thickest)
 		if markName == "grave":
@@ -889,6 +919,7 @@ def markContours(markName, settings):
 	elif markName == "tilde":
 		outer = settings["tildeCurvature"]
 		contours = tildeContours(style, width * TILDE_WIDTH, height, thinnest, thickest, outer / 100.0, innerCurvature(outer, thinnest, thickest) / 100.0, settings["tildeClosure"], settings["handleAngle"], settings["handleSpread"])
+		finished = True
 	elif markName == "ring":
 		outer = settings["ringCurvature"]
 		# the sides are as thick as the thickest at 0% contrast compensation, as thin as the thinnest at 100%; the top and bottom as
@@ -916,6 +947,8 @@ def markContours(markName, settings):
 		anchorX = thinnest / 2.0  # the _ogonek anchor is on the right end of the top line
 	else:
 		raise ValueError("unknown mark " + markName)
+	if finished:
+		return contours, anchorX
 	return [balancedAndHarmonized(contour) for contour in contours], anchorX  # handles balanced, then all green nodes on their G2 positions
 
 
@@ -1097,7 +1130,7 @@ class MarkMaker(mekkaObject):
 		tooltipText = "Thinnest and thickest stroke of the marks, in units. Preset from the first horizontal and vertical stem of the current master. The thickest is at least 1 unit more than the thinnest."
 		makeLabel("strokesLabel", "Strokes", tooltipText)
 		addField("thinnest", "thinnest", fallbackThinnest, "Thinnest stroke in units: the height of the macron (at 0% macron thickness), the ends of the breve, the crest, trough and both ends of the tilde, the top and bottom of the ring, the bowl of the cedilla and the upstroke of circumflex and caron if they are asymmetric. Smaller than the thickest.")
-		addField("thickest", "thickest", fallbackThickest, "Thickest stroke in units: acute, grave, hungarumlaut, the bottom of the breve, the middle of the tilde, the sides of the ring, the stems of cedilla and ogonek, and the downstroke of circumflex and caron if they are asymmetric. At least 1 unit more than the thinnest.")
+		addField("thickest", "thickest", fallbackThickest, "Thickest stroke in units: acute, grave, hungarumlaut, the bottom of the breve, the middle of the tilde (measured at right angles to the stroke), the sides of the ring, the stems of cedilla and ogonek, and the downstroke of circumflex and caron if they are asymmetric. At least 1 unit more than the thinnest.")
 		self.w.resetStrokes = UpdateButton("auto", callback=self.resetStrokes)
 		self.w.resetStrokes.setToolTip("Resets thinnest and thickest to the first horizontal and vertical stem of the current master.")
 
