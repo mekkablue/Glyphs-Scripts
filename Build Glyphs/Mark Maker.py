@@ -63,9 +63,9 @@ fallbackThinnest = 20  # default of the thinnest stroke, also when the field is 
 fallbackThickest = 80  # default of the thickest stroke, also when the field is empty
 
 styleChoices = (
-	"🇫🇷🇵🇱 Vertical",
-	"🇪🇸🇲🇽🇧🇷🇵🇹 Rotated",
-	"🇨🇿🇸🇰 Horizontal",
+	"Vertical",
+	"Rotated",
+	"Horizontal",
 )
 dotShapeChoices = ("Round", "Square")
 scopeChoices = (
@@ -1282,15 +1282,14 @@ class MarkMaker(mekkaObject):
 		self.w.resetStrokes = UpdateButton("auto", callback=self.resetStrokes)
 		self.w.resetStrokes.setToolTip("Resets thinnest and thickest to the first horizontal and vertical stem of the current master.")
 
-		tooltipText = "Measurements of the marks above the letters. Distance: from the x-height to the center line, on which all of them are vertically centered. Width: of the macron (the other marks derive from it). Height: of the tilde (the others derive from it). Angle: of the acute against the italic angle (grave and hungarumlaut derive from it)."
+		tooltipText = "Measurements of the marks above the letters. Distance: from the x-height to the center line, on which all of them are vertically centered. Width: of the macron (the other marks derive from it). Height: of the tilde (the others derive from it). The angle of the acute is in the row of the Acute, grave. Sides: the left and the right sidebearing of all marks, in units (the left one is a metric key =n, the right one =|). Italic comp: see its own tooltip."
 		makeLabel("marksLabel", "Marks", tooltipText)
 		addField("distance", "Distance", 160, "Distance from the x-height to the center line, in units: the vertical centers of all marks above the letter sit on this line, so the acute and grave are centered on it, and the other marks with them.")
 		addField("width", "Width", 380, "Width of the macron in units; its height is between the thinnest and the thickest, see ‘macron thickness’ below. Circumflex, caron, dieresis (the bounding box of both dots) and the breve (times its width compensation) are as wide as this; tilde, hungarumlaut, cedilla and ogonek derive their width from it. The ring does not depend on it, only on the height.")
 		addField("height", "Height", 160, "Height of the tilde in units, bounding box included. Breve, ring and cedilla derive their height from it (the ogonek reaches the descender), and acute, grave, hungarumlaut, circumflex and caron are all the same height, 1.4 times this. The width of circumflex and caron is independent of it: their angle follows from width and height.")
-		addField("angle", "Angle", 20, "Angle of the acute in degrees, clockwise from vertical, relative to the italic angle: slanted masters slant it further. The grave is its mirror image, and the hungarumlaut has two acutes. In the Vertical style it is the angle of the left segment, in the Horizontal style the stroke leans like this, in the Rotated style the trapezoid is rotated by it.")
 
 		tooltipText = "Compensations of the breve. Width: relative to the macron width, 100% is as wide as the macron; a breve usually looks better narrower. Thickness: corrects the thickest part of the breve, the bottom, by a percentage of the difference between the thickest and the thinnest stroke: -40% makes it thinner than the thickest stroke, positive values thicker."
-		makeLabel("compensateLabel", "Breve, macron", tooltipText)
+		makeLabel("compensateLabel", "Breve, macron ˘ ¯", tooltipText)
 		addField("breveWidth", "% breve w", 85, "Width of the breve relative to the macron width, in percent: 100 is as wide as the macron. A breve usually looks better a bit narrower, so the default is 85. Values above 100 make it wider than the macron.")
 		addField("breveThickness", "% breve th", -40, "Correction of the thickest part of the breve, the bottom, in percent of the difference between the thickest and the thinnest stroke, added to the thickest stroke: 0 is as thick as the thickest stroke, -40 (the default) is thinner by 40% of the difference, positive values are thicker. The ends of the breve stay as thin as the thinnest stroke. The bottom is at least 2 units thick.")
 		tooltipText = "Compensation of the macron. Thickness: its height, between the thinnest (0%) and the thickest (100%) stroke; negative values are thinner than the thinnest, values above 100 are thicker than the thickest."
@@ -1314,10 +1313,10 @@ class MarkMaker(mekkaObject):
 
 		tooltipText = "Width of the .narrow marks. Only used if .narrow is ticked."
 		makeLabel("narrowLabel", ".narrow", tooltipText)
-		addField("narrowWidth", "Width", 300, "Width of the .narrow macron in units, from which the .narrow marks (dieresis, breve, caron, circumflex, tilde) derive their width. Distance, height and angle are those of the Marks row.")
+		addField("narrowWidth", "Width", 300, "Width of the .narrow macron in units, from which the .narrow marks (dieresis, breve, caron, circumflex, tilde) derive their width. Distance and height are those of the Marks row, the angle that of the Acute, grave row.")
 
 		tooltipText = "Shape of the dots of dotaccent and dieresis. The ratio is their height relative to their width."
-		makeLabel("dotsLabel", "Dots", tooltipText)
+		makeLabel("dotsLabel", "Dots ˙ ¨", tooltipText)
 		self.w.dotShape = vanilla.PopUpButton("auto", dotShapeChoices, callback=self.SavePreferences, sizeStyle="small")
 		self.w.dotShape.setToolTip("Round: ellipses. Square: rectangles.")
 		addField("dotRatio", "% ratio", 90, "Height of the dots relative to their width, in percent: 90 makes them slightly flat, 100 is a circle or a square.")
@@ -1338,19 +1337,22 @@ class MarkMaker(mekkaObject):
 		self.w.curvatureText.setToolTip("The inner curvatures that follow from the outer ones and from the thinnest and thickest stroke.")
 
 		tooltipText = "Compensations of the ring. The first two only change the inner ellipse; the outer circle stays as the width says. Contrast compensation: the thickness of the walls on the left and right, from the thickest stroke (0%) to the thinnest stroke (100%). Thickness compensation: units added to the thinnest parts at the top and the bottom. Size compensation (the third field) is different: it scales the whole ring, outside and inside, around its center."
-		makeLabel("ringLabel", "Ring", tooltipText)
+		makeLabel("ringLabel", "Ring ˚", tooltipText)
 		addField("ringContrast", "% contrast", 80, "Contrast compensation of the ring, in percent: the thickness of the walls on the left and on the right (the verticals), between the thickest stroke (0%) and the thinnest stroke (100%). 0 keeps the thickest, 100 makes them as thin as the thinnest, so that the ring has no contrast. Values above 100 make them thinner than the thinnest, negative values thicker than the thickest. Only the inner ellipse changes.")
 		addField("ringThickness", "thickness", 0, "Thickness compensation of the ring, in units: added to the thinnest parts at the top and the bottom of the ring (the horizontals), which are as thick as the thinnest stroke otherwise. Negative values make them thinner. Only the inner ellipse changes.")
 		addField("ringSize", "% size", 90, "Size compensation of the ring, in percent: scales the whole ring, the outer circle and the inner ellipse together, around its center, so that the walls get thicker or thinner in proportion. 100 is the size that follows from the height field (1.3 times it). The ring stays centered on the center line.")
 
-		tooltipText = "Shape of acute, grave, hungarumlaut, circumflex, caron and tilde. Vertical (French, Polish): horizontal top and bottom segments, thinnest at the bottom, thickest at the top; the angle is that of the left segment of the acute (right of the grave); circumflex and caron have no angle of their own, it follows from their width and height; the tilde ends in horizontal cuts. Horizontal (Czech, Slovak): vertical left and right segments, thinnest on the left, thickest on the right (reverse in the grave); the bottom segment is as steep as the stroke leans by the angle; the tilde ends in vertical cuts. Rotated (Spanish, Mexican, Brazilian, Portuguese): a symmetric trapezoid, thinnest at the bottom, thickest at the top, rotated by the angle, to the right in the acute and to the left in the grave; the tilde ends in cuts across the stroke. The diagonal compensation shifts the anchor of acute and grave."
+		tooltipText = "Shape of acute, grave, hungarumlaut, circumflex, caron and tilde. Choose it by the language preferences of your users: Vertical for French and Polish, Rotated for Spanish, Mexican, Brazilian and Portuguese, Horizontal for Czech and Slovak. Vertical (French, Polish): horizontal top and bottom segments, thinnest at the bottom, thickest at the top; the angle is that of the left segment of the acute (right of the grave); circumflex and caron have no angle of their own, it follows from their width and height; the tilde ends in horizontal cuts. Horizontal (Czech, Slovak): vertical left and right segments, thinnest on the left, thickest on the right (reverse in the grave); the bottom segment is as steep as the stroke leans by the angle; the tilde ends in vertical cuts. Rotated (Spanish, Mexican, Brazilian, Portuguese): a symmetric trapezoid, thinnest at the bottom, thickest at the top, rotated by the angle, to the right in the acute and to the left in the grave; the tilde ends in cuts across the stroke. The diagonal compensation shifts the anchor of acute and grave."
 		makeLabel("styleLabel", "Style", tooltipText)
 		self.w.style = vanilla.PopUpButton("auto", styleChoices, callback=self.SavePreferences, sizeStyle="small")
 		self.w.style.setToolTip(tooltipText)
-		addField("diagonal", "% diagonal compensation", 100, "Anchor placement in acute and grave, in percent. 0: the anchor is in the center of the mark’s bounding box. 100: the black of the acute is divided 1/3 left, 2/3 right of the anchor, and that of the grave 2/3 left, 1/3 right, as in the Monotype and Linotype tradition.")
+		tooltipText = "Acute and grave. Angle: of the acute in degrees, clockwise from vertical, relative to the italic angle (the grave is its mirror image, the hungarumlaut derives from it). Optical anchor: where the anchor sits on the diagonal stroke."
+		makeLabel("acuteLabel", "Acute, grave ´ `", tooltipText)
+		addField("angle", "° angle", 20, "Angle of the acute in degrees, clockwise from vertical, relative to the italic angle: slanted masters slant it further. The grave is its mirror image, and the hungarumlaut has two acutes. In the Vertical style it is the angle of the left segment, in the Horizontal style the stroke leans like this, in the Rotated style the trapezoid is rotated by it.")
+		addField("diagonal", "% optical anchor", 100, "Optical placement of the anchor on the acute and the grave, in percent. 0: the anchor is in the center of the mark’s bounding box. 100: the black of the acute is divided 1/3 left, 2/3 right of the anchor, and that of the grave 2/3 left, 1/3 right, as in the Monotype and Linotype tradition.")
 
 		tooltipText = "Circumflex and caron. Their width and height are those of the Width and Height fields, independent of each other; the angle of the inner segments follows from them. Both arms end as thin as the thinnest. The slider goes from symmetric to asymmetric: the node in the overlap at the end of the inner edge of the thick arm moves parallel to the outer edge of the thin arm toward its free end (circumflex: the thin arm is the left one and the node the right one; caron: turned by 180 degrees), but never out of the shape. The inner edge of the thick arm turns with it, and the inner apex moves toward the thin arm's free end."
-		makeLabel("contrastLabel", "Caron ^", tooltipText)
+		makeLabel("contrastLabel", "Caron ˇ ˆ", tooltipText)
 		self.w.symmetricLabel = vanilla.TextBox("auto", "symmetric", sizeStyle="small")
 		self.w.symmetricLabel.setToolTip(tooltipText)
 		self.w.asymmetry = vanilla.Slider("auto", minValue=0, maxValue=100, value=0, callback=self.SavePreferences, sizeStyle="small")
@@ -1363,13 +1365,13 @@ class MarkMaker(mekkaObject):
 		addField("kneeCap", "knee", 0, "Knee cap compensation. Circumflex and caron: the inner apex is drawn this many units toward the outer apex, to lighten the joint of the arms; it never gets closer than a quarter of the thickest stroke to the outer apex.")
 
 		tooltipText = "The hungarumlaut (double acute): two acutes of the Style. Both are drawn more upright than the acute, and the right one is more upright than the left. The width correction moves the two closer together or further apart."
-		makeLabel("hungarumlautLabel", "Hungarumlaut", tooltipText)
+		makeLabel("hungarumlautLabel", "Hungarumlaut ˝", tooltipText)
 		addField("hungarumlautUpright", "° upright", 4, "Angle compensation: both strokes of the hungarumlaut are this many degrees more upright than the acute, so that the pair does not look as if it were falling over.")
 		addField("hungarumlautRightUpright", "° right", 2, "Shape compensation: the right stroke of the hungarumlaut is this many degrees more upright than the left one.")
 		addField("hungarumlautWidth", "width +", 0, "Width correction of the hungarumlaut, in units, added to the distance between its two strokes (and so to its width): negative values move them closer together than the default, positive values further apart. 0 is the default distance, a fraction of the macron width.")
 
 		tooltipText = "The ogonek: how much of the curves at its bottom right is kept. The outer curve is cut off at this fraction of its length, the inner curve at the same place (the opposing parameter). Both are stretched to the right edge of the bounding box, the inner one a bit more, so that the straight line connecting them is as long as the thinnest."
-		makeLabel("ogonekLabel", "Ogonek", tooltipText)
+		makeLabel("ogonekLabel", "Ogonek ˛", tooltipText)
 		addField("ogonekWidth", "% width", 100, "Width of the bounding box of the ogonek, in percent of its default width. The default width is 0.4 times the macron width, but at least twice the thickest stroke plus 30 units. 100 is the default, smaller is narrower, larger is wider. It cannot get narrower than twice the thickest stroke plus 10 units, where the bowl would close up. The handle angle compensation can make the shape wider than this.")
 		self.w.ogonekShortLabel = vanilla.TextBox("auto", "short tip", sizeStyle="small")
 		self.w.ogonekShortLabel.setToolTip(tooltipText)
@@ -1379,7 +1381,7 @@ class MarkMaker(mekkaObject):
 		self.w.ogonekFullLabel.setToolTip(tooltipText)
 
 		tooltipText = "The tilde. Closure: vertical nudge of the right end against the left end. Angle and spread: the angles of the handles at the end cuts (also used by the ogonek). Wave: the horizontal handles of the middle part, outer and inner, in percent of its width. Min: vertical nudge of the inner extremes."
-		makeLabel("tildeLabel", "Tilde", tooltipText)
+		makeLabel("tildeLabel", "Tilde ˜", tooltipText)
 		addField("tildeClosure", "closure", 0, "Closure of the tilde, in units: the vertical nudge of the end cuts. The right end is moved up and the left end down by half of it each, so that the right end ends up this much above the left end; a negative value does the opposite. 0 puts both ends at the same height. There is no limit; the handles of the ends move with them. Crest and trough stay where they are.")
 
 		tooltipText = "Handle angles of tilde and ogonek. At each end cut two handles meet, one on each edge of the stroke. Angle is the mean of their angles against the horizontal, spread the angle between them. Positive values spread them apart, negative ones turn them toward each other, 0 makes them parallel."
@@ -1390,7 +1392,7 @@ class MarkMaker(mekkaObject):
 		addField("tildeMin", "min", 0, "Min: how far the two inner extremes of the tilde (the trough of the upper edge and the crest of the lower edge) are nudged vertically, in units: positive moves the trough of the upper edge up and the crest of the lower edge down, which makes the stroke thinner there, negative makes it thicker. Their handles move with them.")
 
 		tooltipText = "The cedilla: the lean of its connector, how far it starts above the baseline, and a sideways offset of its anchor."
-		makeLabel("cedillaLabel", "Cedilla", tooltipText)
+		makeLabel("cedillaLabel", "Cedilla ¸", tooltipText)
 		addField("cedillaAngle", "° angle", -35, "Angle of the connector of the cedilla in degrees from the vertical: its bottom moves to the right, a negative angle to the left. The connector is as thin as the thinnest at the top and as thick as the thickest at the bottom.")
 		addField("cedillaOvershoot", "over", 10, "How far the cedilla starts above the baseline, in units, so that it overlaps the letter. The left end of the top line of the ogonek is moved up by the same amount.")
 		addField("cedillaBelly", "belly", 50, "Belly of the cedilla, in units: the two extremes on the right, of the outer and of the inner curve of the bowl, are moved this many units outward (to the right). The curves next to them are scaled individually and keep their curvature at both ends, so the bowl swells without changing its character. 0 leaves the bowl as it is; negative values pull the extremes in.")
@@ -1400,15 +1402,10 @@ class MarkMaker(mekkaObject):
 		addField("cedillaSize", "% size", 90, "Size of the cedilla, in percent of the depth of the descender of the master, including the overshoot of the descender if it has one: 100 reaches down to the descender. The cedilla starts above the baseline by its overshoot, so the bottom is at the percentage of the descender.")
 
 		tooltipText = "Distance between the mark and the edge of the glyph, on each side, in units. The left one is a metric key =n, the right one is =|."
-		makeLabel("sidebearingLabel", "Sidebearings", tooltipText)
-		addField("sidebearing", None, 50, tooltipText)
-		self.w.sidebearingText = vanilla.TextBox("auto", "units, LSB =n and RSB =|", sizeStyle="small")
+		addField("sidebearing", "sides", 50, tooltipText)
 
 		tooltipText = "Added to the italic angle of each slanted master, in degrees: a negative value slants the marks less than the font. Upright masters stay upright."
-		makeLabel("italicLabel", "Italic", tooltipText)
-		addField("italicCompensation", None, -1, tooltipText, decimal=True)
-		self.w.italicText = vanilla.TextBox("auto", "° compensation, slanted masters only", sizeStyle="small")
-		self.w.italicText.setToolTip(tooltipText)
+		addField("italicCompensation", "italic comp", -1, tooltipText, decimal=True)
 		self.w.uprightDots = vanilla.CheckBox("auto", "Keep dots upright in italics", value=True, callback=self.SavePreferences, sizeStyle="small")
 		self.w.uprightDots.setToolTip("The dots of dotaccent and dieresis are not slanted in italic masters, only moved so that they sit on the italic axis. The anchors follow the italic angle.")
 
@@ -1436,7 +1433,7 @@ class MarkMaker(mekkaObject):
 		self.w.setDefaultButton(self.w.drawButton)
 
 		# secondary info text takes a semantic color:
-		for hint in (self.w.sidebearingText, self.w.italicText, self.w.symmetricLabel, self.w.asymmetricLabel, self.w.ogonekShortLabel, self.w.ogonekFullLabel):
+		for hint in (self.w.symmetricLabel, self.w.asymmetricLabel, self.w.ogonekShortLabel, self.w.ogonekFullLabel):
 			hint.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
 		# the status line shortens instead of widening the window:
 		self.w.status.getNSTextField().setLineBreakMode_(NSLineBreakByTruncatingTail)
@@ -1445,8 +1442,8 @@ class MarkMaker(mekkaObject):
 		self.w.descriptionText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# the labels end at one x-position:
-		labelNames = ("strokesLabel", "marksLabel", "compensateLabel", "addLabel", "caseLabel", "dotsLabel", "styleLabel", "contrastLabel", "sidebearingLabel", "italicLabel", "scopeLabel", "curvatureLabel", "hungarumlautLabel", "ringLabel", "tildeLabel", "cedillaLabel", "ogonekLabel")
-		widestLabel = "sidebearingLabel"
+		labelNames = ("strokesLabel", "marksLabel", "acuteLabel", "compensateLabel", "addLabel", "caseLabel", "dotsLabel", "styleLabel", "contrastLabel", "scopeLabel", "curvatureLabel", "hungarumlautLabel", "ringLabel", "tildeLabel", "cedillaLabel", "ogonekLabel")
+		widestLabel = "compensateLabel"  # the label with the longest text
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
 			nsLabel.setAlignment_(NSTextAlignmentRight)
@@ -1454,7 +1451,7 @@ class MarkMaker(mekkaObject):
 			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 		miniLabelNames = (
 			"thinnestLabel", "thickestLabel", "distanceLabel", "widthLabel", "heightLabel", "angleLabel", "caseDistanceLabel", "caseWidthLabel", "caseHeightLabel", "caseAngleLabel",
-			"narrowLabel", "narrowWidthLabel", "tildeWaveOuterLabel", "tildeWaveInnerLabel", "tildeMinLabel", "breveWidthLabel", "breveThicknessLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "dieresisWidthLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel", "ogonekWidthLabel",
+			"narrowLabel", "narrowWidthLabel", "sidebearingLabel", "italicCompensationLabel", "tildeWaveOuterLabel", "tildeWaveInnerLabel", "tildeMinLabel", "breveWidthLabel", "breveThicknessLabel", "macronThicknessLabel", "dotRatioLabel", "dotCurvatureLabel", "dotAccentSizeLabel", "dotDieresisSizeLabel", "dieresisWidthLabel", "diagonalLabel", "symmetricLabel", "asymmetricLabel", "ogonekShortLabel", "ogonekFullLabel", "ogonekWidthLabel",
 			"miterLabel", "kneeCapLabel", "hungarumlautUprightLabel", "hungarumlautRightUprightLabel", "hungarumlautWidthLabel", "tildeClosureLabel", "handleAngleLabel", "handleSpreadLabel", "cedillaAngleLabel", "cedillaProportionLabel", "cedillaSizeLabel", "cedillaMiterLabel", "cedillaOvershootLabel", "cedillaOffsetLabel", "cedillaBellyLabel",
 			"ringCurvatureLabel", "ringContrastLabel", "ringThicknessLabel", "ringSizeLabel", "cedillaCurvatureLabel", "tildeCurvatureLabel", "breveCurvatureLabel",
 		)
@@ -1478,12 +1475,13 @@ class MarkMaker(mekkaObject):
 		rules = [
 			"H:|-inset-[descriptionText]-inset-|",
 			"H:|-inset-[strokesLabel]-gap-[thinnest(fieldWidth)]-tight-[thinnestLabel]-pair-[thickest(fieldWidth)]-tight-[thickestLabel]-gap-[resetStrokes]-(>=inset)-|",
-			"H:|-inset-[marksLabel]-gap-[distance(fieldWidth)]-tight-[distanceLabel]-pair-[width(fieldWidth)]-tight-[widthLabel]-pair-[height(fieldWidth)]-tight-[heightLabel]-pair-[angle(fieldWidth)]-tight-[angleLabel]-(>=inset)-|",
+			"H:|-inset-[marksLabel]-gap-[distance(fieldWidth)]-tight-[distanceLabel]-pair-[width(fieldWidth)]-tight-[widthLabel]-pair-[height(fieldWidth)]-tight-[heightLabel]-pair-[sidebearing(fieldWidth)]-tight-[sidebearingLabel]-pair-[italicCompensation(fieldWidth)]-tight-[italicCompensationLabel]-(>=inset)-|",
 			"H:|-inset-[compensateLabel]-gap-[breveWidth(fieldWidth)]-tight-[breveWidthLabel]-pair-[breveThickness(fieldWidth)]-tight-[breveThicknessLabel]-pair-[macronThickness(fieldWidth)]-tight-[macronThicknessLabel]-(>=inset)-|",
 			"H:|-inset-[addLabel]-gap-[addCase]-gap-[addNarrow]-gap-[addLegacy]-(>=inset)-|",
 			"H:|-inset-[caseLabel]-gap-[caseDistance(fieldWidth)]-tight-[caseDistanceLabel]-pair-[caseWidth(fieldWidth)]-tight-[caseWidthLabel]-pair-[caseHeight(fieldWidth)]-tight-[caseHeightLabel]-pair-[caseAngle(fieldWidth)]-tight-[caseAngleLabel]-gap-[narrowLabel]-gap-[narrowWidth(fieldWidth)]-tight-[narrowWidthLabel]-(>=inset)-|",
 			"H:|-inset-[dotsLabel]-gap-[dotShape]-gap-[dotRatio(fieldWidth)]-tight-[dotRatioLabel]-pair-[dotCurvature(fieldWidth)]-tight-[dotCurvatureLabel]-pair-[dotAccentSize(fieldWidth)]-tight-[dotAccentSizeLabel]-pair-[dotDieresisSize(fieldWidth)]-tight-[dotDieresisSizeLabel]-pair-[dieresisWidth(fieldWidth)]-tight-[dieresisWidthLabel]-(>=inset)-|",
-			"H:|-inset-[styleLabel]-gap-[style(>=100)]-gap-[diagonal(fieldWidth)]-tight-[diagonalLabel]-inset-|",
+			"H:|-inset-[styleLabel]-gap-[style(>=100)]-inset-|",
+			"H:|-inset-[acuteLabel]-gap-[angle(fieldWidth)]-tight-[angleLabel]-pair-[diagonal(fieldWidth)]-tight-[diagonalLabel]-(>=inset)-|",
 			"H:|-inset-[curvatureLabel]-gap-[ringCurvature(fieldWidth)]-tight-[ringCurvatureLabel]-pair-[cedillaCurvature(fieldWidth)]-tight-[cedillaCurvatureLabel]-pair-[tildeCurvature(fieldWidth)]-tight-[tildeCurvatureLabel]-pair-[breveCurvature(fieldWidth)]-tight-[breveCurvatureLabel]-(>=inset)-|",
 			"H:[curvatureText]-(>=inset)-|",
 			"H:|-inset-[ringLabel]-gap-[ringContrast(fieldWidth)]-tight-[ringContrastLabel]-pair-[ringThickness(fieldWidth)]-tight-[ringThicknessLabel]-pair-[ringSize(fieldWidth)]-tight-[ringSizeLabel]-(>=inset)-|",
@@ -1493,8 +1491,6 @@ class MarkMaker(mekkaObject):
 			"H:|-inset-[cedillaLabel]-gap-[cedillaAngle(fieldWidth)]-tight-[cedillaAngleLabel]-pair-[cedillaOvershoot(fieldWidth)]-tight-[cedillaOvershootLabel]-pair-[cedillaOffset(fieldWidth)]-tight-[cedillaOffsetLabel]-pair-[cedillaBelly(fieldWidth)]-tight-[cedillaBellyLabel]-pair-[cedillaProportion(fieldWidth)]-tight-[cedillaProportionLabel]-pair-[cedillaSize(fieldWidth)]-tight-[cedillaSizeLabel]-pair-[cedillaMiter(fieldWidth)]-tight-[cedillaMiterLabel]-(>=inset)-|",
 			"H:|-inset-[ogonekLabel]-gap-[ogonekWidth(fieldWidth)]-tight-[ogonekWidthLabel]-pair-[ogonekShortLabel]-gap-[ogonekTip(>=50)]-gap-[ogonekFullLabel]-inset-|",
 			"H:[uprightDots]-(>=inset)-|",
-			"H:|-inset-[sidebearingLabel]-gap-[sidebearing(fieldWidth)]-gap-[sidebearingText]-(>=inset)-|",
-			"H:|-inset-[italicLabel]-gap-[italicCompensation(fieldWidth)]-gap-[italicText]-(>=inset)-|",
 			"H:|-inset-[scopeLabel]-gap-[scope(>=100)]-inset-|",
 			"H:[backup]-gap-[clearBackgroundsButton]-(>=inset)-|",
 			"H:[liveUpdate]-(>=inset)-|",
@@ -1503,7 +1499,7 @@ class MarkMaker(mekkaObject):
 			(
 				"V:|-inset-[descriptionText(42)]"
 				# general first: strokes, measurements, style, sidebearings, italics
-				"-section-[thinnest]-row-[distance]-row-[style]-row-[sidebearing]-row-[italicCompensation]"
+				"-section-[thinnest]-row-[distance]-row-[style]"
 				# the variants
 				"-section-[addCase]-row-[caseDistance]"
 				# curvature of all the round shapes
@@ -1511,7 +1507,7 @@ class MarkMaker(mekkaObject):
 				# dots
 				"-section-[dotShape]-checkRow-[uprightDots]"
 				# the single marks, specific last: circumflex and caron, double acute, breve and macron, ring, tilde, cedilla, ogonek
-				"-section-[asymmetry]-row-[hungarumlautUpright]-row-[breveWidth]-row-[ringContrast]"
+				"-section-[angle]-row-[asymmetry]-row-[hungarumlautUpright]-row-[breveWidth]-row-[ringContrast]"
 				"-row-[tildeClosure]-row-[cedillaAngle]-row-[ogonekWidth]"
 				"-section-[scope]-section-[overwrite]-checkRow-[backup]-checkRow-[liveUpdate]-section-[status]-inset-[drawButton]-inset-|"
 			),
@@ -1527,7 +1523,6 @@ class MarkMaker(mekkaObject):
 			aligned("caseDistanceLabel", "distanceLabel", "width"),
 			aligned("caseWidthLabel", "widthLabel", "width"),
 			aligned("caseHeightLabel", "heightLabel", "width"),
-			aligned("caseAngleLabel", "angleLabel", "width"),
 			aligned("thinnestLabel", "distanceLabel", "width"),
 			aligned("thickestLabel", "widthLabel", "width"),
 		]
@@ -1536,11 +1531,12 @@ class MarkMaker(mekkaObject):
 		rowFields = (
 			("thinnest", ("strokesLabel", "thinnestLabel", "thickest", "thickestLabel", "resetStrokes")),
 			("breveWidth", ("compensateLabel", "breveWidthLabel", "breveThickness", "breveThicknessLabel", "macronThickness", "macronThicknessLabel")),
-			("distance", ("marksLabel", "distanceLabel", "width", "widthLabel", "height", "heightLabel", "angle", "angleLabel")),
+			("distance", ("marksLabel", "distanceLabel", "width", "widthLabel", "height", "heightLabel", "sidebearing", "sidebearingLabel", "italicCompensation", "italicCompensationLabel")),
 			("addCase", ("addLabel", "addNarrow", "addLegacy")),
 			("caseDistance", ("caseLabel", "caseDistanceLabel", "caseWidth", "caseWidthLabel", "caseHeight", "caseHeightLabel", "caseAngle", "caseAngleLabel", "narrowLabel", "narrowWidth", "narrowWidthLabel")),
 			("dotShape", ("dotsLabel", "dotRatio", "dotRatioLabel", "dotCurvature", "dotCurvatureLabel", "dotAccentSize", "dotAccentSizeLabel", "dotDieresisSize", "dotDieresisSizeLabel", "dieresisWidth", "dieresisWidthLabel")),
-			("style", ("styleLabel", "diagonal", "diagonalLabel")),
+			("style", ("styleLabel", )),
+			("angle", ("acuteLabel", "angleLabel", "diagonal", "diagonalLabel")),
 			("ringContrast", ("ringLabel", "ringContrastLabel", "ringThickness", "ringThicknessLabel", "ringSize", "ringSizeLabel")),
 			("ringCurvature", ("curvatureLabel", "ringCurvatureLabel", "cedillaCurvature", "cedillaCurvatureLabel", "tildeCurvature", "tildeCurvatureLabel", "breveCurvature", "breveCurvatureLabel")),
 			("asymmetry", ("contrastLabel", "symmetricLabel", "asymmetricLabel", "miter", "miterLabel", "kneeCap", "kneeCapLabel")),
@@ -1548,8 +1544,6 @@ class MarkMaker(mekkaObject):
 			("tildeClosure", ("tildeLabel", "tildeClosureLabel", "handleAngle", "handleAngleLabel", "handleSpread", "handleSpreadLabel", "tildeWaveOuter", "tildeWaveOuterLabel", "tildeWaveInner", "tildeWaveInnerLabel", "tildeMin", "tildeMinLabel")),
 			("ogonekWidth", ("ogonekLabel", "ogonekWidthLabel", "ogonekShortLabel", "ogonekTip", "ogonekFullLabel")),
 			("cedillaAngle", ("cedillaLabel", "cedillaAngleLabel", "cedillaOvershoot", "cedillaOvershootLabel", "cedillaOffset", "cedillaOffsetLabel", "cedillaBelly", "cedillaBellyLabel", "cedillaProportion", "cedillaProportionLabel", "cedillaSize", "cedillaSizeLabel", "cedillaMiter", "cedillaMiterLabel")),
-			("sidebearing", ("sidebearingLabel", "sidebearingText")),
-			("italicCompensation", ("italicLabel", "italicText")),
 			("scope", ("scopeLabel", )),
 		)
 		for fieldName, otherNames in rowFields:
