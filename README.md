@@ -417,14 +417,19 @@ All the scripts show a **tooltip** when you hover the mouse pointer over their m
 
 ## Post Production
 
-*The DSIG and GDEF scripts are not necessary anymore if you run the latest Glyphs version. For Italic exports, I recommend fixing PS Names and running Fix STAT. Its option to upgrade to ranges is optional, ranges are still hardly supported by software, but may make sense as future-proofing.*
+*The GDEF and DSIG fixes are options because of an export error in Glyphs 3.2. In Italic exports, I recommend fixing PS names and the STAT table. The option to upgrade to ranges is optional: ranges are still hardly supported by software, but may make sense as future-proofing.*
 
-* **Add Empty fvar (Static):** Adds an fvar table to static font files you choose, completely empty: no axes, no instances. Needs the FontTools module.
-* **Add Empty DSIG (OTVAR):** Run this after you export a Variable Font (TTF) and it will add an empty DSIG table. Necessary to pass the MyFonts onboarding of OTVAR TTFs. Needs the FontTools module. Script should not be necessary in the latest Glyphs 3.2+.
-* **Fix GDEF Class Definition of Legacy Marks (OTVAR):** Fix GDEF definition of spacing, non-combining marks for your most recent OTVAR export(s), will switch to class 1 (‘base glyph’, single character, spacing glyph) if necessary. Needs the FontTools module. Script should not be necessary in the latest Glyphs 3.2+.
-* **Fix Italic PS Names (OTVAR):** Fixes double Italic namings in name table records intended for fvar postScriptName entries in the most recent export of the current font, e.g., turns `MyfontItalic-SemiboldItalic` into `MyfontItalic-Semibold`. Run this right after an italic variable font export. Needs the FontTools module.
-* **Fix STAT (OTVAR):** Fixes the STAT table in the most recent OTVAR export(s) of the current font. Checkboxes (with ALL and NONE buttons): set the names of normal axis values (Regular; Roman for ital=0 and Regular for the rest; or also Normal for wdth=100), make normal values elidable; style linking (Format 3: wght 400→700, ital 0→1, slnt 0→−max; elidable flags untouched); remove Format 1 duplicates of Format 3 entries; upgrade discrete values (Format 1) to ranges (Format 2). Needs the FontTools module.
+* **Fix OTVAR Export:** Run this right after a variable font export. Fixes the most recent OTVAR export(s) of the current font. Checkboxes (with ALL, NONE and DEFAULT buttons): STAT fixes (set the names of normal axis values, make normal values elidable, style linking, remove Format 1 duplicates of Format 3 entries, upgrade discrete values to ranges); Fix Italic PS names (e.g., turns `MyfontItalic-SemiboldItalic` into `MyfontItalic-Semibold`); set the overlap bits (OVERLAP_SIMPLE and OVERLAP_COMPOUND in the glyf table, .ttf only); add an empty DSIG table (.ttf only, off by default; a hack for older versions of Windows and for passing the MyFonts tests); fix the GDEF class definition of legacy marks (off by default, works around a Glyphs 3.2 export error). Needs the FontTools module.
+* **Fix Static Export:** Run this right after a static font export. Fixes the font files in your static export folder. Checkboxes (with ALL, NONE and DEFAULT buttons): verify style linking (name IDs 1/2, head.macStyle, OS/2.fsSelection, based on name IDs 16/17), fix the WWS bit (OS/2.fsSelection), add an empty DSIG table (.ttf only, off by default; a hack for older versions of Windows and for passing the MyFonts tests), add an empty fvar table (.ttf only, a hack that enables OpenType features in Windows apps like PowerPoint and Word), fix the GDEF class definition of legacy marks (works around a Glyphs 3.2 export error). Needs the FontTools module.
 * **Read and Write STAT Axis Values (OTVAR):** After an OTVAR export, run once, and it will read STAT.AxisValueArray most recently exported from the current Glyphs file, and add ‘Axis Values’ parameters in your Variable Font Settings. When run with these custom parameters present, it will use them to rewrite STAT.AxisValueArray in the OTVAR most recently exported from the current Glyphs file. Value syntax for the custom parameter: `axisTag; value=name, value=elidableName*, minValue:nominalValue:maxValue=name, value>linkedValue=name`
+
+Command-line tools for the terminal (`python3 <tool> -h` for help; they need the FontTools module and work on any font files, no Glyphs needed):
+
+* `exportFixes.py`: the fixes of the two scripts above in one tool: STAT fixes, style linking verification, WWS bit, Italic PS names, empty DSIG, empty fvar, GDEF legacy marks. `statFixes.py` is its STAT library.
+* `addfvar.py`: adds an fvar table with one instance to static fonts, with explicit or detected axis values.
+* `writeSTATaxisValues.py`: overwrites STAT design axes and axis values from a parameter string.
+* `setOverlap.py`: sets OVERLAP_SIMPLE and OVERLAP_COMPOUND in the glyf table of TrueType variable fonts (.ttf, .woff, .woff2); exits with an error if glyf or gvar are missing.
+* `stylelink.py`: sets bold/italic style bits. `setBit3.py`: sets head.flags bits 3 and 13. `subset.py`: subsets fonts.
 
 ## Smallcaps
 
