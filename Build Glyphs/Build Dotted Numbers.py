@@ -49,8 +49,6 @@ def measureLayerAtHeightLeftFromLeftOrRight(thisLayer, height, leftSide=True):
 		returnIndex = 1
 		if not leftSide:
 			returnIndex = -2
-		# Glyphs 4 returns plain NSPoints here, Glyphs 2 and 3 return NSValues — the Python wrapper
-		# defines .x and .y on those, so reading .x works on all of them, .pointValue() does not.
 		measurement = thisLayer.intersectionsBetweenPoints(NSPoint(leftX, y), NSPoint(rightX, y))[returnIndex].x
 		if leftSide:
 			distance = measurement - leftX

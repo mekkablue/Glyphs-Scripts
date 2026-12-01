@@ -32,8 +32,7 @@ def intersectionOnBaseline(thisLayer):
 
 	# print("intersectionOnBaseline:", intersections, originPoint, targetPoint)
 	if len(intersections) > 2:
-		# NSPoint(.x, .y) rather than .pointValue(): Glyphs 4 returns plain NSPoints here, while
-		# Glyphs 2 and 3 return NSValues, for which the Python wrapper defines .x and .y
+		# intersections are NSValues in Glyphs 3 and NSPoints in Glyphs 4, but .x/.y work in both:
 		rightmostIntersection = NSPoint(intersections[-2].x, intersections[-2].y)
 		return rightmostIntersection
 	else:

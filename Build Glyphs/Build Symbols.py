@@ -252,12 +252,10 @@ def measureStemWidth(font, master, default):
 			measureStart = NSPoint(slashLeft, middleHeight)
 			measureEnd = NSPoint(slashRight, middleHeight)
 			intersections = list(slash.intersectionsBetweenPoints(measureStart, measureEnd))
-			# .x/.y rather than .pointValue(): Glyphs 4 returns plain NSPoints here, Glyphs 2 and 3
-			# return NSValues, for which the Python wrapper defines .x and .y
-			slashStemWidth = distance(
-				NSPoint(intersections[1].x, intersections[1].y),
-				NSPoint(intersections[2].x, intersections[2].y),
-			)  # hypotenuse
+			# intersections are NSValues in Glyphs 3 and NSPoints in Glyphs 4, but .x/.y work in both:
+			firstCut = NSPoint(intersections[1].x, intersections[1].y)
+			secondCut = NSPoint(intersections[2].x, intersections[2].y)
+			slashStemWidth = distance(firstCut, secondCut)  # hypotenuse
 			angleRAD = math.atan((slashTop - slashBottom) / (slashRight - slashLeft))
 			width = ((slashStemWidth * math.cos(angleRAD)) + slashStemWidth) * 0.5
 		except (IndexError, ZeroDivisionError):

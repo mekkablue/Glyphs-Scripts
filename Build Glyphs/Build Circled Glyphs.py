@@ -125,8 +125,6 @@ def measureLayerAtHeightFromLeftOrRight(thisLayer, height, leftSide=True):
 	intersections = thisLayer.intersectionsBetweenPoints(NSPoint(leftX, y), NSPoint(rightX, y))
 	if len(intersections) <= 2:  # only the start and end points of the slice: no outline at this height
 		return None
-	# Glyphs 4 returns plain NSPoints here, Glyphs 2 and 3 return NSValues — the Python wrapper
-	# defines .x and .y on those, so reading .x works on all of them, .pointValue() does not.
 	measurement = intersections[returnIndex].x
 	if leftSide:
 		distance = measurement - leftX
