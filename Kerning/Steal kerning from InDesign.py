@@ -9,8 +9,10 @@ import os
 import re
 import subprocess
 import time
+import traceback
 import vanilla
 from copy import copy
+from fontTools.ttLib import TTFont
 from mekkablue import mekkaObject, reportTimeInNaturalLanguage, UpdateButton, makeWindowResizable
 from GlyphsApp import Glyphs, GSInstance, Message
 from AppKit import (
@@ -321,6 +323,34 @@ class StealKerningFromInDesign(mekkaObject):
 
 	# ------------------------------------------------------------------ step 1
 
+	def _removeNameOverrides(self, font):
+		"""
+		Delete font-level custom parameters that override the family name in the name table.
+		The copy of the user's font keeps them, so the exported file could end up with the
+		original family name instead of ‘Kernstealer’, and InDesign would never find it.
+		"""
+		overridingParameters = (
+			"preferredFamilyName",
+			"preferredSubfamilyName",
+			"styleMapFamilyName",
+			"styleMapStyleName",
+			"compatibleFullName",
+			"postscriptFullName",
+			"postscriptFontName",
+		)
+		# name IDs: 1 family, 2 subfamily, 4 full name, 6 PostScript name, 16/17 preferred family/subfamily
+		overridingNameIDs = ("1", "2", "4", "6", "16", "17")
+		parameters = font.customParameters
+		for index in range(len(parameters) - 1, -1, -1):
+			parameter = parameters[index]
+			isOverride = parameter.name in overridingParameters
+			if parameter.name == "Name Table Entry":
+				nameID = str(parameter.value).split(";")[0].split()[:1]
+				isOverride = nameID != [] and nameID[0] in overridingNameIDs
+			if isOverride:
+				print("\t🧽 Removing name override from temporary font: %s = %s" % (parameter.name, parameter.value))
+				del parameters[index]
+
 	def _exportMasters(self, thisFont, masters):
 		"""
 		Export each master as a standalone OTF into the Adobe Fonts folder.
@@ -334,6 +364,7 @@ class StealKerningFromInDesign(mekkaObject):
 		tempFont = copy(thisFont)
 		tempFont.instances = []
 		tempFont.familyName = "Kernstealer"
+		self._removeNameOverrides(tempFont)
 
 		for tempMaster in masters:
 			# create instance same as master
@@ -1242,9 +1273,70 @@ end tell
 			elapsed += interval
 		return False
 
+	def _reportActivationProblem(self, exportedMasters):
+		"""
+		Called when InDesign did not list the font family ‘Kernstealer’ in time.
+		Prints the names inside the exported files and the fonts InDesign lists
+		under those names, so the Macro Window shows why the font was not found.
+		"""
+		print("\n\t🔍 Diagnosing font activation:")
+		searchNames = ["Kernstealer"]
+		for master, filePath in exportedMasters:
+			if not os.path.exists(filePath):
+				print("\t   ❌ File does not exist (any more): %s" % filePath)
+				continue
+			print("\t   📄 %s" % filePath)
+			try:
+				nameTable = TTFont(filePath, lazy=True)["name"]
+				for nameID, label in ((1, "Family (ID 1)"), (2, "Style (ID 2)"), (16, "Preferred Family (ID 16)"), (17, "Preferred Style (ID 17)")):
+					value = nameTable.getDebugName(nameID)
+					if value:
+						print("\t      %s: %s" % (label, value))
+						if nameID in (1, 16) and value not in searchNames:
+							searchNames.append(value)
+			except Exception as e:
+				print("\t      ⚠️ Could not read name table: %s" % e)
+
+		for searchName in searchNames:
+			searchNameAS = searchName.replace("\\", "\\\\").replace('"', '\\"')
+			script = """
+tell application id "com.adobe.InDesign"
+	set output to ""
+	repeat with matchedFont in (every font whose name contains "%s")
+		set output to output & (name of matchedFont) & " | family: " & (font family of matchedFont) & linefeed
+	end repeat
+	return output
+end tell
+""" % searchNameAS
+			result = self._runAppleScript(script)
+			if result is False:
+				print("\t   ❌ Could not ask InDesign for fonts containing ‘%s’ (see AppleScript error above)." % searchName)
+			elif not result:
+				print("\t   🚫 InDesign lists no font containing ‘%s’." % searchName)
+			else:
+				print("\t   🔤 InDesign lists these fonts containing ‘%s’:" % searchName)
+				for line in result.splitlines():
+					print("\t      %s" % line)
+		print("\t   💡 If a family name differs from ‘Kernstealer’, the source font’s name settings override it.")
+		print("\t   💡 If InDesign lists nothing, check folder permissions and Automation access for Glyphs in System Settings.")
+
 	# ------------------------------------------------------------------ run
 
 	def run(self, sender=None):
+		self._exportedMasters = []
+		try:
+			self._run()
+		except Exception:
+			# brings macro window to front, reports the item that was being worked on, and cleans up:
+			Glyphs.showMacroWindow()
+			print("\n❌ Steal Kerning from InDesign stopped by an error. Last status: %s" % self.w.status.get())
+			print(traceback.format_exc())
+			self._closeInDesignDoc()
+			self._deleteFonts(self._exportedMasters)
+		finally:
+			self.w.progressBar.show(False)
+
+	def _run(self):
 		self.SavePreferences()
 		thisFont = Glyphs.font
 		if not thisFont:
@@ -1277,6 +1369,7 @@ end tell
 		self.w.status.set("⚙️ Exporting fonts…")
 		print("\nStep 1 – Exporting masters to Adobe Fonts folder…")
 		exportedMasters = self._exportMasters(thisFont, masters)
+		self._exportedMasters = exportedMasters  # so run() can clean up after a crash
 		if not exportedMasters:
 			failedMasterNames = ", ".join(master.name for master in masters)
 			self.w.status.set("❌ All font exports failed. See Macro Window.")
@@ -1299,6 +1392,8 @@ end tell
 		if not self._waitForFont("Kernstealer"):
 			self.w.status.set("❌ Font activation timed out.")
 			print("\t❌ 'Kernstealer' was not activated in InDesign within 30 seconds.")
+			Glyphs.showMacroWindow()
+			self._reportActivationProblem(exportedMasters)
 			self._deleteFonts(exportedMasters)
 			return
 		advance()
