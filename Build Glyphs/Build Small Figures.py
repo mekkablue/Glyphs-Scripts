@@ -24,7 +24,7 @@ FRACTION_DIAMETER_HEIGHT = 0.45  # relative height in one.numr at which its stem
 
 # reset: the values the Reset button puts into the fields
 RESET_DEFAULT_SUFFIX = ".dnom"  # denominators sit on the baseline, so they are the natural default
-RESET_REFERENCE_FIGURES = ("one", "four", "five", "seven")  # the figures with flat tops and flat bottoms, i.e. without overshoot
+RESET_REFERENCE_FIGURES = {"one": "1", "four": "4", "five": "5", "seven": "7"}  # the figures with flat tops and flat bottoms, i.e. without overshoot; the digits are for reporting
 RESET_STICK_OUT = 1 / 8  # how far superior reaches above the cap height and inferior below the baseline, relative to the cap height
 RESET_ROUNDING = 10  # offsets are rounded to multiples of this
 
@@ -249,18 +249,19 @@ class smallFigureBuilder(mekkaObject):
 			# the flat tops and bottoms of the figures without overshoot:
 			tops = []
 			bottoms = []
-			missingNames = []
-			for figure in RESET_REFERENCE_FIGURES:
+			missingDigits = []
+			suffixName = RESET_DEFAULT_SUFFIX.lstrip(".")  # ‘dnom’, for short status messages
+			for figure, digit in RESET_REFERENCE_FIGURES.items():
 				glyphName = f"{figure}{RESET_DEFAULT_SUFFIX}"
 				glyph = font.glyphs[glyphName]
 				bounds = glyph.layers[master.id].bounds if glyph else None
 				if bounds is None or bounds.size.height <= 0:
-					missingNames.append(glyphName)
+					missingDigits.append(digit)
 					continue
 				tops.append(bounds.origin.y + bounds.size.height)
 				bottoms.append(bounds.origin.y)
 			if not tops:
-				self.setStatus(f"❌ {master.name}: no {', '.join(missingNames)} to measure.")
+				self.setStatus(f"❌ {master.name}: no {suffixName} of {', '.join(missingDigits)}.")
 				return
 
 			lowestTop = min(tops)  # the top the numerators are supposed to reach
@@ -276,8 +277,9 @@ class smallFigureBuilder(mekkaObject):
 			self.SavePreferences()
 
 			status = f"✅ Reset for {master.name}: {numrOffset}, {superiorOffset}, {inferiorOffset}."
-			if missingNames:
-				status = f"⚠️ Reset without {', '.join(missingNames)}: {numrOffset}, {superiorOffset}, {inferiorOffset}."
+			if missingDigits:
+				# no offsets here: the warning has to stay short enough for the status line
+				status = f"⚠️ Reset without {suffixName} of {', '.join(missingDigits)}"
 			self.setStatus(status)
 
 		except Exception as e:
