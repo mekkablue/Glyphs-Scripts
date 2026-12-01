@@ -228,6 +228,9 @@ class DeleteSmallKerningPairs(mekkaObject):
 						thisFont.removeKerningForPair(thisFontMaster.id, leftSide, rightSide)
 				finally:
 					thisFont.enableUpdateInterface()
+					if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+						thisFont.currentTab.redraw()
+						thisFont.currentTab.reflow()
 				print("   Removed %i kerning pairs:" % len(pairs))
 				print("   %i negative pairs" % countNegative)
 				print("   %i zero pairs" % countZero)

@@ -296,6 +296,9 @@ class RemoveTTHints(mekkaObject):
 						totalHints += hintCount
 						totalZeroDeltas += zeroDeltaCount
 					processedGlyphs += 1
+					if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+						thisFont.currentTab.redraw()
+						thisFont.currentTab.reflow()
 
 			# final report:
 			parts = [f"{totalHints:,} hint{'' if totalHints == 1 else 's'}"]

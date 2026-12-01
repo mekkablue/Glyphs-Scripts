@@ -305,6 +305,9 @@ class Bracify(mekkaObject):
 			if not tab:
 				tab = font.newTab()
 			tab.text = "/" + "/".join(glyphNameList)
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 			print("✅ Done.")
 
 			self.w.close()  # delete if you want window to stay open

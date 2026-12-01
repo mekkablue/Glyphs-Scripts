@@ -316,6 +316,9 @@ class Duplexer(mekkaObject):
 					raise e
 				finally:
 					font.enableUpdateInterface()
+					if font.currentTab:  # update the Edit view, which draws the changed content live
+						font.currentTab.redraw()
+						font.currentTab.reflow()
 					self.w.close()
 
 				print(f"\n✅ Done. Duplexed {count} glyphs.")

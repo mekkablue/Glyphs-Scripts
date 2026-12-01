@@ -856,6 +856,9 @@ class BatchGrader(mekkaObject):
 				print("⚠️ Font Info > Other > Font Type is not ‘Default’.")
 
 			thisFont.didChangeValueForKey_("fontMasters")
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 			self.w.close()  # delete if you want window to stay open
 			timeStr = str(datetime.timedelta(seconds=round(time.time() - start)))
 			print(f"\n✅ Done in {timeStr} s.\n")

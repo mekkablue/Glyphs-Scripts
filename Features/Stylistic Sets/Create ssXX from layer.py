@@ -63,3 +63,7 @@ if not thisFont:
 	print("Please open a font first.")
 for thisLayer in selectedLayers:
 	process(thisLayer)
+
+if thisFont and thisFont.currentTab:  # update the Edit view, which draws the changed content live
+	thisFont.currentTab.redraw()
+	thisFont.currentTab.reflow()

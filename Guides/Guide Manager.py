@@ -251,6 +251,10 @@ class GuideManager(mekkaObject):
 					guideCount += removedCount
 					print(f"\t🚫 Master {master.name}: {plural(removedCount, 'global guide')}")
 
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
+
 			if undoEntries:
 				self.undoEntries = undoEntries
 			self.w.undoButton.enable(bool(self.undoEntries))
@@ -273,6 +277,9 @@ class GuideManager(mekkaObject):
 				setGuides(container, guides)
 				guideCount += len(guides)
 				print(f"\t↩️ {description}: {plural(len(guides), 'guide')}")
+				if font.currentTab:  # update the Edit view, which draws the changed content live
+					font.currentTab.redraw()
+					font.currentTab.reflow()
 			self.undoEntries = []
 			self.w.undoButton.enable(False)
 			self.setStatus(f"✅ Restored {plural(guideCount, 'guide')}. Details in Macro Window.")

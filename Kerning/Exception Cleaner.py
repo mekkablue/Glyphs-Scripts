@@ -257,6 +257,10 @@ class DeleteExceptionsTooCloseToGroupKerning(mekkaObject):
 						print(f"\t✅ {report}")
 						thisFont.removeKerningForPair(thisMaster.id, left, right)
 					totalCount += len(pairs)
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
+
 				print()
 
 			# Final report:

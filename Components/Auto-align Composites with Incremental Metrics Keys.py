@@ -43,3 +43,7 @@ else:
 		"Did not find any composites where the first component was not aligned. (Note: math operators and tabular figures are ignored.)",
 		title='Nothing to align'
 	)
+
+if thisFont and thisFont.currentTab:  # update the Edit view, which draws the changed content live
+	thisFont.currentTab.redraw()
+	thisFont.currentTab.reflow()

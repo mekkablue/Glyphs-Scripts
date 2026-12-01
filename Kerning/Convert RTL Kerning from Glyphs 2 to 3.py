@@ -217,6 +217,10 @@ try:
 			))
 
 	print("\n✅ Done.")
+	if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+		thisFont.currentTab.redraw()
+		thisFont.currentTab.reflow()
+
 	# Floating notification:
 	Glyphs.showNotification(
 		"RTL kerning %s for %s" % (conversionDirection, thisFont.familyName),

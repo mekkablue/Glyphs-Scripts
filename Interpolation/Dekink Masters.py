@@ -177,6 +177,10 @@ else:
 			else:
 				errorCount += 1
 
+		if font.currentTab:  # update the Edit view, which draws the changed content live
+			font.currentTab.redraw()
+			font.currentTab.reflow()
+
 		if errorCount:
 			Message(
 				title="Could Not Dekink All",

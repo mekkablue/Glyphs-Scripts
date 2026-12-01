@@ -1103,6 +1103,9 @@ class FeatureCodeTweaks(mekkaObject):
 				self.setStatus(f"✅ Applied {tweakCount} tweak{'' if tweakCount == 1 else 's'}.")
 			else:
 				self.setStatus("⚠️ No tweak checked, nothing changed.")
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()

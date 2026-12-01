@@ -335,6 +335,10 @@ class CompositeConsistencer(mekkaObject):
 			self.w.progress.set(100)
 			self.w.status.set("✅ Created %i composite%s" % (totalCreated, "" if totalCreated == 1 else "s"))
 			print("✅ Created %i composite%s." % (totalCreated, "" if totalCreated == 1 else "s"))
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
+
 			Glyphs.showNotification(
 				"Composite Consistencer",
 				"Created %i composite%s. Details in Macro Window." % (totalCreated, "" if totalCreated == 1 else "s"),

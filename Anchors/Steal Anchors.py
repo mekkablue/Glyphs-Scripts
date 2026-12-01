@@ -301,6 +301,10 @@ class StealAnchors(mekkaObject):
 
 				print(f"\t🔤 {targetGlyph.name}: copied {anchorCount} anchor{'' if anchorCount == 1 else 's'}.")
 
+			if targetFont.currentTab:  # update the Edit view, which draws the changed content live
+				targetFont.currentTab.redraw()
+				targetFont.currentTab.reflow()
+
 			print("\n✅ Done.")
 			Glyphs.showNotification("Steal Anchors", "Done! Details in Macro Window.")
 

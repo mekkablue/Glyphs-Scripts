@@ -342,6 +342,9 @@ class AnchorMover2(mekkaObject):
 				raise e
 			finally:
 				thisFont.enableUpdateInterface()
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
 			if errorCount:
 				self.setStatus(f"⚠️ Errors in {errorCount} layer{'' if errorCount == 1 else 's'}. Details in Macro Window.")
 			else:

@@ -233,6 +233,9 @@ class ChangeMetricsbyPercentage(mekkaObject):
 				self.setStatus(f"✅ Changed {changedCount} layer{'' if changedCount == 1 else 's'}.{alignedText}")
 			else:
 				self.setStatus(f"⚠️ No layers to change.{alignedText}")
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 		except Exception as e:
 			lastName = thisGlyph.name if thisGlyph is not None else "start"
 			self.setStatus(f"❌ Error at {lastName}. Details in Macro Window.")

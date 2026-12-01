@@ -360,6 +360,10 @@ class ContextualCycler(mekkaObject):
 			# show the result in Font Info > Features:
 			thisFont.parent.windowController().showFontInfoWindowWithTabSelected_(3)
 
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
+
 			Glyphs.showNotification(
 				"Contextual Cycler: %s" % thisFont.familyName,
 				"Built cycling code in ‘%s’, %i classes added or updated. Details in Macro Window." % (targetFeature, classCount),

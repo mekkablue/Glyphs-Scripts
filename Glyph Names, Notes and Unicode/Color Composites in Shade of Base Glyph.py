@@ -63,3 +63,6 @@ for thisComposite in [g for g in thisFont.glyphs if g.layers[thisMasterID].compo
 		print("⚠️ %s: no color set in %s" % (thisComposite.name, baseGlyph.name))
 
 thisFont.enableUpdateInterface()
+if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+	thisFont.currentTab.redraw()
+	thisFont.currentTab.reflow()

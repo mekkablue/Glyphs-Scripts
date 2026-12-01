@@ -420,6 +420,9 @@ class FixArrowPositioning(mekkaObject):
 			self.SavePreferences()
 
 			Glyphs.showMacroWindow()
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 		except Exception as e:
 			self.setStatus(f"❌ Error at {lastItem}. Details in Macro Window.")
 			# brings macro window to front and reports error:

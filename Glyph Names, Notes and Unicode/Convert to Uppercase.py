@@ -65,6 +65,9 @@ else:
 		raise e
 	finally:
 		Font.enableUpdateInterface()
+		if Font.currentTab:  # update the Edit view, which draws the changed content live
+			Font.currentTab.redraw()
+			Font.currentTab.reflow()
 
 	# Floating notification:
 	Glyphs.showNotification(

@@ -218,6 +218,9 @@ class FindCloseEncounters(mekkaObject):
 					)
 				else:
 					print("✅ No close encounters found in this font.")
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
 
 			self.w.close()  # delete if you want window to stay open
 

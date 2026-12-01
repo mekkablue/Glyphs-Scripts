@@ -91,6 +91,9 @@ else:
 			thisGlyph = thisLayer.parent
 			if thisGlyph:
 				print(f"Filling {thisGlyph.name}: {process(thisLayer)}.")
+		if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+			thisFont.currentTab.redraw()
+			thisFont.currentTab.reflow()
 	except Exception as e:
 		Glyphs.showMacroWindow()
 		import traceback

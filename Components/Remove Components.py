@@ -302,6 +302,9 @@ class RemoveComponentfromSelectedGlyphs(mekkaObject):
 				affectedGlyphCount,
 				"" if affectedGlyphCount == 1 else "s",
 			))
+			if Glyphs.font.currentTab:  # update the Edit view, which draws the changed content live
+				Glyphs.font.currentTab.redraw()
+				Glyphs.font.currentTab.reflow()
 
 		except Exception as e:
 			# brings macro window to front and reports error:

@@ -242,6 +242,10 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 						master.sortAlignmentZones()
 						master.setAlignmentZones_(master.alignmentZones)  # triggers UI redraw in Font Info > Masters
 
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
+
 				# Floating notification:
 				Glyphs.showNotification(
 					"%s: Done." % (thisFont.familyName),

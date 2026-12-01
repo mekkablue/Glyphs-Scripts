@@ -234,6 +234,9 @@ class RealignStackingAnchors(mekkaObject):
 				message="%s Detailed report in Macro Window." % report,
 				OKButton=None,
 			)
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 
 		except Exception as e:
 			self.setStatus(f"❌ Error at {currentGlyphName}. Details in Macro Window." if currentGlyphName else "❌ Error. Details in Macro Window.")

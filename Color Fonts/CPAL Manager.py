@@ -262,6 +262,9 @@ class CPALManager(mekkaObject):
 				glyphCount += 1
 
 		font.enableUpdateInterface()
+		if font.currentTab:  # update the Edit view, which draws the changed content live
+			font.currentTab.redraw()
+			font.currentTab.reflow()
 		
 		# Report results via status line
 		operationNames = {
@@ -348,6 +351,9 @@ class CPALManager(mekkaObject):
 					layer.attributes['colorPalette'] = -(colorPalette + 1)
 
 		font.enableUpdateInterface()
+		if font.currentTab:  # update the Edit view, which draws the changed content live
+			font.currentTab.redraw()
+			font.currentTab.reflow()
 		self.w.status.set(f"✅ Cycled {processedCount} layer(s) in {glyphCount} glyph(s).")
 
 	def reverseColorIndexes(self, sender=None):
@@ -396,6 +402,9 @@ class CPALManager(mekkaObject):
 				glyphCount += 1
 
 		font.enableUpdateInterface()
+		if font.currentTab:  # update the Edit view, which draws the changed content live
+			font.currentTab.redraw()
+			font.currentTab.reflow()
 		self.w.status.set(f"✅ Reversed {processedCount} layer(s) in {glyphCount} glyph(s).")
 
 

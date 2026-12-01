@@ -73,3 +73,6 @@ else:
 		# Add OT feature:
 		result = createOTFeature(featureName=featureName, featureCode=featureText, targetFont=thisFont, codeSig="PSEUDORANDOM")
 		print(result)
+if thisFont and thisFont.currentTab:  # update the Edit view, which draws the changed content live
+	thisFont.currentTab.redraw()
+	thisFont.currentTab.reflow()

@@ -160,6 +160,10 @@ class ItalicShiftFeature(mekkaObject):
 					else:
 						feature.notes += "\n" + beginSig + otCode + "\n" + endSig
 				thisFont.compileFeatures()  # after the features are final
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
+
 				self.w.close()  # delete if you want window to stay open
 		except Exception as e:
 			# brings macro window to front and reports error:

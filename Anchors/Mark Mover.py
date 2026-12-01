@@ -292,6 +292,10 @@ class MarkMover(mekkaObject):
 						elif lowercaseMarks:
 							movedMarks += moveGlyphToXHeight(glyph)
 
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
+
 			# Final report:
 			Glyphs.showNotification(
 				"%s: Done" % (thisFont.familyName),

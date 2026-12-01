@@ -1162,6 +1162,9 @@ class BuildSymbols(mekkaObject):
 			finally:
 				endUndoGroups()
 				font.enableUpdateInterface()
+				if font.currentTab:  # update the Edit view, which draws the changed content live
+					font.currentTab.redraw()
+					font.currentTab.reflow()
 			self.setStatus(f"✅ Built {builtCount} glyph{'' if builtCount == 1 else 's'}.")
 
 			# Floating notification:

@@ -644,6 +644,10 @@ class smallFigureBuilder(mekkaObject):
 					"" if updatedGlyphCount == 1 else "s",
 				)
 			self.setStatus("✅ %s." % summary)
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
+
 			Glyphs.showNotification(
 				"%s: small figures %s" % (thisFont.familyName, "moved" if moveOnly else "built"),
 				"%s. Detailed info in Macro Window." % summary,

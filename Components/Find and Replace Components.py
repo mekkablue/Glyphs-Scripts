@@ -514,6 +514,9 @@ class FindReplaceComponents(mekkaObject):
 				raise
 			finally:
 				thisFont.enableUpdateInterface()
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
 			totalCount += count
 			print("\n".join(msgs) if msgs else "\t☑️ Nothing found.")
 			print()

@@ -176,6 +176,9 @@ class RemovePSHints(mekkaObject):
 						print(f"  - Removed {glyphCount} hint{'' if glyphCount == 1 else 's'} from {glyph.name}")
 					deletedHintsCount += glyphCount
 					processedGlyphs += 1
+					if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+						thisFont.currentTab.redraw()
+						thisFont.currentTab.reflow()
 
 			# final report:
 			summary = f"Removed {deletedHintsCount:,} hint{'' if deletedHintsCount == 1 else 's'}"

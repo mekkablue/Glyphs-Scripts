@@ -39,3 +39,6 @@ elif lookup:
 	Message(title="Created Hebrew ccmp Lookup", message="%s with %i Hebrew presentation form substitutions." % (reportMessage, lineCount), OKButton="Cool")
 else:
 	Message(title="Nothing added to ccmp", message="No Hebrew presentation forms found in font.", OKButton="Too bad")
+if thisFont and thisFont.currentTab:  # update the Edit view, which draws the changed content live
+	thisFont.currentTab.redraw()
+	thisFont.currentTab.reflow()

@@ -719,6 +719,9 @@ class BezierFixer(mekkaObject):
 					print(f"\t✅ {thisGlyph.name}")
 			finally:
 				thisFont.enableUpdateInterface()
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
 
 			glyphCount = len(processedGlyphNames)
 			print(f"\nFixed {glyphCount} glyph{'' if glyphCount == 1 else 's'}.")

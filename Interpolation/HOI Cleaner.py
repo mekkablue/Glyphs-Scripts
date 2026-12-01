@@ -53,6 +53,9 @@ else:
 					print(f"\t✅ {glyph.name}: removed HOI from {glyphCount} node{'s' if glyphCount != 1 else ''}")
 		finally:
 			font.enableUpdateInterface()
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 		if not totalNodes:
 			print("☑️ No HOI attributes found.")
 		print(f"\nSummary: removed HOI from {totalNodes} node{'s' if totalNodes != 1 else ''} in {len(glyphNames)} glyph{'s' if len(glyphNames) != 1 else ''}.")

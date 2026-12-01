@@ -222,6 +222,9 @@ class AnchorRemover(mekkaObject):
 				fontAnchors, fontGlyphs = processFont(font)
 			finally:
 				font.enableUpdateInterface()
+				if font.currentTab:  # update the Edit view, which draws the changed content live
+					font.currentTab.redraw()
+					font.currentTab.reflow()
 			anchorCount += fontAnchors
 			glyphCount += fontGlyphs
 			print()

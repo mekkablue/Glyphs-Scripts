@@ -871,6 +871,10 @@ class QuoteManager(mekkaObject):
 
 			self.openTabIfRequested(font, self.getAllAffectedNames(groups))
 			print("\nDone.")
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
+
 			Glyphs.showNotification("Quote Manager", "Updated metrics keys, anchors, and kern groups.")
 		except Exception as e:
 			Glyphs.showMacroWindow()
@@ -983,6 +987,10 @@ class QuoteManager(mekkaObject):
 
 			self.openTabIfRequested(font, self.getAllAffectedNames(groups))
 			print("\nDone.")
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
+
 			Glyphs.showNotification("Quote Manager", "Build complete. Details in Macro Window.")
 		except Exception as e:
 			Glyphs.showMacroWindow()

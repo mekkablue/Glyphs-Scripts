@@ -226,3 +226,7 @@ for thisFont in theseFonts:
 			else:
 				for layer in theseLayers:
 					thisFont.currentTab.layers.append(layer)
+
+		if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+			thisFont.currentTab.redraw()
+			thisFont.currentTab.reflow()

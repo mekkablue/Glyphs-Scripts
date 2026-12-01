@@ -74,3 +74,6 @@ else:
 	Glyphs.clearLog()
 	Glyphs.showMacroWindow()
 	print("Error: Either 1 node, or an even number of nodes must be selected.")
+if Font and Font.currentTab:  # update the Edit view, which draws the changed content live
+	Font.currentTab.redraw()
+	Font.currentTab.reflow()

@@ -148,3 +148,6 @@ else:
 		Glyphs.showMacroWindow()
 		print("These glyphs still need to be created for the feature to work:")
 		print(" ".join(glyphsToBeCreated))
+if Font and Font.currentTab:  # update the Edit view, which draws the changed content live
+	Font.currentTab.redraw()
+	Font.currentTab.reflow()

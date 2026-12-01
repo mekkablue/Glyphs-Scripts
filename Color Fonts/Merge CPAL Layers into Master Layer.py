@@ -199,6 +199,9 @@ class MergeCPALLayersIntoMasterLayer(mekkaObject):
 
 				self.setStatus(f"✅ Merged {countGlyphs} glyph{'' if countGlyphs == 1 else 's'}." if countGlyphs else "⚠️ No color layers found to merge.")
 				print(f"✅ Done. Merged {countGlyphs} glyph{'' if countGlyphs == 1 else 's'} in {len(theseFonts)} font{'' if len(theseFonts) == 1 else 's'}.")
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 
 		except Exception as e:
 			self.setStatus(f"❌ Error at {currentItemName}. Details in Macro Window." if currentItemName else "❌ Error. Details in Macro Window.")

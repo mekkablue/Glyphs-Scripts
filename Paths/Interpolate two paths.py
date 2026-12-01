@@ -43,3 +43,6 @@ else:
 				Message("Could not interpolate the two paths.", title='No interpolation possible', OKButton="Darn")
 	else:
 		Message("You need to select exactly two paths to interpolate.", title='Wrong number of paths selected', OKButton="Oh well")
+if Font and Font.currentTab:  # update the Edit view, which draws the changed content live
+	Font.currentTab.redraw()
+	Font.currentTab.reflow()

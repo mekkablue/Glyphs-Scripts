@@ -361,6 +361,9 @@ class HintMover(mekkaObject):
 			return
 		finally:
 			font.enableUpdateInterface()
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 
 		parts = []
 		if doTransfer:

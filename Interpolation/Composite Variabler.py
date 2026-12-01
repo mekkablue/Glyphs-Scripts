@@ -304,6 +304,10 @@ class CompositeVariabler(mekkaObject):
 
 				# Floating notification:
 				numOfGlyphs = len(set(affectedGlyphs))
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
+
 				Glyphs.showNotification(
 					"%s" % (thisFont.familyName),
 					"Composite Variabler added layers to %i composite glyph%s. Details in Macro Window." % (

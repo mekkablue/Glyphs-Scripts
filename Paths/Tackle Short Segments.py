@@ -218,6 +218,9 @@ class TackleShortSegments(mekkaObject):
 			raise e
 		finally:
 			thisFont.enableUpdateInterface()
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 
 		self.setStatus("✅ %s %i segment%s." % (pastTense, totalCount, "" if totalCount == 1 else "s"))
 		Glyphs.showNotification("Tackle Short Segments", "%s %i segment%s. Details in Macro Window." % (pastTense, totalCount, "" if totalCount == 1 else "s"))

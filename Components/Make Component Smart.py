@@ -63,3 +63,6 @@ else:
 		print(f'{", ".join(processedGlyphs)} are now smart glyphs.')
 	else:
 		print("No glyphs changed.")
+if font and font.currentTab:  # update the Edit view, which draws the changed content live
+	font.currentTab.redraw()
+	font.currentTab.reflow()

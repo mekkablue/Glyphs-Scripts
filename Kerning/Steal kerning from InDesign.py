@@ -1409,6 +1409,9 @@ true
 						self._removeExceptions(thisFont, master)
 			finally:
 				thisFont.enableUpdateInterface()
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
 			advance()
 
 		print("\t⏱ Post-processing finished in %.2fs." % (time.time() - postProcessStart))

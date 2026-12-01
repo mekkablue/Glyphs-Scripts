@@ -253,6 +253,9 @@ class SplitKerningGroups(mekkaObject):
 				
 				statusMessages = [m for m in messages[1:] if not "Regrouped" in m]
 				self.w.status.set("✅ " + " ".join(statusMessages))
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
 
 		except Exception as e:
 			# brings macro window to front and reports error:

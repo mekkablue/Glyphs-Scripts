@@ -563,6 +563,9 @@ class KinkFinder(mekkaObject):
 							dekinkedGlyphNames.append(glyphName)
 				finally:
 					thisFont.enableUpdateInterface()
+					if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+						thisFont.currentTab.redraw()
+						thisFont.currentTab.reflow()
 				selectHOINodes(thisFont, dekinkedGlyphNames)
 				print(f"Added {hoiCount} HOI intermediate point{'s' if hoiCount != 1 else ''} in {len(dekinkedGlyphNames)} glyph{'s' if len(dekinkedGlyphNames) != 1 else ''}.")
 				Glyphs.showNotification("Kink Finder", f"Added {hoiCount} HOI intermediate points. Details in Macro Window.")

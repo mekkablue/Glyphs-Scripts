@@ -208,6 +208,9 @@ class BracketMetricsManager(mekkaObject):
 							self.syncBrackets(glyph)
 
 				self.SavePreferences()
+			if Glyphs.font.currentTab:  # update the Edit view, which draws the changed content live
+				Glyphs.font.currentTab.redraw()
+				Glyphs.font.currentTab.reflow()
 
 		except Exception as e:
 			# brings macro window to front and reports error:

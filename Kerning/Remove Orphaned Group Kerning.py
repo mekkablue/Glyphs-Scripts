@@ -87,3 +87,6 @@ for thisMaster in (thisFont.masters if thisFont else ()):
 		thisFont.removeKerningForPair(thisMasterID, nameForKerningKey(leftSide), nameForKerningKey(rightSide))
 
 	print("\tSuccessfully deleted orphaned group kern pairs in master ‘%s’." % thisMaster.name)
+if thisFont and thisFont.currentTab:  # update the Edit view, which draws the changed content live
+	thisFont.currentTab.redraw()
+	thisFont.currentTab.reflow()

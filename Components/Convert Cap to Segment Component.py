@@ -326,6 +326,9 @@ class ConvertCapToSegmentComponent(mekkaObject):
 				font.glyphs.append(glyphCopy)
 		finally:
 			font.enableUpdateInterface()
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 
 		print(f"↩️ Undo: restored {plural(len(state['glyphs']), 'glyph')}, removed {segmentGlyphName}.")
 		self.undoState = None
@@ -421,6 +424,9 @@ class ConvertCapToSegmentComponent(mekkaObject):
 
 				finally:
 					font.enableUpdateInterface()
+					if font.currentTab:  # update the Edit view, which draws the changed content live
+						font.currentTab.redraw()
+						font.currentTab.reflow()
 
 			# Step 5: open tab
 			if openTab and tabGlyphs:

@@ -177,6 +177,9 @@ class CopyGlyphsIntoBackupLayers(mekkaObject):
 			else:
 				self.setStatus(f"✅ Backed up {len(Glyphs_selected)} glyphs.")
 			self.w.close()  # delete if you want window to stay open
+			if Font_target.currentTab:  # update the Edit view, which draws the changed content live
+				Font_target.currentTab.redraw()
+				Font_target.currentTab.reflow()
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()

@@ -488,6 +488,9 @@ class StraightStemCruncher(mekkaObject):
 			else:
 				# brings macro window to front:
 				Glyphs.showMacroWindow()
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 
 		except Exception as e:
 			# brings macro window to front and reports error:

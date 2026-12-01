@@ -232,6 +232,10 @@ class ImportKerningFromFeaFile(mekkaObject):
 
 		isRTL = bool(self.w.RTL.get())
 		importFeaFileToMaster(font, master, self.selectedPath, isRTL=isRTL)
+		if font.currentTab:  # update the Edit view, which draws the changed content live
+			font.currentTab.redraw()
+			font.currentTab.reflow()
+
 		Glyphs.showNotification("Import Kerning from .fea File", "Done! Details in Macro Window.")
 
 	def closeWindow(self, sender):

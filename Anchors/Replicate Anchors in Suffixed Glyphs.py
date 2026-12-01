@@ -52,6 +52,9 @@ if Font:
 		# thisGlyph.endUndo()  # undo grouping causes crashes
 
 	print("\nDone.")
+	if Font.currentTab:  # update the Edit view, which draws the changed content live
+		Font.currentTab.redraw()
+		Font.currentTab.reflow()
 
 	Message(
 		title="Replicate Anchors Report",

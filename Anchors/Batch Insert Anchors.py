@@ -223,6 +223,9 @@ class BatchInsertAnchor(mekkaObject):
 				self.setStatus(f"✅ Inserted {insertedCount} anchor{'' if insertedCount == 1 else 's'}.")
 			else:
 				self.setStatus("⚠️ No anchors inserted.")
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 
 		except Exception as e:
 			self.setStatus(f"❌ Error at {currentGlyphName}. Details in Macro Window." if currentGlyphName else "❌ Error. Details in Macro Window.")

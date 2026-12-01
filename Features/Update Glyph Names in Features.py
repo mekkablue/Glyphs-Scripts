@@ -80,6 +80,9 @@ for otPrefix in font.featurePrefixes:
 print("\n⚙️ Updating OT Classes...")
 for otClass in font.classes:
 	convertCodeToNiceNames(otClass)
+if font and font.currentTab:  # update the Edit view, which draws the changed content live
+	font.currentTab.redraw()
+	font.currentTab.reflow()
 
 print("\n✅ Done.")
 font.parent.windowController().showFontInfoWindowWithTabSelected_(3)

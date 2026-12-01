@@ -330,6 +330,9 @@ class ColorPaletteMultiplier(mekkaObject):
 					self.setStatus(f"✅ Built {builtCount} layer{'' if builtCount == 1 else 's'}.")
 				else:
 					self.setStatus("⚠️ No layers built.")
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 
 		except Exception as e:
 			self.setStatus(f"❌ Error at {currentGlyphName}. Details in Macro Window." if currentGlyphName else "❌ Error. Details in Macro Window.")

@@ -322,6 +322,10 @@ class CompareKerningBetweenMasters(mekkaObject):
 			else:
 				message = f"Kern pair structure of ‘{firstMaster.name}’ and ‘{secondMaster.name}’ is in sync already, given your selection."
 			print(f"\n✅ {message}")
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
+
 			Glyphs.showNotification("Sync Kern Pairs", message)
 
 		except Exception as e:

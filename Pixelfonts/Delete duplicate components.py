@@ -47,5 +47,8 @@ if thisFont:
 		raise e
 	finally:
 		thisFont.enableUpdateInterface()  # re-enables UI updates in Font View
+		if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+			thisFont.currentTab.redraw()
+			thisFont.currentTab.reflow()
 else:
 	Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)

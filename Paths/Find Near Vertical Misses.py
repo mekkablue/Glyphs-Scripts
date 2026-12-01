@@ -349,6 +349,9 @@ class FindNearVerticalMisses(mekkaObject):
 					message=f"Congratulations! No nodes found missing any metric and off by up to {deviance:g} u.",
 					OKButton="🥂Cheers!"
 				)
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 
 		except Exception as e:
 			Glyphs.showMacroWindow()

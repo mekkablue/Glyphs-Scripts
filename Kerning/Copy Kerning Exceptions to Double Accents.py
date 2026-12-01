@@ -67,3 +67,6 @@ else:
 
 							thisFont.setKerningForPair(thisMaster.id, leftKeyName, doubleaccentName, kernValue)
 							print("  Added: %s ⟺ %s (%.1f)" % (leftKeyName, doubleaccentName, kernValue))
+if thisFont and thisFont.currentTab:  # update the Edit view, which draws the changed content live
+	thisFont.currentTab.redraw()
+	thisFont.currentTab.reflow()

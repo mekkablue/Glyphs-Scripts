@@ -1026,6 +1026,9 @@ def main():
 		print("⚠️ No font open.")
 		return
 	updateKeyGlyphsForSelected()
+	if Glyphs.font.currentTab:  # update the Edit view, which draws the changed content live
+		Glyphs.font.currentTab.redraw()
+		Glyphs.font.currentTab.reflow()
 	print("\nDone.")
 
 

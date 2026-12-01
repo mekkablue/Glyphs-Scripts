@@ -598,6 +598,9 @@ class CopyLayerToLayer(mekkaObject):
 				resultMessage += "\nSkipped %d glyph(s)" % skippedCount
 
 			self.setStatus(f"✅ Processed {processedCount} layers, skipped {skippedCount} glyphs.")
+			if targetFont.currentTab:  # update the Edit view, which draws the changed content live
+				targetFont.currentTab.redraw()
+				targetFont.currentTab.reflow()
 			Message("Copy Complete", resultMessage, OKButton=None)
 
 			# Save preferences

@@ -224,6 +224,9 @@ class GlyphOrderManager(mekkaObject):
 					thisFont.disableUpdateInterface()
 					thisFont.customParameters["glyphOrder"] = glyphOrder
 					thisFont.enableUpdateInterface()
+					if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+						thisFont.currentTab.redraw()
+						thisFont.currentTab.reflow()
 				self.setStatus(f"✅ Set glyphOrder in {len(fonts)} font(s).")
 
 			print("\nDone.")

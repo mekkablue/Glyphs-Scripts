@@ -187,6 +187,10 @@ class AddMetricsKeysforSymmetricGlyphs(mekkaObject):
 				# Final report:
 				if tabText:
 					thisFont.newTab(tabText)
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
+
 				Glyphs.showNotification(
 					"%s: Done" % (thisFont.familyName),
 					"Added RSB=| in %i glyph%s. Details in Macro Window" % (

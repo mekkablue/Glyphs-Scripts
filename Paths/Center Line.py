@@ -880,4 +880,7 @@ else:
 			selectionMatters=selectionMatters,
 			threshold=smallestStem,
 			)
+	if font.currentTab:  # update the Edit view, which draws the changed content live
+		font.currentTab.redraw()
+		font.currentTab.reflow()
 	print("✅ Done.")

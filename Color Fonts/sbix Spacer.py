@@ -245,6 +245,9 @@ class sbixSpacer(mekkaObject):
 					self.setStatus(f"✅ Processed {sbixCount} glyph/master combination{'' if sbixCount == 1 else 's'}.")
 				else:
 					self.setStatus("⚠️ No iColor glyphs found.")
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 
 		except Exception as e:
 			self.setStatus(f"❌ Error at {currentItemName}. Details in Macro Window." if currentItemName else "❌ Error. Details in Macro Window.")

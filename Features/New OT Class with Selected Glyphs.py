@@ -143,6 +143,9 @@ class OTClassCreator(mekkaObject):
 			newClass.code = classCode
 			font.classes.append(newClass)
 			self.setStatus(f"✅ Created class @{newClassName} with {len(glyphNames)} glyphs.")
+		if font.currentTab:  # update the Edit view, which draws the changed content live
+			font.currentTab.redraw()
+			font.currentTab.reflow()
 
 		if not self.w.keepOpen.get():
 			self.w.close()

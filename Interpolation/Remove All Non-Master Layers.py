@@ -47,3 +47,7 @@ else:
 			# thisGlyph.endUndo()  # undo grouping causes crashes
 		else:
 			print("Smart layers kept in %s." % (thisGlyphName))
+
+	if Font.currentTab:  # update the Edit view, which draws the changed content live
+		Font.currentTab.redraw()
+		Font.currentTab.reflow()

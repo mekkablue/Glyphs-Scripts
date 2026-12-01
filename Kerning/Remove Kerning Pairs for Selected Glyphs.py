@@ -83,3 +83,6 @@ else:
 	totalNumberOfDeletions += (len(pairsToBeDeleted))
 
 	print("Done: %i pairs deleted in %s." % (totalNumberOfDeletions, Master.name))
+if Font and Font.currentTab:  # update the Edit view, which draws the changed content live
+	Font.currentTab.redraw()
+	Font.currentTab.reflow()

@@ -199,6 +199,10 @@ class MergeSuffixedGlyphsIntoColorLayers(mekkaObject):
 
 				# self.w.close()  # delete if you want window to stay open
 
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
+
 				# Final report:
 				Glyphs.showNotification(
 					"%s: Done" % (thisFont.familyName),

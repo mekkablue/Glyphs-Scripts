@@ -242,6 +242,10 @@ class AddZWROOriginAnchors(mekkaObject):
 				if openTab and glyphsForTab:
 					thisFont.newTab("/" + "/".join(glyphsForTab))
 
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
+
 			# Glyphs.showMacroWindow()
 			moveMacroWindowSeparator()
 			self.w.close()

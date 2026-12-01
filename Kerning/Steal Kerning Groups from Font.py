@@ -195,6 +195,9 @@ class StealKerningGroupsfromFont(mekkaObject):
 			# self.w.close()  # delete if you want window to stay open
 			self.w.status.set("✅ Done. Details in Macro Window.")
 			print("\n✅ Done.")
+			if targetFont.currentTab:  # update the Edit view, which draws the changed content live
+				targetFont.currentTab.redraw()
+				targetFont.currentTab.reflow()
 
 		except Exception as e:
 			# brings macro window to front and reports error:

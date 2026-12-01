@@ -341,6 +341,10 @@ class MetricsCopy(mekkaObject):
 			for targetLayer in targetLayers:
 				targetLayer.updateMetrics()
 
+		if targetFont.currentTab:  # update the Edit view, which draws the changed content live
+			targetFont.currentTab.redraw()
+			targetFont.currentTab.reflow()
+
 		if errorGlyphName is None:
 			self.setStatus(f"✅ Transferred metrics to {len(targetLayers)} glyphs.")
 		else:

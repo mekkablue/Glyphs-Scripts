@@ -221,6 +221,10 @@ class CompressGlyph(mekkaObject):
 				font.removeKerningForPair(masterID, leftKey, rightKey)
 			else:
 				font.setKerningForPair(masterID, leftKey, rightKey, previous)
+		if Glyphs.font and Glyphs.font.currentTab:  # update the Edit view, which draws the changed content live
+			Glyphs.font.currentTab.redraw()
+			Glyphs.font.currentTab.reflow()
+
 		self.undoSteps = None
 		self.w.undoButton.enable(False)
 		self.w.progress.set(0)
@@ -404,6 +408,10 @@ class CompressGlyph(mekkaObject):
 					text = self.tabText(font, affectedPairs)
 					if text:
 						font.newTab(text)
+				if font.currentTab:  # update the Edit view, which draws the changed content live
+					font.currentTab.redraw()
+					font.currentTab.reflow()
+
 				print()
 
 			if self.undoSteps:

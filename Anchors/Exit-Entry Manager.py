@@ -198,6 +198,9 @@ class ExitEntryManager(mekkaObject):
 							count += 1
 		finally:
 			font.enableUpdateInterface()
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 		self.setStatus("Inserted %i anchor%s in %i glyph%s." % (count, "" if count == 1 else "s", len(glyphs), "" if len(glyphs) == 1 else "s"))
 
 	def insertAtSelectedNodes(self, sender=None):
@@ -256,6 +259,9 @@ class ExitEntryManager(mekkaObject):
 						count += 1
 		finally:
 			font.enableUpdateInterface()
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 		self.setStatus("Inserted %i anchor%s in %i glyph%s." % (count, "" if count == 1 else "s", glyphsProcessed, "" if glyphsProcessed == 1 else "s"))
 
 	def insertForPositionalGlyphs(self, sender=None):
@@ -313,6 +319,9 @@ class ExitEntryManager(mekkaObject):
 								count += 1
 		finally:
 			font.enableUpdateInterface()
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 		msg = "Inserted %i anchor%s." % (count, "" if count == 1 else "s")
 		if skipped:
 			msg += " Skipped %i non-positional glyph%s." % (skipped, "" if skipped == 1 else "s")
@@ -340,6 +349,9 @@ class ExitEntryManager(mekkaObject):
 							count += 1
 		finally:
 			font.enableUpdateInterface()
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 		self.setStatus("Added # prefix to %i anchor%s." % (count, "" if count == 1 else "s"))
 
 	def removeHashPrefix(self, sender=None):
@@ -362,6 +374,9 @@ class ExitEntryManager(mekkaObject):
 							count += 1
 		finally:
 			font.enableUpdateInterface()
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 		self.setStatus("Removed # prefix from %i anchor%s." % (count, "" if count == 1 else "s"))
 
 	# ── Utility operations ───────────────────────────────────────────────────────
@@ -396,6 +411,9 @@ class ExitEntryManager(mekkaObject):
 							count += 1
 		finally:
 			font.enableUpdateInterface()
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 		self.setStatus("Swapped/renamed %i anchor%s." % (count, "" if count == 1 else "s"))
 
 	def removeAnchors(self, sender=None):
@@ -419,6 +437,9 @@ class ExitEntryManager(mekkaObject):
 						count += 1
 		finally:
 			font.enableUpdateInterface()
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 		self.setStatus("Removed %i anchor%s." % (count, "" if count == 1 else "s"))
 
 

@@ -176,6 +176,9 @@ class AdjustKerning(mekkaObject):
 
 		finally:
 			font.enableUpdateInterface()  # re-enables UI updates in Font View
+			if font.currentTab:  # update the Edit view, which draws the changed content live
+				font.currentTab.redraw()
+				font.currentTab.reflow()
 
 		self.SavePreferences()
 

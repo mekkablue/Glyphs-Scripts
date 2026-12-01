@@ -240,6 +240,10 @@ class SearchAndReplaceInAnchors(mekkaObject):
 			if changedGlyphNames and self.prefBool("openTab"):
 				thisFont.newTab("/" + "/".join(changedGlyphNames))
 
+		if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+			thisFont.currentTab.redraw()
+			thisFont.currentTab.reflow()
+
 		message = f"Renamed {renamedCount} anchor{'' if renamedCount == 1 else 's'}."
 		self.setStatus(f"✅ {message}")
 		Glyphs.showNotification("Find and Replace in Anchors", f"{message} Details in Macro Window.")

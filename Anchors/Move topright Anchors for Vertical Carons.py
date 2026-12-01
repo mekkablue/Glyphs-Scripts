@@ -97,3 +97,6 @@ if thisFont:
 		print(traceback.format_exc())
 	finally:
 		thisFont.enableUpdateInterface()  # re-enables UI updates in Font View
+		if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+			thisFont.currentTab.redraw()
+			thisFont.currentTab.reflow()

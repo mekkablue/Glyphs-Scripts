@@ -335,6 +335,9 @@ class PopulateAllBackgroundswithComponent(mekkaObject):
 			print("%s: aligned %i of %i selected nodes" % (thisGlyph.name, aligned, selected))
 			print("%s: aligned %i of %i anchors." % (thisGlyph.name, numberOfAnchorsMoved, len(thisLayer.anchors)))
 			# thisGlyph.endUndo()  # undo grouping causes crashes
+		if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+			thisFont.currentTab.redraw()
+			thisFont.currentTab.reflow()
 
 
 PopulateAllBackgroundswithComponent()

@@ -320,6 +320,9 @@ class FindSmallPaths(mekkaObject):
 					)
 
 			self.w.close()  # delete if you want window to stay open
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 		except Exception as e:
 			self.setStatus("❌ Error at %s. Details in Macro Window." % lastItem)
 			self.errorReport(e)

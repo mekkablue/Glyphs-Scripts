@@ -553,6 +553,9 @@ class BBoxBumperKerning(mekkaObject):
 						prefix="# Automatic Code",
 					)
 					print("🏗 %s" % featureStatus)
+					if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+						thisFont.currentTab.redraw()
+						thisFont.currentTab.reflow()
 
 			if Glyphs.font is not None:
 				self.w.bar.set(100)

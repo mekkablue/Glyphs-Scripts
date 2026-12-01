@@ -235,3 +235,6 @@ else:
 			del thisFont.instances[i]
 
 	Glyphs.fonts.append(thisFont)
+if thisFont and thisFont.currentTab:  # update the Edit view, which draws the changed content live
+	thisFont.currentTab.redraw()
+	thisFont.currentTab.reflow()

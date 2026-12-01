@@ -431,6 +431,9 @@ class PositionalHarmonize(mekkaObject):
 					thisGlyph.endUndo()
 			finally:
 				thisFont.enableUpdateInterface()
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
 
 			print("\n✅ Done.")
 			Glyphs.showNotification("Positional Harmonize", "Done. Details in Macro Window.")

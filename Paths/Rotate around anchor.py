@@ -273,6 +273,10 @@ class Rotator(mekkaObject):
 				import traceback
 				print(traceback.format_exc())
 
+		if Glyphs.font.currentTab:  # update the Edit view, which draws the changed content live
+			Glyphs.font.currentTab.redraw()
+			Glyphs.font.currentTab.reflow()
+
 		if errorCount:
 			self.setStatus(f"⚠️ Errors in {errorCount} layer{'' if errorCount == 1 else 's'}. Details in Macro Window.")
 		else:

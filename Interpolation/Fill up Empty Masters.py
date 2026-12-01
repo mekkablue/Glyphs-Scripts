@@ -207,6 +207,9 @@ class FillUpEmptyMasters(mekkaObject):
 			finalMessage = f"✅ Done. Filled up {layerCount} layer{'' if layerCount == 1 else 's'} in {len(selectedGlyphs)} glyph{'' if len(selectedGlyphs) == 1 else 's'}."
 			print(f"\n{finalMessage}")
 			self.w.status.set(finalMessage)
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
 
 		except Exception as e:
 			# brings macro window to front and reports error:
