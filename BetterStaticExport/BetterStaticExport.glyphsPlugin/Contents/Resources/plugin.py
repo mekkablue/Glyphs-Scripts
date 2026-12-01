@@ -26,6 +26,7 @@ fontExtensions = (".otf", ".ttf", ".woff", ".woff2")
 # name IDs
 familyNameID = 1
 styleNameID = 2
+fullNameID = 4
 typographicFamilyNameID = 16
 typographicStyleNameID = 17
 
@@ -91,7 +92,7 @@ def namesByPlatform(nameTable):
 	Returns {(platformID, platEncID, langID): {nameID: string}} for the name IDs we care about,
 	so that every platform and language is handled on its own.
 	"""
-	relevantIDs = (familyNameID, styleNameID, typographicFamilyNameID, typographicStyleNameID)
+	relevantIDs = (familyNameID, styleNameID, fullNameID, typographicFamilyNameID, typographicStyleNameID)
 	platforms = {}
 	for nameRecord in nameTable.names:
 		if nameRecord.nameID not in relevantIDs:
@@ -128,7 +129,8 @@ def styleBitWarnings(font, styleName, isBold, isItalic):
 
 def fixRIBBINames(font):
 	"""
-	Rewrites name IDs 1 and 2 of every platform/language that has name IDs 16 and 17.
+	Rewrites name IDs 1 and 2 of every platform/language, from name IDs 16 and 17 if the platform has them,
+	otherwise from the full name (ID 4).
 	Returns (changes, warnings). changes is a list of (nameID, oldString, newString) tuples,
 	warnings a list of strings. Nothing is saved.
 	"""
@@ -143,12 +145,17 @@ def fixRIBBINames(font):
 		typographicFamily = names.get(typographicFamilyNameID)
 		typographicStyle = names.get(typographicStyleNameID)
 		if typographicFamily is None and typographicStyle is None:
-			continue  # no typographic names: IDs 1 and 2 are the only names, nothing to derive them from
-		if not typographicFamily or not typographicStyle:
+			# no typographic names: the full name (ID 4) is all there is to derive IDs 1 and 2 from
+			fullName = names.get(fullNameID)
+			if not fullName:
+				continue
+			familyName, styleName, isBold, isItalic = ribbiNames("", fullName)
+		elif not typographicFamily or not typographicStyle:
 			warnings.append("platform %s has only one of name IDs 16 and 17, skipped." % (platformKey, ))
 			continue
+		else:
+			familyName, styleName, isBold, isItalic = ribbiNames(typographicFamily, typographicStyle)
 
-		familyName, styleName, isBold, isItalic = ribbiNames(typographicFamily, typographicStyle)
 		for nameID, newString in ((familyNameID, familyName), (styleNameID, styleName)):
 			oldString = names.get(nameID)
 			if oldString != newString:

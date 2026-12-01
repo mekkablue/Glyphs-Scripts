@@ -25,9 +25,9 @@ After each static export, the plug-in opens the exported font files and rebuilds
 Details:
 
 * Every platform and language that has both name IDs 16 and 17 is handled on its own (Windows and Macintosh, localized names too).
-* If a font has no name IDs 16 and 17, its name IDs 1 and 2 are the only family and style names. Then there is nothing to derive them from, and the plug-in leaves them alone.
+* If a platform has no name IDs 16 and 17, name IDs 1 and 2 are derived from the full name (ID 4) the same way: everything that is not RIBBI (`Bold`, `Italic`, `Oblique`, `Regular`) stays in ID 1, the rest goes into ID 2. A full name like `Family Medium Oblique` gives `Family Medium` and `Italic`. Caveat: this looks at all words of the full name, so a family name that itself contains `Bold` or `Italic` is misread.
 * `Bold` only counts as Bold if it is not part of another weight name, i.e., `Semi Bold`, `Demi Bold`, `Extra Bold`, `Ultra Bold` and `Super Bold` stay in name ID 1.
-* `Oblique` is treated like `Italic`, because RIBBI has no Oblique.
+* `Oblique` is converted to `Italic` in name IDs 1 and 2, because RIBBI has no Oblique: it never stays in ID 1, and ID 2 says `Italic`.
 * Name IDs 16 and 17 are never touched.
 * A font is only saved if something actually changed, so exporting again is harmless.
 
