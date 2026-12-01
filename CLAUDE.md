@@ -658,14 +658,18 @@ Glyphs.showNotification("My Script", "Brief summary. Details in Macro Window.")
     `⚠️`/`❌`). Put the processing in a `try`/`except` or `try`/`finally`, so that a crash leaves the last item in the
     status line and the traceback in the Macro Window. A script that only opens a tab or a window with its result, or
     that only reads, still gets a status line for the crash case, but may skip the `✅`.
-  - **Where the status line goes.** Never below the buttons. If the window has a bottom row of action buttons and no
-    other button on the left of that row, and there is room, put the status line in that row, left of the buttons
-    (reference: `Paths/Position Clicker.py`). The one exception is a help button: it may stay on the left of the status
-    line (`[helpButton]-gap-[status]-gap-[runButton]`). If the row has any other button on the left (a reset button,
-    an action popup, several action buttons) or there is not enough room, give the status line its own line directly
-    above the button row. A
-    window whose buttons sit inline in the form rows (a button behind each field) keeps the status line as the last
-    line of the form.
+  - **Where the status line goes.** Never below the buttons. The buttons of the bottom row are right-aligned, so the
+    left of that row is free: that is where the status line goes, and how many buttons are on the right does not
+    matter. A Reset button next to a Build button is fine — `[status]-gap-[resetButton]-gap-[runButton]` — as long as
+    the status line keeps the leftover width (references: `Paths/Position Clicker.py`,
+    `Build Glyphs/Build Small Figures.py`). Tie it to the run button with a `centerY` rule and keep it out of the
+    vertical chain. The one thing that may sit on the *left* of the status line is a help button
+    (`[helpButton]-gap-[status]-gap-[runButton]`). Give the status line its own line directly above the button row
+    only when something else occupies the left of the row (an action popup, a field) or when the leftover width is
+    too narrow — and widen `windowWidth` first: a window 20pt wider beats a window one row taller. Measure against
+    the messages the script prints routinely, e.g. its ✅ completion line; a rare long ⚠️ message may truncate, which
+    it would on its own line too. A window whose buttons sit inline in the form rows (a button behind each field)
+    keeps the status line as the last line of the form.
   - **A script without a window** ends with `Glyphs.showNotification()` (or opens a tab with the result) after it has
     changed the font, and prints the item it is working on to the Macro Window, so that a crash can be located.
   - **A window that only toggles one setting or runs instantly** (e.g. a one-click switch) does not need a status line.
