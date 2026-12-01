@@ -1,6 +1,6 @@
 # MenuTitle: Variable Font Test HTML
 __doc__ = """
-Create a Test HTML for the current font inside the current Variation Font Export folder. Hold down OPTION and SHIFT while running the script in order to create respective Samsa files in addition to the Test HTML.
+Create a Test HTML for the current font in the current Variation Font Export folder. If the export setting has an Export Folder, the HTML is written next to that folder and links into it with a <base> element, so that moving the HTML into the folder only takes deleting that line. Hold down OPTION and SHIFT while running the script in order to create respective Samsa files in addition to the Test HTML.
 """
 
 from os import system, path
@@ -9,6 +9,7 @@ import json
 import re
 from Cocoa import NSEvent, NSAlternateKeyMask, NSShiftKeyMask
 import codecs
+from html import escape
 from GlyphsApp import Glyphs, GSFont, INSTANCETYPEVARIABLE, Message
 
 
@@ -790,14 +791,14 @@ def defaultVariationCSS(thisFont, variableFontSetting=None):
 	return ", ".join(defaultValues)
 
 
-def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, featureList, styleMenu, fontLangMenu, shouldCreateSamsa=False, defaultSize=None, glyphInfos="[]", plainSuffix="ttf"):
+def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, featureList, styleMenu, fontLangMenu, shouldCreateSamsa=False, defaultSize=None, glyphInfos="[]", plainSuffix="ttf", exportFolder=None):
 	samsaPlaceholder = "<!-- placeholder for external links, hold down OPTION and SHIFT while running the script -->"
 	htmlContent = """<html>
-	<!--<base href="..">--> <!-- uncomment for keeping the HTML in a subfolder -->
 	<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
 	<meta http-equiv="Content-type" content="text/html; charset=utf-8" />
 	<meta http-equiv="X-UA-Compatible" content="IE=9" />
 	<head>
+		###baseElement###
 		<title>OTVar Test: ###fontFamilyNameWithSpaces###</title>
 		<style id="font-declaration">
 			@font-face {
@@ -1817,6 +1818,16 @@ def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, fe
 	else:
 		samsaReplaceWith = samsaPlaceholder
 
+	if exportFolder:
+		# the HTML sits next to the export folder, so every relative link points into it;
+		# move the HTML into the folder and delete the base element, and the links still work:
+		baseElement = '<base href="%s/"> <!-- delete this line if you move this HTML into the folder “%s” -->' % (
+			escape(exportFolder, quote=True),
+			escape(exportFolder, quote=True),
+		)
+	else:
+		baseElement = '<!--<base href="..">--> <!-- uncomment for keeping the HTML in a subfolder -->'
+
 	typeAppreviations = {
 		"otf": "OT",
 		"ttf": "TT",
@@ -1843,6 +1854,7 @@ def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, fe
 			defaultSize = "100"
 
 	replacements = (
+		("###baseElement###", baseElement),
 		("###fontFamilyNameWithSpaces###", fullName),
 		("###fontFamilyName###", fullName),
 		("The Quick Brown Fox Jumps Over the Lazy Dog.", unicodeEscapes),
@@ -2069,6 +2081,7 @@ else:
 	if not variableFontInfos:
 		variableFontInfos.append(otVarInfoForFont(thisFont))
 
+	writtenHTMLFileNames = []
 	for variableFontInfo in variableFontInfos:
 		fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, featureList, styleMenu, fontLangMenu, exportFolder, glyphInfos, plainSuffix = variableFontInfo
 
@@ -2081,13 +2094,16 @@ else:
 			f" ({fileName})" if fileName else "",
 		))
 		print("👷🏼‍ Building HTML code...")
-		htmlContent = buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, featureList, styleMenu, fontLangMenu, shouldCreateSamsa, glyphInfos=glyphInfos, plainSuffix=plainSuffix)
+		htmlContent = buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, featureList, styleMenu, fontLangMenu, shouldCreateSamsa, glyphInfos=glyphInfos, plainSuffix=plainSuffix, exportFolder=exportFolder)
 		htmlContent = resolveFamilyNamesPlaceholder(htmlContent, thisFont)  # catches residue anywhere else, e.g. in style or axis names
 
 		# Write file to disk:
 		print("💾 Writing files to disk...")
 		if exportPath:
-			targetPath = path.join(exportPath, exportFolder) if exportFolder else exportPath
+			# the fonts (and the Samsa files) are in the export folder, the HTML is next to it,
+			# linking into it with the <base> element that buildHTML() has put in:
+			fontPath = path.join(exportPath, exportFolder) if exportFolder else exportPath
+			htmlPath = exportPath
 
 			if shouldCreateSamsa:
 				print("🐜 Building Samsa...")
@@ -2095,7 +2111,7 @@ else:
 				samsaURL = "https://lorp.github.io/samsa/src/"  # "https://www.axis-praxis.org/samsa"
 				samsaFileName = "samsa-config.js"
 				terminalCommand = "cd '%s'; printf \"CONFIG.fontList = [\n\t{\n\t\tname: '%s',\n\t\tpreload: true,\n\t\turl: 'data:font/ttf;base64,%%s',\n\t}\n];\n\" `base64 -i '%s'` > %s" % (
-					targetPath,
+					fontPath,
 					fullName,
 					# samsaURL, samsaURL,
 					fileName,
@@ -2107,25 +2123,32 @@ else:
 				# download samsa files:
 				samsaFiles = ("samsa-core.js", "samsa-gui.html", "samsa-gui.css")  # "fonts/IBMPlexSansVar-Roman.ttf", "fonts/IBMPlexSansVar-Italic.ttf")
 				for samsaFile in samsaFiles:
-					terminalCommand = "curl --create-dirs %s/%s -o '%s'" % (samsaURL, samsaFile, path.join(targetPath, samsaFile))
+					terminalCommand = "curl --create-dirs %s/%s -o '%s'" % (samsaURL, samsaFile, path.join(fontPath, samsaFile))
 					system(terminalCommand)
 					print(f"⬇️ Downloaded {samsaFile}")
 
 				# fix css links:
-				terminalCommand = "cd '%s'; sed -i '' 's|url(fonts|url(https://www.axis-praxis.org/samsa/fonts|g' samsa-gui.css" % targetPath
+				terminalCommand = "cd '%s'; sed -i '' 's|url(fonts|url(https://www.axis-praxis.org/samsa/fonts|g' samsa-gui.css" % fontPath
 				system(terminalCommand)
 
 			print("🕸 Building HTML file...")
 			strippedFileName = ".".join(fileName.split(".")[:-1])  # removes the last dot-suffix
 			htmlFileName = f"{strippedFileName} fonttest.html"
-			if saveFileInLocation(content=htmlContent, fileName=htmlFileName, filePath=targetPath):
+			# two export settings can share a file name but not an export folder any more:
+			counter = 1
+			while htmlFileName in writtenHTMLFileNames:
+				counter += 1
+				htmlFileName = f"{strippedFileName} {counter} fonttest.html"
+			writtenHTMLFileNames.append(htmlFileName)
+
+			if saveFileInLocation(content=htmlContent, fileName=htmlFileName, filePath=htmlPath):
 				print("✅ Successfully wrote file to disk.")
 				glyphs4ShowsInFinder = Glyphs.versionNumber >= 4 and Glyphs.defaults["GSVariableExportShowInFinder"] == 1
 				if not glyphs4ShowsInFinder:
-					system(f'open "{targetPath}"')
+					system(f'open "{htmlPath}"')
 				# webbrowser.open() can raise UnicodeEncodeError on macOS when the
 				# osascript pipe defaults to ASCII, so open the file via `open` instead:
-				system(f'open "{targetPath}/{htmlFileName}"')
+				system(f'open "{htmlPath}/{htmlFileName}"')
 			else:
 				print("🛑 Error writing file to disk.")
 		else:

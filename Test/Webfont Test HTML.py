@@ -1,6 +1,8 @@
 # MenuTitle: Webfont Test HTML
 __doc__ = """
 Create a Test HTML for the current font inside the current Webfont Export folder, or for the current Glyphs Project in the project’s export path.
+Writes one HTML per exporting family: one for the single instances, and in Glyphs 4 one per
+Static Font Setting, each linking into the export folder of that setting.
 """
 
 from GlyphsApp import Glyphs, GSProjectDocument, INSTANCETYPESINGLE, Message
@@ -11,6 +13,13 @@ import json
 import re
 from html import escape
 Glyphs.registerDefault("com.mekkablue.WebFontTestHTML.includeEOT", 0)
+
+# WORKAROUND (Glyphs 4.2): GlyphsApp exports INSTANCETYPESINGLE, INSTANCETYPEVARIABLE and
+# INSTANCETYPEICON, but not the two Glyphs 4 instance types below. The values are the ones
+# of GSInstanceType in GlyphsCore/GSInstance.h (Static = 2, Particle = 4).
+# Reported for the Python wrapper, see https://github.com/schriftgestalt/GlyphsSDK
+INSTANCETYPESTATIC = 2  # a Static Font Setting: one family of static fonts
+INSTANCETYPEPARTICLES = 4  # a name particle set: the style names the static fonts are built from
 
 
 def saveFileInLocation(content="Sorry, no content generated.", fileName="test.txt", filePath="~/Desktop"):
@@ -258,14 +267,10 @@ def getInstanceInfo(thisFont, activeInstance, fileFormat):
 
 	fileName = "%s.%s" % (firstPartOfFileName, fileFormat)
 
-	exportFolderParameter = activeInstance.customParameterActiveForKey_("Export Folder")
-	exportFolderParameterFontWide = thisFont.customParameterActiveForKey_("Export Folder")
-	for parameter in (exportFolderParameter, exportFolderParameterFontWide):
-		if parameter:
-			exportFolder = parameter.value
-			fileName = path.join(exportFolder, fileName)
-			menuName = f"📁 {exportFolder} ⏵ {menuName}"
-			break
+	exportFolder = exportFolderOf(activeInstance, thisFont)
+	if exportFolder:
+		fileName = path.join(exportFolder, fileName)
+		menuName = f"📁 {exportFolder} ⏵ {menuName}"
 
 	return fileName, menuName, activeInstanceName
 
@@ -302,54 +307,69 @@ def isSingleInstance(instance):
 
 
 def particleInstancesOfFont(thisFont):
-	# Glyphs 4: a particle set is a GSInstance of type 4; its name particles
-	# are the STAT entries from which the exported style names are constructed
-	if not Glyphs.versionNumber or Glyphs.versionNumber < 4:
+	# Glyphs 4: a particle set is a GSInstance of type INSTANCETYPEPARTICLES; its name
+	# particles are the STAT entries from which the exported style names are constructed
+	if Glyphs.versionNumber < 4:
 		return []
-	particleInstances = []
-	for thisInstance in thisFont.instances:
-		try:
-			if thisInstance.type == 4 and instanceIsActive(thisInstance):
-				particleInstances.append(thisInstance)
-		except:
-			pass
-	return particleInstances
+	return [i for i in thisFont.instances if i.type == INSTANCETYPEPARTICLES and instanceIsActive(i)]
 
 
-def particleStylesOfInstance(thisFont, particleInstance):
+def staticFontSettingsOf(instances):
+	# Glyphs 4: a Static Font Setting is a GSInstance of type INSTANCETYPESTATIC; it carries
+	# the family name, the export folder and the parameters of one family of static fonts
+	if Glyphs.versionNumber < 4:
+		return []
+	return [i for i in instances if i.type == INSTANCETYPESTATIC and instanceIsActive(i)]
+
+
+def particleStylesOfFont(thisFont):
 	"""
-	Multiplies the name particles of all axes with each other, in the order of
-	the font's axes, and returns a list of (styleName, axisValues) tuples,
-	axisValues being a dict {axisTag: axisValue}. Elidable particles disappear
-	when combined with others; if a style consists of elidable particles only,
-	the instance name is the fallback.
+	Multiplies the name particles of all axes with each other, in the order of the
+	font's axes, and returns the style names that Glyphs builds the static exports
+	from. Elidable particles disappear when combined with others; a style that
+	consists of elidable particles only falls back to the name of the particle set.
 	"""
-	axisTags = []
-	particlesPerAxis = []
-	# GSInstance.nameParticles is a list of axis groups (one list of particles per axis), parallel to the font's axes:
-	for axisGroup, axis in zip(particleInstance.nameParticles, thisFont.axes):
-		if not axisGroup:
+	styleNames = []
+	for particleInstance in particleInstancesOfFont(thisFont):
+		# GSInstance.nameParticles is keyed by GSAxis.axisId and ordered like font.axes:
+		nameParticles = particleInstance.nameParticles
+		particlesPerAxis = []
+		for thisAxis in thisFont.axes:
+			particlesOfAxis = [particle for particle in nameParticles[thisAxis.axisId] if particle.active]
+			if particlesOfAxis:
+				particlesPerAxis.append(particlesOfAxis)
+		if not particlesPerAxis:
 			continue
-		axisTags.append(axis.axisTag)
-		particlesPerAxis.append(list(axisGroup))
-	if not particlesPerAxis:
-		return []
+		# reversed, so that the first axis varies fastest and the styles come in the order
+		# Glyphs lists them: Hair … Black, then Hair Italic … Black Italic
+		for reversedCombination in product(*reversed(particlesPerAxis)):
+			particleCombination = tuple(reversed(reversedCombination))
+			nameParts = [particle.name for particle in particleCombination if not particle.isElidable()]
+			styleName = " ".join(nameParts) if nameParts else particleInstance.name
+			if styleName not in styleNames:
+				styleNames.append(styleName)
+	return styleNames
 
-	styles = []
-	for particleCombination in product(*particlesPerAxis):
-		nameParts = [particle.name for particle in particleCombination if not particle.isElidable()]
-		styleName = " ".join(nameParts) if nameParts else particleInstance.name
-		axisValues = {}
-		for axisTag, particle in zip(axisTags, particleCombination):
-			# the sliders work in user space, so use external coordinates (internal as fallback):
-			axisValue = particle.external
-			if axisValue is None:
-				axisValue = particle.internal
-			if axisValue is None:
+
+def exportFolderOf(*objects):
+	# returns the value of the first active "Export Folder" parameter found in objects, or None
+	for thisObject in objects:
+		if not thisObject:
+			continue
+		try:
+			parameter = thisObject.customParameterActiveForKey_("Export Folder")
+		except AttributeError:
+			# e.g. GSProjectDocument in some app versions:
+			try:
+				value = thisObject.customParameters["Export Folder"]
+			except (AttributeError, TypeError, KeyError):
 				continue
-			axisValues[axisTag] = axisValue
-		styles.append((styleName, axisValues))
-	return styles
+			if value:
+				return value
+			continue
+		if parameter and parameter.value:
+			return parameter.value
+	return None
 
 
 def webfontFormatsOf(*objects):
@@ -392,24 +412,30 @@ def activeInstancesByFormat(thisFont, activeInstances, fileFormats, availableFor
 				fileName, menuName, activeInstanceName = getInstanceInfo(thisFont, activeInstance, webFormat)
 				instanceInfos[webFormat.lower().strip()].append((fileName, menuName, activeInstanceName))
 
-	# Glyphs 4: complement with static styles constructed from particle sets
-	# (GSInstance type 4); single instances above override styles of the same name:
-	for particleInstance in particleInstancesOfFont(thisFont):
-		try:
-			familyName = particleInstance.familyName
-		except:
-			familyName = None
-		if not familyName:
-			familyName = thisFont.familyName
-		for styleName, axisValues in particleStylesOfInstance(thisFont, particleInstance):
+	# Glyphs 4: without a Static Font Setting, the name particles still describe static
+	# styles, so complement the list with them; Static Font Settings get their own HTML
+	# (see staticFontSettingGroups()), so in that case they are skipped here.
+	# Single instances above override styles of the same name:
+	if not staticFontSettingsOf(thisFont.instances):
+		particleFamilyName = thisFont.familyName
+		for particleInstance in particleInstancesOfFont(thisFont):
+			resolvedFamilyName = resolveFamilyNamesPlaceholder(particleInstance.familyName, thisFont)
+			if resolvedFamilyName:
+				particleFamilyName = resolvedFamilyName
+				break
+		exportFolder = exportFolderOf(thisFont)
+		for styleName in particleStylesOfFont(thisFont):
 			for fileFormat in fileFormats:
 				if fileFormat not in availableFormats:
 					continue
-				fileName = "%s-%s.%s" % (familyName.replace(" ", ""), styleName.replace(" ", ""), fileFormat)
+				fileName = "%s-%s.%s" % (particleFamilyName.replace(" ", ""), styleName.replace(" ", ""), fileFormat)
+				menuName = "%s %s-%s" % (fileFormat.upper(), particleFamilyName, styleName)
+				if exportFolder:
+					fileName = path.join(exportFolder, fileName)
+					menuName = f"📁 {exportFolder} ⏵ {menuName}"
 				existingInfos = instanceInfos[fileFormat]
 				if any(info[0] == fileName or info[2] == styleName for info in existingInfos):
 					continue
-				menuName = "%s %s-%s" % (fileFormat.upper(), familyName, styleName)
 				existingInfos.append((fileName, menuName, styleName))
 
 	orderedInstanceInfos = []
@@ -453,6 +479,99 @@ def activeInstancesOfProjectByFormat(thisProject, fileFormats=None):
 	activeInstances = allActiveInstancesOfProject(thisProject)
 	listOfInstanceInfo = activeInstancesByFormat(thisFont, activeInstances, fileFormats, fallbackParameterSource=thisProject)
 	return listOfInstanceInfo
+
+
+def staticFontSettingGroups(instances, thisFont, fileFormats, fallbackParameterSource=None, availableFormats=("otf", "ttf", "woff", "woff2", "eot")):
+	"""
+	Glyphs 4: returns one (familyName, listOfInstanceInfo) tuple per active Static Font
+	Setting among instances. A Static Font Setting supplies the family name, the export
+	folder and the webfont formats, the name particles of the font supply the style names.
+	Returns an empty list for Glyphs 3 and earlier, or when the font has no name particles.
+	"""
+	staticFontSettings = staticFontSettingsOf(instances)
+	if not staticFontSettings:
+		return []
+	styleNames = particleStylesOfFont(thisFont)
+	if not styleNames:
+		return []
+
+	groups = []
+	for staticFontSetting in staticFontSettings:
+		familyName = resolveFamilyNamesPlaceholder(staticFontSetting.familyName, thisFont)
+		if not familyName:
+			familyName = staticFontSetting.name
+		if not familyName:
+			familyName = thisFont.familyName
+		exportFolder = exportFolderOf(staticFontSetting, fallbackParameterSource, thisFont)
+
+		instanceInfos = []
+		for fileFormat in fileFormats:
+			# the setting can switch the plain format to TrueType:
+			if fileFormat in ("otf", "ttf"):
+				ttParameter = staticFontSetting.customParameterActiveForKey_("Save as TrueType")
+				if ttParameter:
+					fileFormat = "ttf" if ttParameter.value else "otf"
+
+			webFormats = webfontFormatsOf(staticFontSetting, fallbackParameterSource, thisFont)
+			if webFormats:
+				if "plain" in webFormats:
+					webFormats[webFormats.index("plain")] = fileFormat
+			else:
+				webFormats = [fileFormat]
+
+			for webFormat in webFormats:
+				webFormat = webFormat.lower().strip()
+				if webFormat not in availableFormats:
+					print("Error: cannot identify format", webFormat)
+					continue
+				for styleName in styleNames:
+					# Glyphs builds the file name of a static font from family and style name:
+					fileName = "%s-%s.%s" % (familyName.replace(" ", ""), styleName.replace(" ", ""), webFormat)
+					menuName = "%s %s-%s" % (webFormat.upper(), familyName, styleName)
+					if exportFolder:
+						fileName = path.join(exportFolder, fileName)
+						menuName = f"📁 {exportFolder} ⏵ {menuName}"
+					instanceInfos.append((fileName, menuName, styleName))
+
+		if instanceInfos:
+			groups.append((familyName, instanceInfos))
+	return groups
+
+
+def commonExportFolderOf(instanceList):
+	"""
+	Returns the export folder that all fonts of the list share, or None if they are
+	spread over several folders or lie in the export path itself.
+	"""
+	exportFolders = set(path.dirname(thisInstanceInfo[0]) for thisInstanceInfo in instanceList)
+	if len(exportFolders) == 1:
+		exportFolder = exportFolders.pop()
+		if exportFolder:
+			return exportFolder
+	return None
+
+
+def withoutExportFolder(instanceList, exportFolder):
+	"""
+	Makes the file names relative to the export folder and takes the folder out of the
+	menu names. The <base> element of the HTML supplies the folder instead.
+	"""
+	folderMarker = f"\U0001F4C1 {exportFolder} \u23F5 "
+	strippedList = []
+	for fileName, menuName, instanceName in instanceList:
+		strippedList.append((fileName[len(exportFolder) + 1:], menuName.replace(folderMarker, "", 1), instanceName))
+	return strippedList
+
+
+def baseElementForExportFolder(exportFolder):
+	"""
+	The <base> element that makes the relative links point into the export folder, next to
+	which the HTML is written. Moving the HTML into the folder only takes deleting the line.
+	"""
+	if not exportFolder:
+		return '<!--<base href="..">--> <!-- uncomment for keeping the HTML in a subfolder -->'
+	escapedFolder = escape(exportFolder, quote=True)
+	return f'<base href="{escapedFolder}/"> <!-- delete this line if you move this HTML into the folder \u201c{escapedFolder}\u201d -->'
 
 
 def optionListForInstances(instanceList):
@@ -555,7 +674,7 @@ def featureListForFont(thisFont):
 
 
 htmlContent = """<head>
-	<!--<base href="..">--> <!-- uncomment for keeping the HTML in a subfolder -->
+	<!-- baseElement -->
 	<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
 	<meta http-equiv="Content-type" content="text/html; charset=utf-8" />
 	<meta http-equiv="X-UA-Compatible" content="IE=9" />
@@ -1442,17 +1561,44 @@ else:
 		thisFont = firstDoc.font()  # type: ignore
 		# do not assume woff/woff2: a project only exports the formats
 		# specified in its "Webfont Formats" parameter (if any):
-		activeFontInstances = activeInstancesOfProjectByFormat(firstDoc)
+		projectFormats = projectFileFormats(firstDoc)
+		activeFontInstances = activeInstancesOfProjectByFormat(firstDoc, fileFormats=projectFormats)
+		staticGroups = staticFontSettingGroups(firstDoc.instances, thisFont, projectFormats, fallbackParameterSource=firstDoc)
 		exportPath = firstDoc.exportPath()
 	else:
 		# Frontmost doc is a .glyphs file:
 		thisFont = Glyphs.font  # frontmost font
 		activeFontInstances = activeInstancesOfFontByFormat(thisFont, fileFormats=fileFormats)
+		staticGroups = staticFontSettingGroups(thisFont.instances, thisFont, fileFormats)
 		exportPath = currentWebExportPath()
 
 	familyName = thisFont.familyName
 
-	if not activeFontInstances:
+	# One HTML per exporting family: the single instances as before, plus one per Glyphs 4
+	# Static Font Setting. Every HTML goes into the export path, next to the export folders,
+	# and links into its own one, e.g. Geonom/Geonom-Bold.woff2:
+	if thisFont.filepath:
+		documentName = thisFont.filepath.lastPathComponent().stringByDeletingDotSuffix()
+	else:
+		documentName = familyName
+	exportGroups = []
+	usedHTMLFileNames = []
+	candidates = []
+	if activeFontInstances:
+		candidates.append((familyName, activeFontInstances, f"{documentName} fonttest.html"))
+	for staticFamilyName, staticInstanceInfos in staticGroups:
+		candidates.append((staticFamilyName, staticInstanceInfos, f"{staticFamilyName} fonttest.html"))
+	for groupFamilyName, groupInstanceInfos, htmlFileName in candidates:
+		# the document and a Static Font Setting can carry the same name, so no HTML overwrites another:
+		uniqueHTMLFileName = htmlFileName
+		counter = 1
+		while uniqueHTMLFileName in usedHTMLFileNames:
+			counter += 1
+			uniqueHTMLFileName = htmlFileName.replace(" fonttest.html", f" {counter} fonttest.html")
+		usedHTMLFileNames.append(uniqueHTMLFileName)
+		exportGroups.append((groupFamilyName, groupInstanceInfos, uniqueHTMLFileName))
+
+	if not exportGroups:
 		if Glyphs.versionNumber >= 3:
 			# GLYPHS 3
 			exports = "Exports"
@@ -1466,51 +1612,54 @@ else:
 			OKButton=None,
 		)
 		print("❌ %s: No instances set in Font Info. Aborting." % familyName)
-	else:
-		print("Preparing Test HTML for:")
-		for thisFontInstanceInfo in activeFontInstances:
-			print("  %s" % thisFontInstanceInfo[1])
-
-		optionList = optionListForInstances(activeFontInstances)
-		fontFacesCSS = fontFaces(activeFontInstances)
-		firstFileName = activeFontInstances[0][0]
-		firstFontName = activeFontInstances[0][1]
-
-		replacements = (
-			("familyName", familyName),
-			("nameOfTheFont", firstFontName),
-			("The Quick Brown Fox Jumps Over The Lazy Dog.", allUnicodeEscapesOfFont(thisFont)),
-			("fileName", firstFileName),
-			("		<!-- moreOptions -->\n", optionList),
-			("		<!-- moreFeatures -->\n", featureListForFont(thisFont)),
-			("		<!-- fontFaces -->\n", fontFacesCSS),
-			("<!-- glyphInfoJSON -->", glyphInfoJSONForFont(thisFont)),
-			("<!-- fontFaceJSON -->", fontFacesJSONForInstances(activeFontInstances)),
+	elif not exportPath:
+		Message(
+			title="⚠️ Webfont Test HTML Error",
+			message="Could not determine export path. You need to export webfonts first.",
+			OKButton=None,
 		)
+	else:
+		writtenFileNames = []
+		for groupFamilyName, groupInstanceInfos, htmlFileName in exportGroups:
+			# when all fonts of this HTML are in one export folder, a <base> element supplies
+			# the folder and the links stay relative to it:
+			groupExportFolder = commonExportFolderOf(groupInstanceInfos)
+			if groupExportFolder:
+				groupInstanceInfos = withoutExportFolder(groupInstanceInfos, groupExportFolder)
 
-		htmlContent = replaceSet(htmlContent, replacements)
-		htmlContent = resolveFamilyNamesPlaceholder(htmlContent, thisFont)  # safety net: no {{{familyNames}}} residue anywhere
+			print(f"\nPreparing Test HTML for {groupFamilyName}:")
+			if groupExportFolder:
+				print(f"  \U0001F4C1 {groupExportFolder}")
+			for thisFontInstanceInfo in groupInstanceInfos:
+				print("  %s" % thisFontInstanceInfo[1])
 
-		# Write file to disk:
-		if exportPath:
-			filepath = thisFont.filepath
-			if filepath:
-				filename = filepath.lastPathComponent().stringByDeletingDotSuffix()
+			replacements = (
+				("familyName", groupFamilyName),
+				("nameOfTheFont", groupInstanceInfos[0][1]),
+				("The Quick Brown Fox Jumps Over The Lazy Dog.", allUnicodeEscapesOfFont(thisFont)),
+				("fileName", groupInstanceInfos[0][0]),
+				("		<!-- moreOptions -->\n", optionListForInstances(groupInstanceInfos)),
+				("		<!-- moreFeatures -->\n", featureListForFont(thisFont)),
+				("		<!-- fontFaces -->\n", fontFaces(groupInstanceInfos)),
+				("<!-- glyphInfoJSON -->", glyphInfoJSONForFont(thisFont)),
+				("<!-- fontFaceJSON -->", fontFacesJSONForInstances(groupInstanceInfos)),
+				# last, so that no other replacement runs inside the inserted element:
+				("<!-- baseElement -->", baseElementForExportFolder(groupExportFolder)),
+			)
+
+			thisHTMLContent = replaceSet(htmlContent, replacements)
+			thisHTMLContent = resolveFamilyNamesPlaceholder(thisHTMLContent, thisFont)  # safety net: no {{{familyNames}}} residue anywhere
+
+			# Write file to disk:
+			if saveFileInLocation(content=thisHTMLContent, fileName=htmlFileName, filePath=exportPath):
+				print(f"Successfully wrote {htmlFileName} to disk.")
+				writtenFileNames.append(htmlFileName)
 			else:
-				filename = thisFont.familyName
-			htmlFileName = f"{filename} fonttest.html"
+				print(f"Error writing {htmlFileName} to disk.")
 
-			if saveFileInLocation(content=htmlContent, fileName=htmlFileName, filePath=exportPath):
-				print("Successfully wrote file to disk.")
-				system(f'open "{exportPath}"')
+		if writtenFileNames:
+			system(f'open "{exportPath}"')
+			for htmlFileName in writtenFileNames:
 				# webbrowser.open() can raise UnicodeEncodeError on macOS when the
 				# osascript pipe defaults to ASCII, so open the file via `open` instead:
 				system(f'open "{exportPath}/{htmlFileName}"')
-			else:
-				print("Error writing file to disk.")
-		else:
-			Message(
-				title="⚠️ Webfont Test HTML Error",
-				message="Could not determine export path. You need to export webfonts first.",
-				OKButton=None,
-			)
