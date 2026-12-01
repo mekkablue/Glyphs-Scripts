@@ -22,7 +22,9 @@ from mekkablue.geometry import transform
 
 def intersectionsBetweenPoints(thisLayer, startPoint, endPoint):
 	"""
-	Returns list of intersection NSPoints from startPoint to endPoint.
+	Returns the list of intersections from startPoint to endPoint, as the running Glyphs
+	version hands them over: plain NSPoints in Glyphs 4, NSValues in Glyphs 2 and 3. Both
+	answer .x and .y, so callers read those rather than calling .pointValue().
 	thisLayer ... a glyph layer
 	startPoint, endPoint ... NSPoints
 	"""
@@ -34,7 +36,11 @@ def intersectionsBetweenPoints(thisLayer, startPoint, endPoint):
 	# measure and return tuple:
 	listOfIntersections = cleanLayer.intersectionsBetweenPoints(startPoint, endPoint)
 	if len(listOfIntersections) % 2 == 1:
-		listOfIntersections = cleanLayer.calculateIntersectionsStartPoint_endPoint_decompose_(startPoint, endPoint, True)
+		# an odd count means the measuring line ended inside the outline: measure again, this
+		# time including the components. The wrapper method rather than the
+		# calculateIntersectionsStartPoint_endPoint_decompose_ selector, which takes a different
+		# number of arguments in different Glyphs versions; the wrapper passes the right ones.
+		listOfIntersections = cleanLayer.intersectionsBetweenPoints(startPoint, endPoint, components=True)
 	return listOfIntersections
 
 

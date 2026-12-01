@@ -13,7 +13,10 @@ selectedLayers = thisFont.selectedLayers if thisFont else ()  # active layers of
 
 
 def sliceIntersections(thisLayer, startPoint, endPoint):
-	return thisLayer.calculateIntersectionsStartPoint_endPoint_(startPoint, endPoint)
+	# the wrapper method rather than the calculateIntersectionsStartPoint_endPoint_ selector:
+	# the selector takes a different number of arguments in different Glyphs versions,
+	# the wrapper method passes the right ones in Glyphs 2, 3 and 4 alike
+	return thisLayer.intersectionsBetweenPoints(startPoint, endPoint)
 
 
 def intersectionOnXHeight(thisLayer):
@@ -32,7 +35,9 @@ def intersectionOnXHeight(thisLayer):
 
 	# print("intersectionOnXHeight:", listOfIntersections, originPoint, targetPoint)  # DEBUG
 	if len(listOfIntersections) > 2:  # the first and last entries are the start and end points of the slice
-		rightmostIntersection = listOfIntersections[-2].pointValue()
+		# NSPoint(.x, .y) rather than .pointValue(): Glyphs 4 returns plain NSPoints here, while
+		# Glyphs 2 and 3 return NSValues, for which the Python wrapper defines .x and .y
+		rightmostIntersection = NSPoint(listOfIntersections[-2].x, listOfIntersections[-2].y)
 		return rightmostIntersection
 	else:
 		return None

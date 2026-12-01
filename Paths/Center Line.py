@@ -142,12 +142,14 @@ def segmentNodesAtPoint(layer, point):
 def intersectionsForMeasureRay(segment, layer, t, measureLength):
 	"""
 	Fires a measuring ray perpendicular to segment at parameter t and returns the
-	raw list of intersection NSValue objects with the layer outline.
+	raw list of intersections with the layer outline, as the running Glyphs version
+	hands them over: plain NSPoints in Glyphs 4, NSValues in Glyphs 2 and 3. Both
+	answer .x and .y, so callers read those instead of calling .pointValue().
 
 	The ray points inward (left-hand normal of the segment direction). measureStart
 	is offset one unit from the midpoint so the ray does not self-intersect with the
 	origin segment. measureEnd extends measureLength units in that direction.
-	The list is passed to layer.intersectionsBetweenPoints() and returned as-is;
+	The list comes from layer.intersectionsBetweenPoints() and is returned as-is;
 	the caller is responsible for sorting and interpreting the results.
 	"""
 	middleOfSegment = segment.pointAtTime_(t)
@@ -263,7 +265,7 @@ def bestOpposingSegment(layer, original, hits, t, measureLength, rayOrigin=None)
 		if not candIntersections:
 			return False
 		candMid = seg.pointAtTime_(tRay)
-		candHits = sorted([p.pointValue() for p in candIntersections], key=lambda p: distance(p, candMid))
+		candHits = sorted([NSPoint(p.x, p.y) for p in candIntersections], key=lambda p: distance(p, candMid))
 		for hit in candHits[1:]:
 			hitNodes = segmentNodesAtPoint(layer, hit)
 			if not hitNodes:
@@ -797,9 +799,9 @@ def createCenterLinesForSelectedSegments(layer, t=0.5, inBackground=False, selec
 			middleOfSegment = segment.pointAtTime_(t)
 
 			if intersections and len(intersections) > 2:
-				rayOrigin = intersections[-1].pointValue()
+				rayOrigin = NSPoint(intersections[-1].x, intersections[-1].y)
 				hits = sorted(
-					[i.pointValue() for i in intersections[1:-1]],
+					[NSPoint(i.x, i.y) for i in intersections[1:-1]],
 					key=lambda intersection: distance(intersection, middleOfSegment)
 					)
 				bestHit = bestOpposingSegment(relevantLayer, original=segmentNodes, hits=hits, t=t, measureLength=measureLength, rayOrigin=rayOrigin)
