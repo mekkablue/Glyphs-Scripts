@@ -93,7 +93,7 @@ class smallFigureBuilder(mekkaObject):
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 400
+		windowWidth = 420  # wide enough for the status line next to both buttons
 		windowHeight = 230  # Auto Layout grows the window if the content needs more
 		# no minSize/maxSize: that keeps the window unresizable, and keeps the size limits
 		# out of Auto Layout's way
@@ -161,7 +161,8 @@ class smallFigureBuilder(mekkaObject):
 		# rules below, this makes it take the width it is given instead of demanding one long line
 		self.w.text_0.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
-		# the status line takes the leftover width of its line; the buttons stay as wide as their titles need:
+		# the status line shares the bottom row with the buttons: it takes the leftover width,
+		# the buttons stay as wide as their titles need
 		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 		for button in (self.w.resetButton, self.w.runButton):
@@ -190,15 +191,15 @@ class smallFigureBuilder(mekkaObject):
 				"H:|-inset-[decomposeDefaultFigures]-(>=inset)-|",
 				"H:|-inset-[addFraction]-gap-[composeVulgarFractions]-(>=inset)-|",
 				"H:|-inset-[openTab]-gap-[reuseTab]-(>=inset)-|",
-				"H:|-inset-[status]-inset-|",
-				"H:|-(>=inset)-[resetButton(>=70)]-gap-[runButton(>=70)]-inset-|",
-				"V:|-gap-[text_0(42)]-row-[default]-row-[derive]-row-[currentMasterOnly]-row-[decomposeDefaultFigures]-row-[addFraction]-row-[openTab]-row-[status]-inset-[runButton]-inset-|",
+				"H:|-inset-[status]-gap-[resetButton(>=70)]-gap-[runButton(>=70)]-inset-|",
+				"V:|-gap-[text_0(42)]-row-[default]-row-[derive]-row-[currentMasterOnly]-row-[decomposeDefaultFigures]-row-[addFraction]-row-[openTab]-inset-[runButton]-inset-|",
 				"V:[resetButton]-inset-|",
 				{"view1": self.w.text_2, "attribute1": "width", "view2": self.w.text_1, "attribute2": "width"},
 				{"view1": self.w.text_1, "attribute1": "centerY", "view2": self.w.default, "attribute2": "centerY"},
 				{"view1": self.w.text_2, "attribute1": "centerY", "view2": self.w.derive, "attribute2": "centerY"},
 				{"view1": self.w.composeVulgarFractions, "attribute1": "centerY", "view2": self.w.addFraction, "attribute2": "centerY"},
 				{"view1": self.w.reuseTab, "attribute1": "centerY", "view2": self.w.openTab, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": 15, "gap": 8, "row": 8},
 		)
