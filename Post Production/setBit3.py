@@ -1,61 +1,45 @@
-#!/usr/bin/env python3
-import argparse
+"""
+Sets or clears bits 3 (‘integer scaling’) and 13 (‘ClearType’) of head.flags, with fontTools.
+
+python3 setBit3.py -h                  ... help
+python3 setBit3.py *.ttf               ... set both bits in all TTFs in current dir
+python3 setBit3.py -b 0 -c 1 f.ttf     ... clear bit 3, set bit 13
+"""
+
+from argparse import ArgumentParser
 from fontTools.ttLib import TTFont
 
-def modify_head_flags(font_path, output_path, bit3_value=1, bit13_value=1):
-	with TTFont(font_path) as font:
-		head = font['head']
-		
-		if bit3_value == 1:
-			head.flags |= 1 << 3  # Set bit 3 (value 8)
-		else:
-			head.flags &= ~(1 << 3)  # Clear bit 3
+INTEGER_SCALING_BIT = 3
+CLEARTYPE_BIT = 13
 
-		if bit13_value == 1:
-			head.flags |= 1 << 13  # Set bit 13 (value 8192)
+
+def setHeadFlagBits(font, integerScaling=1, clearType=1):
+	"""Sets (1) or clears (0) the two bits in head.flags."""
+	head = font["head"]
+	for bit, value in ((INTEGER_SCALING_BIT, integerScaling), (CLEARTYPE_BIT, clearType)):
+		if value:
+			head.flags |= 1 << bit
 		else:
-			head.flags &= ~(1 << 13)  # Clear bit 13
-		
-		font.save(output_path)
+			head.flags &= ~(1 << bit)
+
+
+def main():
+	parser = ArgumentParser(description="Modify head.flags bits 3 and 13 in OpenType fonts.")
+	parser.add_argument("fonts", nargs="+", help="Input font files.")
+	parser.add_argument("-b", "--bit3", type=int, choices=[0, 1], default=1, help="Set bit 3 ‘integer scaling’ value (0 or 1, default=1).")
+	parser.add_argument("-c", "--bit13", type=int, choices=[0, 1], default=1, help="Set bit 13 ‘ClearType’ value (0 or 1, default=1).")
+	parser.add_argument("-o", "--output", help="Output file, for a single input font only. Default: overwrite the input file.")
+	args = parser.parse_args()
+	if args.output and len(args.fonts) > 1:
+		parser.error("--output only works with a single input font.")
+
+	for fontPath in args.fonts:
+		font = TTFont(fontPath)
+		setHeadFlagBits(font, args.bit3, args.bit13)
+		outputPath = args.output or fontPath
+		font.save(outputPath)
+		print(f"✅ Updated bit3={args.bit3}, bit13={args.bit13} in {fontPath}" + (f" → {outputPath}" if outputPath != fontPath else ""))
+
 
 if __name__ == "__main__":
-	parser = argparse.ArgumentParser(
-		description='Modify head.flags bits 3 and 13 in OpenType fonts',
-		)
-	parser.add_argument(
-		'fonts',
-		nargs='+',
-		help='input font files',
-		)
-	parser.add_argument(
-		'-b',
-		'--bit3',
-		type=int,
-		choices=[0,1],
-		default=1,
-		help='set bit 3 ‘integer scaling’ value (0 or 1, default=1)',
-		)
-	parser.add_argument(
-		'-c',
-		'--bit13',
-		type=int,
-		choices=[0,1],
-		default=1,
-		help='set bit 13 ‘ClearType’ value (0 or 1, default=1)',
-		)
-	parser.add_argument(
-		'-o',
-		'--output',
-		help='output file (if not specified, will overwrite input file)',
-		)
-	
-	args = parser.parse_args()
-	
-	for font_path in args.fonts:
-		output = args.output or font_path
-		modify_head_flags(font_path, output, args.bit3, args.bit13)
-		if font_path != output:
-			print(f"✅ Updated bit3={args.bit3}, bit13={args.bit13} in {font_path} -> {output}")
-		else:
-			print(f"✅ Updated bit3={args.bit3}, bit13={args.bit13} in {font_path}")
-	print()
+	main()
