@@ -8,10 +8,12 @@ from mekkablue import mekkaObject, UpdateButton, reportFontName, makeWindowResiz
 from GlyphsApp import Glyphs, GSLayer, GSCustomParameter, Message
 from AppKit import (
 	NSAffineTransform,
+	NSColor,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
 	NSLayoutPriorityDefaultHigh,
 	NSLayoutPriorityDefaultLow,
+	NSLayoutPriorityRequired,
 	NSLayoutPriorityWindowSizeStayPut,
 )
 from Foundation import NSMidX
@@ -166,6 +168,15 @@ class Duplexer(mekkaObject):
 		self.w.runButton.setToolTip("Syncs the widths of all masters to the base master.")
 		self.w.setDefaultButton(self.w.runButton)
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Reports what the script is doing and how it ended.")
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		# checkboxes stretch vertically by default; with everything hugging, the window
 		# ends up exactly as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
@@ -179,10 +190,11 @@ class Duplexer(mekkaObject):
 				"H:|-inset-[excludeSpecialGlyphs]-(>=inset)-|",
 				"H:|-inset-[fixMetricsKeys]-(>=inset)-|",
 				"H:|-inset-[addSyncParameter]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=80)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=80)]-inset-|",
 				"V:|-gap-[descriptionText]-row-[base]-row-[allGlyphs]-checkRow-[excludeSpecialGlyphs]-checkRow-[fixMetricsKeys]-checkRow-[addSyncParameter]-inset-[runButton]-inset-|",
 				{"view1": self.w.baseText, "attribute1": "centerY", "view2": self.w.base, "attribute2": "centerY"},
 				{"view1": self.w.baseUpdate, "attribute1": "centerY", "view2": self.w.base, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5},
 		)
@@ -217,6 +229,7 @@ class Duplexer(mekkaObject):
 			self.w.base.set(currentSelection)
 
 	def DuplexerMain(self, sender=None):
+		glyphName = ""
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -225,8 +238,10 @@ class Duplexer(mekkaObject):
 			if not self.SavePreferences():
 				print("⚠️ ‘Duplexer’ could not write preferences.")
 
+			self.setStatus("🛠️ Duplexing…")
 			font = Glyphs.font # frontmost font
 			if font is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 			else:
 				reportName = reportFontName(font)
@@ -234,6 +249,7 @@ class Duplexer(mekkaObject):
 
 				base = self.pref("base")
 				if self.w.base.getItems() != self.masterList():
+					self.setStatus("⚠️ Font mismatch. Update the master menu.")
 					menu = self.w.base.getItems()
 					firstMaster = menu[0] if menu else "no font"
 					firstMaster = firstMaster[firstMaster.find(".")+1:firstMaster.find("‘")].strip()
@@ -273,6 +289,8 @@ class Duplexer(mekkaObject):
 					count = 0
 					tabText = ""
 					for glyph in glyphs:
+						glyphName = glyph.name
+						self.setStatus(f"🔠 {glyphName}")
 						if glyph.name in mixedDict.keys():
 							tabText += f"/{glyph.name}"
 
@@ -319,9 +337,9 @@ class Duplexer(mekkaObject):
 					if font.currentTab:  # update the Edit view, which draws the changed content live
 						font.currentTab.redraw()
 						font.currentTab.reflow()
-					self.w.close()
 
 				print(f"\n✅ Done. Duplexed {count} glyphs.")
+				self.setStatus(f"✅ Duplexed {count} glyphs.")
 
 		except Exception as e:
 			# brings macro window to front and reports error:
@@ -329,5 +347,6 @@ class Duplexer(mekkaObject):
 			print(f"Duplexer Error: {e}")
 			import traceback
 			print(traceback.format_exc())
+			self.setStatus(f"❌ Error at 🔠 {glyphName}" if glyphName else "❌ Error. See Macro Window.")
 
 Duplexer()

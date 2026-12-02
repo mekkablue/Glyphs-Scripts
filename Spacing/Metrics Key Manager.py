@@ -10,6 +10,7 @@ from AppKit import (
 	NSAlert,
 	NSAlertStyleWarning,
 	NSAlertFirstButtonReturn,
+	NSColor,
 	NSEvent,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
@@ -135,6 +136,13 @@ class MetricsKeyManager(mekkaObject):
 		self.w.runButton.setToolTip("Parses the current content of the window and will attempt to set the metrics keys of the respective glyphs in the frontmost font. Hold down your OPTION key to also update glyph metrics right away. Careful, that is hard to undo.")
 		self.w.setDefaultButton(self.w.runButton)
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Reports what the script is doing and how it ended.")
+		# the status line takes the leftover width:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		# labels: right-aligned, same width
 		labelNames = ("LeftMetricsKeysText", "RightMetricsKeysText", "WidthMetricsKeysText")
 		widestLabel = "WidthMetricsKeysText"  # the label with the longest text
@@ -164,7 +172,8 @@ class MetricsKeyManager(mekkaObject):
 				"H:|-inset-[RightMetricsKeysText]-gap-[RightMetricsKeys]-inset-|",
 				"H:|-inset-[WidthMetricsKeysText]-gap-[WidthMetricsKeys]-inset-|",
 				"H:|-inset-[symmetricButton(>=70)]-gap-[symmetricThreshold(40)]-gap-[symmetricThresholdText]-gap-[deleteAllButton(>=70)]-(>=gap)-[resetButton(>=70)]-gap-[scanButton(>=70)]-gap-[runButton(>=70)]-inset-|",
-				"V:|-gap-[LeftMetricsKeys(>=minBoxHeight)]-boxGap-[RightMetricsKeys]-boxGap-[WidthMetricsKeys]-inset-[runButton]-inset-|",
+				"H:|-inset-[status]-inset-|",
+				"V:|-gap-[LeftMetricsKeys(>=minBoxHeight)]-boxGap-[RightMetricsKeys]-boxGap-[WidthMetricsKeys]-row-[status]-row-[runButton]-inset-|",
 				# the three editors always have the same height:
 				{"view1": self.w.RightMetricsKeys, "attribute1": "height", "view2": self.w.LeftMetricsKeys, "attribute2": "height"},
 				{"view1": self.w.WidthMetricsKeys, "attribute1": "height", "view2": self.w.LeftMetricsKeys, "attribute2": "height"},
@@ -180,7 +189,7 @@ class MetricsKeyManager(mekkaObject):
 				{"view1": self.w.resetButton, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				{"view1": self.w.scanButton, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			] + widthRules,
-			metrics={"inset": inset, "gap": 8, "boxGap": 10, "minBoxHeight": 50},
+			metrics={"inset": inset, "gap": 8, "row": 6, "boxGap": 10, "minBoxHeight": 50},
 		)
 
 		makeWindowResizable(self.w, vertical=True)
@@ -265,6 +274,7 @@ class MetricsKeyManager(mekkaObject):
 			font = Glyphs.font
 
 		if font:
+			self.setStatus("🛠️ Extracting metrics keys…")
 			leftDict, rightDict, widthDict = self.font2dicts(font)
 			leftText = self.dict2text(leftDict)
 			rightText = self.dict2text(rightDict)
@@ -273,6 +283,9 @@ class MetricsKeyManager(mekkaObject):
 			self.w.RightMetricsKeys.set(rightText)
 			self.w.WidthMetricsKeys.set(widthText)
 			self.SavePreferences()
+			self.setStatus(f"✅ Extracted keys from {len(font.glyphs)} glyphs.")
+		else:
+			self.setStatus("⚠️ No font open.")
 
 	def dict2text(self, keyDict):
 		keyText = ""
@@ -307,23 +320,37 @@ class MetricsKeyManager(mekkaObject):
 		if not font:
 			font = Glyphs.font
 		if not font:
+			self.setStatus("⚠️ No font open.")
 			Message(title="Metrics Key Manager Error", message="No font open. Metrics keys can only be deleted in the frontmost font.", OKButton=None)
 			return
 
 		if not AskUser():
+			self.setStatus("🤖 Ready. 💬 See tooltips for help.")
 			return
 
 		print("Deleting Metrics Keys...")
-		for g in font.glyphs:
-			g.leftMetricsKey = None
-			g.rightMetricsKey = None
-			g.widthMetricsKey = None
-			for layer in g.layers:
-				layer.leftMetricsKey = None
-				layer.rightMetricsKey = None
-				layer.widthMetricsKey = None
-			print(f"🔤 Deleted metrics keys in: {g.name}")
-		print("✅ Done.")
+		self.setStatus("🛠️ Deleting metrics keys…")
+		glyphName = ""
+		try:
+			for g in font.glyphs:
+				glyphName = g.name
+				self.setStatus(f"🔠 {glyphName}")
+				g.leftMetricsKey = None
+				g.rightMetricsKey = None
+				g.widthMetricsKey = None
+				for layer in g.layers:
+					layer.leftMetricsKey = None
+					layer.rightMetricsKey = None
+					layer.widthMetricsKey = None
+				print(f"🔤 Deleted metrics keys in: {g.name}")
+			print("✅ Done.")
+			self.setStatus(f"✅ Deleted metrics keys in {len(font.glyphs)} glyphs.")
+		except Exception as e:
+			Glyphs.showMacroWindow()
+			print(f"Metrics Key Manager Error: {e}")
+			import traceback
+			print(traceback.format_exc())
+			self.setStatus(f"❌ Error at 🔠 {glyphName}")
 
 	def symmetricGlyphsMissingMetricsKeys(self, sender=None, font=None):
 		threshold = self.prefInt("symmetricThreshold")
@@ -346,11 +373,15 @@ class MetricsKeyManager(mekkaObject):
 
 	def AddMissingSymmetricKeys(self, sender=None):
 		self.SavePreferences()
+		self.setStatus("🛠️ Looking for symmetric glyphs…")
 		symmetricKey = "=|"
 		metricsKeys = "RightMetricsKeys"
 		RightKeysText = self.pref(metricsKeys)
 		rightDict = self.text2dict(RightKeysText)
 		missingGlyphs = self.symmetricGlyphsMissingMetricsKeys()
+		if not Glyphs.font:
+			self.setStatus("⚠️ No font open.")
+			return
 		print("🔠 Missing =|: %s" % ", ".join(missingGlyphs))
 		if symmetricKey not in rightDict.keys():
 			rightDict[symmetricKey] = []
@@ -359,8 +390,10 @@ class MetricsKeyManager(mekkaObject):
 				rightDict[symmetricKey].append(glyphName)
 		Glyphs.defaults[self.domain(metricsKeys)] = self.dict2text(rightDict)
 		self.LoadPreferences()
+		self.setStatus(f"✅ Found {len(missingGlyphs)} symmetric glyphs for =|.")
 
 	def MetricsKeyManagerMain(self, sender):
+		glyphName = ""
 		try:
 			# clears macro window log:
 			Glyphs.clearLog()
@@ -372,8 +405,10 @@ class MetricsKeyManager(mekkaObject):
 			# update settings to the latest user input:
 			self.SavePreferences()
 
+			self.setStatus("🛠️ Applying metrics keys…")
 			thisFont = Glyphs.font  # frontmost font
 			if not thisFont:
+				self.setStatus("⚠️ No font open.")
 				Message(title="Metrics Key Manager Error", message="No font open. Metrics keys can only be applied to the frontmost font.", OKButton=None)
 			else:
 				print("Metrics Key Manager Report for %s" % thisFont.familyName)
@@ -420,6 +455,7 @@ class MetricsKeyManager(mekkaObject):
 							glyphNames = thisDict[key]
 							reportGlyphs = []
 							for glyphName in glyphNames:
+								self.setStatus(f"🔠 {glyphName}")
 								glyph = thisFont.glyphs[glyphName]
 								if glyph:
 									if LorR == "Left":
@@ -451,9 +487,12 @@ class MetricsKeyManager(mekkaObject):
 
 					if shouldOpenTabWithAffectedGlyphs:
 						thisFont.newTab("/" + "/".join(affectedGlyphs))
-			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
-				thisFont.currentTab.redraw()
-				thisFont.currentTab.reflow()
+					self.setStatus(f"✅ Set metrics keys in {len(affectedGlyphs)} glyphs.")
+				else:
+					self.setStatus("⚠️ No glyphs changed.")
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
 
 		except Exception as e:
 			# brings macro window to front and reports error:
@@ -461,6 +500,7 @@ class MetricsKeyManager(mekkaObject):
 			print("Metrics Key Manager Error: %s" % e)
 			import traceback
 			print(traceback.format_exc())
+			self.setStatus(f"❌ Error at 🔠 {glyphName}" if glyphName else "❌ Error. See Macro Window.")
 
 
 MetricsKeyManager()
