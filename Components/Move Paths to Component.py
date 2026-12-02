@@ -4,7 +4,7 @@ Moves paths to a separate glyph and insert them as auto-aligned, anchored compon
 """
 
 import vanilla
-from AppKit import NSNotificationCenter, NSPoint, NSTextAlignmentRight, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSNotificationCenter, NSPoint, NSTextAlignmentRight, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 from copy import copy as copy
 from GlyphsApp import Glyphs, GSGlyph, GSComponent, GSPath, GSAnchor, GSUppercase, Message
 from mekkablue import mekkaObject, UpdateButton, makeWindowResizable
@@ -18,6 +18,8 @@ class MovePathstoComponent(mekkaObject):
 		"includeSpecialLayers": 0,
 		"keepBaseComponentPosition": 1,
 	}
+
+	readyText = "🤖 Ready. 💬 See tooltips for help."
 
 	def __init__(self):
 		# Window 'self.w':
@@ -60,8 +62,16 @@ class MovePathstoComponent(mekkaObject):
 		self.w.runButton.setToolTip("Moves the paths into the new glyph and inserts it as a component.")
 		self.w.setDefaultButton(self.w.runButton)
 
-		self.w.warningText = vanilla.TextBox("auto", "", sizeStyle="small", selectable=True)
-		self.w.warningText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status = vanilla.TextBox("auto", self.readyText, sizeStyle="small", selectable=True)
+		self.w.status.setToolTip("Shows warnings (e.g. if the component glyph already exists), progress and the result.")
+		nsStatus = self.w.status.getNSTextField()
+		nsStatus.setTextColor_(NSColor.tertiaryLabelColor())
+		nsStatus.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsStatus.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsRunButton = self.w.runButton.getNSButton()
+		nsRunButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		nsRunButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# checkboxes stretch vertically by default; with everything hugging, the window
 		# ends up exactly as tall as the content
@@ -82,13 +92,13 @@ class MovePathstoComponent(mekkaObject):
 				"H:|-inset-[anchorText]-gap-[anchor]-gap-[anchorUpdateButton]-inset-|",
 				"H:|-inset-[includeSpecialLayers]-(>=inset)-|",
 				"H:|-inset-[keepBaseComponentPosition]-(>=inset)-|",
-				"H:|-inset-[warningText]-(>=gap)-[runButton(>=70)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
 				"V:|-inset-[descriptionText]-headlineGap-[name]-row-[anchor]-sectionGap-[includeSpecialLayers]-checkRow-[keepBaseComponentPosition]-inset-[runButton]-inset-|",
 				{"view1": self.w.nameText, "attribute1": "centerY", "view2": self.w.name, "attribute2": "centerY"},
 				{"view1": self.w.nameUpdateButton, "attribute1": "centerY", "view2": self.w.name, "attribute2": "centerY"},
 				{"view1": self.w.anchorText, "attribute1": "centerY", "view2": self.w.anchor, "attribute2": "centerY"},
 				{"view1": self.w.anchorUpdateButton, "attribute1": "centerY", "view2": self.w.anchor, "attribute2": "centerY"},
-				{"view1": self.w.warningText, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				{"view1": self.w.anchorText, "attribute1": "width", "view2": self.w.nameText, "attribute2": "width"},
 			],
 			metrics={"inset": inset, "gap": 8, "row": 6, "headlineGap": 10, "sectionGap": 12, "checkRow": 5},
@@ -108,14 +118,14 @@ class MovePathstoComponent(mekkaObject):
 		glyphName = self.w.name.get()
 		if Glyphs.font is None:
 			self.w.runButton.enable(False)
-			self.w.warningText.set("")
+			self.w.status.set(self.readyText)
 			return True
 		glyphExistsInFont = Glyphs.font.glyphs[glyphName]
 		self.w.runButton.enable(not glyphExistsInFont)
 		if glyphExistsInFont:
-			self.w.warningText.set(f"⚠️ {glyphName} already exists")
+			self.w.status.set(f"⚠️ {glyphName} already exists")
 		else:
-			self.w.warningText.set("")
+			self.w.status.set(self.readyText)
 		return True
 
 	def updateAnchors(self, sender=None):
@@ -180,11 +190,13 @@ class MovePathstoComponent(mekkaObject):
 
 			# update settings to the latest user input:
 			self.SavePreferences()
+			self.setStatus("🛠️ Making composite…")
 
 			thisFont = Glyphs.font  # frontmost font
 			glyphName = None
 			componentNames = []
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
 			else:
@@ -197,13 +209,16 @@ class MovePathstoComponent(mekkaObject):
 
 				# determine current glyph:
 				if not thisFont.selectedLayers:
+					self.setStatus("⚠️ No glyph selected.")
 					Message(title="Error: No Glyph", message="The script requires a selected glyph. Best to open a glyph in Edit view.", OKButton="Oops")
 					print("🚫 No glyph selected. Aborting.\nDone.")
 					return
 
 				thisGlyph = thisFont.selectedLayers[0].parent
 				glyphName = thisGlyph.name
+				self.setStatus(f"🔠 {glyphName}")
 				if not thisGlyph.layers[0].paths:
+					self.setStatus(f"⚠️ No paths in {glyphName}.")
 					Message(
 						title="Error: No Paths in Glyph",
 						message="The glyph ‘%s’ seems to have no paths. So the script has nothing to turn into a component." % glyphName,
@@ -237,6 +252,7 @@ class MovePathstoComponent(mekkaObject):
 
 				# create new comp glyph:
 				print("🔠 Creating %s..." % newCompName)
+				self.setStatus(f"🔠 {newCompName}")
 				newGlyph = GSGlyph()
 				newGlyph.name = newCompName
 				newGlyph.export = False
@@ -364,6 +380,7 @@ class MovePathstoComponent(mekkaObject):
 
 			# Final report:
 			if glyphName:
+				self.setStatus(f"✅ Turned {glyphName} into a composite.")
 				print("✅ Turned %s into a pure composite of %s." % (
 					glyphName,
 					" and ".join(componentNames),
@@ -373,6 +390,7 @@ class MovePathstoComponent(mekkaObject):
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
+			self.setStatus(f"❌ Error at 🔠 {glyphName}. See Macro Window." if glyphName else "❌ Error. See Macro Window.")
 			print("Move Paths to Component Error: %s" % e)
 			import traceback
 			print(traceback.format_exc())

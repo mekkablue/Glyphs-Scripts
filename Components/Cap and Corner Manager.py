@@ -6,7 +6,7 @@ Batch-edit settings for cap, corner, brush or segment components throughout all 
 import vanilla
 from mekkablue import mekkaObject, UpdateButton, SteppingEditText, decimalFormatter, makeWindowResizable
 from GlyphsApp import Glyphs, Message, CORNER, CAP
-from AppKit import NSLayoutConstraintOrientationVertical, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultLow, NSLayoutPriorityWindowSizeStayPut
 
 # alignment constants:
 LEFT = 0  # bit 0
@@ -106,6 +106,14 @@ class CapAndCornerManager(mekkaObject):
 		self.w.runButton.setToolTip("Applies the checked settings to all instances of the component, and opens a tab with the affected glyphs.")
 		self.w.setDefaultButton(self.w.runButton)
 
+		# status line on its own row above the button, because the window is narrow; it can never widen the window:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.setToolTip("Shows progress (the glyph being checked) and the result.")
+		nsStatus = self.w.status.getNSTextField()
+		nsStatus.setTextColor_(NSColor.tertiaryLabelColor())
+		nsStatus.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsStatus.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		# checkboxes stretch vertically by default; hug so the window is as tall as its content
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
@@ -117,8 +125,9 @@ class CapAndCornerManager(mekkaObject):
 				"H:|-inset-[shouldAlign]-gap-[alignment]-inset-|",
 				"H:|-inset-[shouldFit]-gap-[fit]-inset-|",
 				"H:|-inset-[shouldScale]-gap-[scaleH(50)]-gap-[scaleV(50)]-gap-[resetScale(20)]-(>=inset)-|",
+				"H:|-inset-[status]-inset-|",
 				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
-				"V:|-gap-[descriptionText]-row-[componentName]-row-[alignment]-row-[fit]-row-[scaleH]-inset-[runButton]-inset-|",
+				"V:|-gap-[descriptionText]-row-[componentName]-row-[alignment]-row-[fit]-row-[scaleH]-inset-[status]-row-[runButton]-inset-|",
 				{"view1": self.w.updateComponentNames, "attribute1": "centerY", "view2": self.w.componentName, "attribute2": "centerY"},
 				{"view1": self.w.shouldAlign, "attribute1": "centerY", "view2": self.w.alignment, "attribute2": "centerY"},
 				{"view1": self.w.shouldFit, "attribute1": "centerY", "view2": self.w.fit, "attribute2": "centerY"},
@@ -179,12 +188,14 @@ class CapAndCornerManager(mekkaObject):
 		self.w.runButton.enable(enableApply)
 
 	def CapAndCornerManagerMain(self, sender=None):
+		lastGlyphName = None
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
 
 			# update settings to the latest user input:
 			self.SavePreferences()
+			self.setStatus("🛠️ Checking glyphs…")
 
 			# read prefs:
 			componentName = self.pref("componentName").strip()
@@ -201,6 +212,7 @@ class CapAndCornerManager(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and try again.", OKButton=None)
 			else:
 				filePath = thisFont.filepath
@@ -214,10 +226,14 @@ class CapAndCornerManager(mekkaObject):
 				print()
 
 				tabText = ""
+				affectedCount = 0
 				for thisGlyph in thisFont.glyphs:
 					if thisGlyph.category == "Corner":
 						continue
 						# skip special components themselves
+
+					lastGlyphName = thisGlyph.name
+					self.setStatus(f"🔠 {lastGlyphName}")
 
 					glyphIsAffected = False
 					for thisLayer in thisGlyph.layers:
@@ -257,8 +273,10 @@ class CapAndCornerManager(mekkaObject):
 					if glyphIsAffected:
 						print(f"🔠 made changes in {thisGlyph.name}")
 						tabText += f"/{thisGlyph.name}"
+						affectedCount += 1
 
 				if not tabText:
+					self.setStatus("✅ No changes necessary.")
 					print("No changes necessary.")
 					Message(
 						title=f"No changes in {fontName}",
@@ -267,12 +285,14 @@ class CapAndCornerManager(mekkaObject):
 					)
 				else:
 					thisFont.newTab("Affected glyphs:\n" + tabText)
+					self.setStatus(f"✅ Changed {affectedCount} glyph{'' if affectedCount == 1 else 's'}.")
 
 			print("\n✅ Done.")
 
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
+			self.setStatus(f"❌ Error at 🔠 {lastGlyphName}. See Macro Window." if lastGlyphName else "❌ Error. See Macro Window.")
 			print(f"Cap and Corner Manager Error: {e}")
 			import traceback
 			print(traceback.format_exc())
