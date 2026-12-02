@@ -9,7 +9,7 @@ from GlyphsApp import Glyphs, GSLayer, GSComponent, Message
 from mekkablue import mekkaObject, newGlyphWithName, SteppingEditText, integerFormatter, makeWindowResizable
 from mekkablue.geometry import transform, offsetLayer
 from Foundation import NSPoint
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutConstraintOrientationVertical, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutPriorityDefaultLow, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutConstraintOrientationVertical, NSLayoutPriorityWindowSizeStayPut
 
 
 def roundLayerCoordinates(thisLayer):
@@ -40,8 +40,10 @@ def roundLayerCoordinates(thisLayer):
 
 
 def createGlyph(
-	thisFont, glyphName, pathData, scaleFactor=1.0, rotation=0, overwrite=False, fill=True, stroke=50, sidebearing=50, closePath=True, belowBase=0.1, setMetricsKeys=True
+	thisFont, glyphName, pathData, scaleFactor=1.0, rotation=0, overwrite=False, fill=True, stroke=50, sidebearing=50, closePath=True, belowBase=0.1, setMetricsKeys=True, statusLine=None
 ):
+	if statusLine:
+		statusLine(f"🔠 {glyphName}")
 	glyph = None
 	if thisFont.glyphs[glyphName]:
 		if overwrite:
@@ -587,6 +589,12 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 		self.w.reuseTab = vanilla.CheckBox("auto", "Reuse current tab", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.reuseTab.setToolTip("If set, will reuse the frontmost Edit tab, rather than open a new one. Only opens a new tab if no Edit tab is active.")
 
+		self.w.status = vanilla.TextBox("auto", "\U0001f916 Ready. \U0001f4ac See tooltips for help.", sizeStyle='small')
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows the glyph being built, and how the last build ended.")
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Build", callback=self.BuildCirclesSquaresTrianglesMain)
 		self.w.runButton.setToolTip("Builds the checked glyphs in the frontmost font.")
@@ -639,6 +647,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 				"H:|-inset-[propellor]-gap-[viewdataSquare]-(>=inset)-|",
 				"H:|-inset-[servicemarkTel]-gap-[careofCadauna]-(>=inset)-|",
 				"H:|-inset-[line]-inset-|",
+				"H:|-inset-[status]-inset-|",
 				"H:|-inset-[strokeText]-gap-[stroke]-gap-[heightText]-gap-[height]-inset-|",
 				"H:|-inset-[sidebearingText]-gap-[sidebearing]-gap-[belowBaseText]-gap-[belowBase]-inset-|",
 				"H:|-inset-[disrespectItalicAngle]-(>=inset)-|",
@@ -646,7 +655,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 				"H:|-inset-[openTab]-gap-[reuseTab]-(>=inset)-|",
 				"H:|-inset-[uncheckAllButton(>=70)]-gap-[checkAllButton(>=70)]-(>=gap)-[runButton(>=70)]-inset-|",
 				# one vertical chain per column; equal row heights keep the rows aligned
-				"V:|-gap-[descriptionText]-row-[whiteTriangles]-row-[blackArrowheads]-row-[whiteShapes]-row-[whiteLargeSquare]-row-[propellor]-row-[servicemarkTel]-gap-[line(1)]-gap-[stroke]-row-[sidebearing]-row-[disrespectItalicAngle]-row-[overwriteExistingGlyphs]-row-[openTab]-inset-[runButton]-inset-|",
+				"V:|-gap-[descriptionText]-row-[whiteTriangles]-row-[blackArrowheads]-row-[whiteShapes]-row-[whiteLargeSquare]-row-[propellor]-row-[servicemarkTel]-gap-[line(1)]-gap-[stroke]-row-[sidebearing]-row-[disrespectItalicAngle]-row-[overwriteExistingGlyphs]-row-[openTab]-inset-[status]-row-[runButton]-inset-|",
 				"V:[descriptionText]-row-[blackTriangles]-row-[black3DArrowheads]-row-[blackShapes]-row-[blackLargeSquare]-row-[viewdataSquare]-row-[careofCadauna]",
 				"V:[uncheckAllButton]-inset-|",
 				"V:[checkAllButton]-inset-|",
@@ -705,8 +714,10 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("\u26a0\ufe0f No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 			else:
+				self.setStatus("\U0001f6e0\ufe0f Building symbols\u2026")
 				print(f"Build Rare Symbols Report for {thisFont.familyName}")
 				if thisFont.filepath:
 					print(thisFont.filepath)
@@ -776,6 +787,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 							thisFont,
 							glyphName,
 							trianglePath,
+							statusLine=self.setStatus,
 							scaleFactor=0.95,
 							rotation=rotation,
 							overwrite=overwriteExistingGlyphs,
@@ -813,6 +825,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 							thisFont,
 							glyphName,
 							trianglePath,
+							statusLine=self.setStatus,
 							scaleFactor=0.95,
 							rotation=rotation,
 							overwrite=overwriteExistingGlyphs,
@@ -849,6 +862,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 							thisFont,
 							glyphName,
 							arrowheadPath,
+							statusLine=self.setStatus,
 							scaleFactor=0.95,
 							rotation=rotation,
 							overwrite=overwriteExistingGlyphs,
@@ -885,6 +899,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 							thisFont,
 							glyphName,
 							arrowhead3DPath,
+							statusLine=self.setStatus,
 							scaleFactor=0.95,
 							rotation=rotation,
 							overwrite=overwriteExistingGlyphs,
@@ -905,6 +920,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 							thisFont,
 							glyphName,
 							shapePath,
+							statusLine=self.setStatus,
 							scaleFactor=shapeScale,
 							overwrite=overwriteExistingGlyphs,
 							fill=False,
@@ -925,6 +941,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 							thisFont,
 							glyphName,
 							shapePath,
+							statusLine=self.setStatus,
 							scaleFactor=shapeScale,
 							overwrite=overwriteExistingGlyphs,
 							fill=True,
@@ -940,6 +957,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 						thisFont,
 						glyphName,
 						squarePath,
+						statusLine=self.setStatus,
 						scaleFactor=1.2,
 						overwrite=overwriteExistingGlyphs,
 						fill=False,
@@ -956,6 +974,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 						thisFont,
 						glyphName,
 						squarePath,
+						statusLine=self.setStatus,
 						scaleFactor=1.2,
 						overwrite=overwriteExistingGlyphs,
 						fill=True,
@@ -995,6 +1014,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 							thisFont,
 							glyphName,
 							path,
+							statusLine=self.setStatus,
 							scaleFactor=scale,
 							overwrite=overwriteExistingGlyphs,
 							fill=False,
@@ -1012,6 +1032,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 						thisFont,
 						glyphName,
 						viewdataSquarePath,
+						statusLine=self.setStatus,
 						scaleFactor=1.0,
 						overwrite=overwriteExistingGlyphs,
 						fill=False,
@@ -1044,6 +1065,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 							thisFont.disableUpdateInterface()
 							try:
 								for newGlyphName, letters in glyphsToBuild.items():
+									self.setStatus(f"\U0001f520 {newGlyphName}")
 									newGlyph = thisFont.glyphs[newGlyphName]
 									if not newGlyph:
 										newGlyph = newGlyphWithName(newGlyphName)
@@ -1091,6 +1113,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 								thisFont.enableUpdateInterface()
 
 				if careofCadauna:
+					self.setStatus("\U0001f520 careof, cadauna")
 					thisFont.disableUpdateInterface()
 					try:
 						processedGlyphs.extend(buildCareofCadauna(thisFont, overwrite=overwriteExistingGlyphs))
@@ -1106,6 +1129,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 					f"Build Rare Symbols: (re)created {len(processedGlyphs)} glyph{'' if len(processedGlyphs) == 1 else 's'}. Details in Macro Window.",
 				)
 				print("\nDone.")
+				self.setStatus(f"\u2705 (Re)created {len(processedGlyphs)} glyph{'' if len(processedGlyphs) == 1 else 's'}.")
 
 				if openTab and processedGlyphs:
 					tabText = "/" + "/".join(processedGlyphs)
@@ -1117,6 +1141,7 @@ class BuildCirclesSquaresTriangles(mekkaObject):
 
 		except Exception as e:
 			# brings macro window to front and reports error:
+			self.setStatus("\u274c Error. See Macro Window.")
 			Glyphs.showMacroWindow()
 			print(f"Build Rare Symbols Error: {e}")
 			print(traceback.format_exc())

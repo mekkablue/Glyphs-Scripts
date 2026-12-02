@@ -5,6 +5,7 @@ Builds the asterisk from rotated components of _part.asterisk (a trapezoid ray w
 
 import vanilla
 from AppKit import (
+	NSColor,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
 	NSLayoutPriorityDefaultHigh,
@@ -64,7 +65,7 @@ class BuildAsterisk(mekkaObject):
 	}
 
 	def __init__(self):
-		windowWidth = 360
+		windowWidth = 400  # wide enough for the status line next to the buttons
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),
@@ -97,8 +98,19 @@ class BuildAsterisk(mekkaObject):
 		self.w.redrawButton = vanilla.Button("auto", "Redraw", callback=self.redraw)
 		self.w.redrawButton.setToolTip("Recomposes the asterisk. Use this after you have edited _part.asterisk or moved its #connect anchor.")
 		self.w.buildButton = vanilla.Button("auto", "Build", callback=self.build)
-		self.w.buildButton.setToolTip("Updates the asterisk with the current values and closes this window.")
+		self.w.buildButton.setToolTip("Updates the asterisk with the current values and shows a notification. The window stays open.")
 		self.w.setDefaultButton(self.w.buildButton)
+
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows which master the script is composing, and how the last update ended.")
+		# the status line takes the leftover width and truncates instead of widening the window:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		# the buttons stay as wide as their titles need:
+		for button in (self.w.redrawButton, self.w.buildButton):
+			button.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			button.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# the description wraps: it takes the width it is given instead of demanding one long line
 		self.w.descriptionText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(
@@ -119,7 +131,7 @@ class BuildAsterisk(mekkaObject):
 			"H:|-inset-[raysLabel]-gap-[rays(60)]-(>=inset)-|",
 			"H:|-inset-[inclinationLabel]-gap-[inclination(60)]-gap-[inclinationText]-(>=inset)-|",
 			"H:|-inset-[buttAgainstLabel]-gap-[buttAgainst]-gap-[glyphName(90)]-inset-|",
-			"H:|-(>=inset)-[redrawButton(>=70)]-gap-[buildButton(>=70)]-inset-|",
+			"H:|-inset-[status]-gap-[redrawButton(>=70)]-gap-[buildButton(>=70)]-inset-|",
 			"V:|-inset-[descriptionText(42)]-row-[rays]-row-[inclination]-row-[buttAgainst]-inset-[buildButton]-inset-|",
 			{"view1": self.w.inclinationLabel, "attribute1": "width", "view2": self.w.raysLabel, "attribute2": "width"},
 			{"view1": self.w.buttAgainstLabel, "attribute1": "width", "view2": self.w.raysLabel, "attribute2": "width"},
@@ -130,7 +142,7 @@ class BuildAsterisk(mekkaObject):
 			self.w.rays: (self.w.raysLabel, ),
 			self.w.inclination: (self.w.inclinationLabel, self.w.inclinationText),
 			self.w.buttAgainst: (self.w.buttAgainstLabel, self.w.glyphName),
-			self.w.buildButton: (self.w.redrawButton, ),
+			self.w.buildButton: (self.w.redrawButton, self.w.status),
 		}
 		for field, others in rowFields.items():
 			for other in others:
@@ -165,7 +177,6 @@ class BuildAsterisk(mekkaObject):
 	def build(self, sender=None):
 		self.compose(Glyphs.font, report=True)
 		Glyphs.showNotification("Build asterisk", "Asterisk built. Details in Macro Window.")
-		self.w.close()
 
 	def settings(self):
 		"""Returns (rays, inclination) from the UI, or None while the fields hold no valid numbers."""
@@ -250,10 +261,24 @@ class BuildAsterisk(mekkaObject):
 			print("\t💾 Backed up previous %s of master %s in background" % (asteriskName, master.name))
 
 	def compose(self, font, report=False):
+		"""Recomposes the asterisk in all masters at once, and reports a crash in the status line."""
+		self.lastItem = ""
+		try:
+			self.composeMasters(font, report)
+		except Exception as error:
+			self.setStatus(f"❌ Error at 🔠 {self.lastItem}" if self.lastItem else "❌ Error.")
+			Glyphs.showMacroWindow()
+			print(f"Build asterisk Error: {error}")
+			import traceback
+			print(traceback.format_exc())
+
+	def composeMasters(self, font, report=False):
 		"""Recomposes the asterisk in all masters at once. If any master cannot be done, none is touched, so the masters stay in sync."""
 		values = self.settings()
 		if values is None:
+			self.setStatus("⚠️ Enter a whole number of rays (1 or more) and a valid inclination.")
 			return
+		self.setStatus("🛠️ Composing asterisk…")
 		rays, inclination = values
 		asteriskGlyph = font.glyphs[asteriskName]
 		partGlyph = font.glyphs[partName]
@@ -264,6 +289,8 @@ class BuildAsterisk(mekkaObject):
 		placements = []
 		problems = []
 		for master in font.masters:
+			self.lastItem = master.name
+			self.setStatus(f"🔠 {master.name}")
 			anchor = partGlyph.layers[master.id].anchors[connectAnchorName]
 			capHeight = metricPosition(font, master, GSMetricsTypeCapHeight)
 			buttHeight = self.buttHeight(font, master)
@@ -275,6 +302,7 @@ class BuildAsterisk(mekkaObject):
 				offsetY = buttHeight - capHeight
 				placements.append((master, offsetY, NSPoint(anchor.position.x, anchor.position.y + offsetY)))
 		if problems:
+			self.setStatus(f"⚠️ Nothing changed: {problems[0]}" + (f" (+{len(problems) - 1} more)" if len(problems) > 1 else ""))
 			if report:
 				for problem in problems:
 					print("\t⚠️ %s" % problem)
@@ -285,6 +313,8 @@ class BuildAsterisk(mekkaObject):
 		asteriskGlyph.leftMetricsKey = "=50"
 		asteriskGlyph.rightMetricsKey = "=|"
 		for master, offsetY, center in placements:
+			self.lastItem = master.name
+			self.setStatus(f"🔠 {master.name}")
 			layer = asteriskGlyph.layers[master.id]
 			layer.shapes = None
 			for rayIndex in range(rays):
@@ -300,6 +330,7 @@ class BuildAsterisk(mekkaObject):
 				print("\t✅ %s: %i rays around (%i, %i)" % (master.name, rays, center.x, center.y))
 		if font.currentTab:
 			font.currentTab.redraw()
+		self.setStatus(f"✅ Composed {rays} rays in {len(placements)} masters.")
 
 
 font = Glyphs.font
