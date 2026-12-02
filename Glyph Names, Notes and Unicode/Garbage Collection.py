@@ -80,7 +80,7 @@ class GarbageCollection(mekkaObject):
 		self.w.removeLocalGuides.setToolTip("Deletes blue guides.")
 
 		self.w.removeGlobalGuides = vanilla.CheckBox("auto", "Remove all global (red) guides 🔴 in font", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.removeGlobalGuides.setToolTip("Deletes red guides.")
+		self.w.removeGlobalGuides.setToolTip("Deletes red guides.\n\nGlobal guides belong to the masters, not to glyphs, so this option is greyed out when the scope is selected glyphs. With a current-master scope, only the current master is cleaned.")
 
 		self.w.removeGlyphNotes = vanilla.CheckBox("auto", "Remove all glyph notes in font", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.removeGlyphNotes.setToolTip("Deletes glyph notes as entered in list view or through the Glyph Note Palette (plug-in).")
@@ -111,7 +111,7 @@ class GarbageCollection(mekkaObject):
 		self.w.userDataFont = vanilla.CheckBox("auto", "font", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.userDataMasters = vanilla.CheckBox("auto", "masters", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.userDataInstances = vanilla.CheckBox("auto", "instances", value=False, callback=self.SavePreferences, sizeStyle='small')
-		tooltip = "Remove userData from the font, its masters, and/or instances.\n\n⚠️ Attention: the font/masters/instances options do NOT respect the ‘Scope’ setting above (except that they are applied to all open fonts if the scope says so)."
+		tooltip = "Remove userData from the font, its masters, and/or instances.\n\nThese belong to the font, not to glyphs, so the three options are greyed out when the scope is selected glyphs.\n\n⚠️ Attention: they do NOT respect the master part of the ‘Scope’ setting above (except that they are applied to all open fonts if the scope says so)."
 		self.w.userDataText.setToolTip(tooltip)
 		self.w.userDataFont.setToolTip(tooltip)
 		self.w.userDataMasters.setToolTip(tooltip)
@@ -209,6 +209,7 @@ class GarbageCollection(mekkaObject):
 	def changeTitle(self, uiItem, toString):
 		fromStrings = (
 			"in current master",
+			"in selected glyphs",
 			"in fontss",  # just in case
 			"in fonts",
 			"in font",
@@ -250,6 +251,8 @@ class GarbageCollection(mekkaObject):
 		allFonts, allGlyphs, allMasters = scopeFlags(self.pref("scope"), withMasters=True)
 		if not allMasters:
 			toString = "in current master"
+		elif not allGlyphs:
+			toString = "in selected glyphs"
 		else:
 			toString = "in font%s" % ("s" if allFonts else "")
 
@@ -257,7 +260,14 @@ class GarbageCollection(mekkaObject):
 			uiItem = self.w.__getattribute__(uiItemName)
 			self.changeTitle(uiItem, toString)
 
-		anyUserDataOn = self.pref("userDataGlyphs") or self.pref("userDataLayers") or self.pref("userDataInstances") or self.pref("userDataMasters") or self.pref("userDataFont")
+		# global guides and the userData of font, masters and instances belong to the font,
+		# not to glyphs, so they are not possible if the scope is selected glyphs only:
+		for uiItemName in ("removeGlobalGuides", "userDataFont", "userDataMasters", "userDataInstances"):
+			self.w.__getattribute__(uiItemName).enable(allGlyphs)
+
+		anyUserDataOn = self.pref("userDataGlyphs") or self.pref("userDataLayers")
+		if allGlyphs:
+			anyUserDataOn = anyUserDataOn or self.pref("userDataInstances") or self.pref("userDataMasters") or self.pref("userDataFont")
 		self.w.userDataKeys.enable(anyUserDataOn)
 
 	def log(self, msg):
@@ -418,14 +428,14 @@ class GarbageCollection(mekkaObject):
 						layerDeletionCountFont += layerDeletionCount
 
 				# Remove global guides:
-				if self.pref("removeGlobalGuides"):
+				if allGlyphs and self.pref("removeGlobalGuides"):
 					self.log("📏 Removing global guides ...")
 					for thisMaster in thisFont.masters:
 						if thisMaster == thisFont.selectedFontMaster or not currentMasterOnly:
 							clearGuides(thisMaster)
 
 				# Remove User Data (font level):
-				if self.pref("userDataFont"):
+				if allGlyphs and self.pref("userDataFont"):
 					self.log("🧑🏽‍💻📄 Cleaning font.userData")
 					if thisFont.userData:
 						keysToRemove = [k for k in thisFont.userData.keys() if self.shouldBeRemoved(k, userDataKeys)]
@@ -442,7 +452,7 @@ class GarbageCollection(mekkaObject):
 								thisFont.removeUserDataForKey_(keyToRemove)
 
 				# Remove User Data (master levels):
-				if self.pref("userDataMasters"):
+				if allGlyphs and self.pref("userDataMasters"):
 					for thisMaster in thisFont.masters:
 						self.log(f"🧑🏽‍💻Ⓜ️ Cleaning master.userData: {thisMaster.name}")
 						if thisMaster.userData:
@@ -459,7 +469,7 @@ class GarbageCollection(mekkaObject):
 									thisMaster.removeUserDataForKey_(keyToRemove)
 
 				# Remove User Data (instance levels):
-				if self.pref("userDataInstances"):
+				if allGlyphs and self.pref("userDataInstances"):
 					for thisInstance in thisFont.instances:
 						self.log(f"🧑🏽‍💻ℹ️ Cleaning instance.userData: {thisInstance.name}")
 						if thisInstance.userData:
