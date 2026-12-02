@@ -1,6 +1,6 @@
 # MenuTitle: New Tab with Small Paths
 __doc__ = """
-Finds small paths (smaller than a user-definable threshold) in the selected glyphs, all glyphs of the frontmost font, or all glyphs of all open fonts (see Scope), and opens a new tab with affected glyphs.
+Finds small paths (smaller than a user-definable threshold) in the current master or all masters of the selected glyphs or of all glyphs of the frontmost font, or in all masters of all glyphs of all open fonts (see Scope), and opens a new tab with affected glyphs.
 """
 
 import math
@@ -25,7 +25,7 @@ class FindSmallPaths(mekkaObject):
 		"areaSlider": 0.1,
 		"deleteThemRightAway": 0,
 		"afterOverlapRemoval": 1,
-		"scope": 1,
+		"scope": 3,
 	}
 
 	def __init__(self):
@@ -60,9 +60,9 @@ class FindSmallPaths(mekkaObject):
 		self.w.deleteThemRightAway.setToolTip("Deletes the small paths immediately instead of only opening a tab. Cannot be combined with the option below.")
 		self.w.afterOverlapRemoval = vanilla.CheckBox("auto", "After Decomposition and Overlap Removal (slower)", value=True, callback=self.CheckBoxUpdate, sizeStyle='small')
 		self.w.afterOverlapRemoval.setToolTip("Measures path areas after decomposing components and removing overlaps, on a temporary copy of each layer. Cannot be combined with deleting right away.")
-		tooltipText = "Which glyphs to check: the glyphs currently selected in the frontmost font, all glyphs of the frontmost font, or all glyphs of all open fonts."
+		tooltipText = "Which layers of which glyphs to check: the current master (with its special layers) or all masters of the selected glyphs, of all glyphs in the frontmost font, or (last entry) all masters of all glyphs in all open fonts."
 		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle='small', selectable=True)
-		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=False), callback=self.SavePreferences, sizeStyle='small')
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=True), callback=self.SavePreferences, sizeStyle='small')
 		self.w.textScope.setToolTip(tooltipText)
 		self.w.scope.setToolTip(tooltipText)
 
@@ -232,7 +232,7 @@ class FindSmallPaths(mekkaObject):
 				)
 
 			else:
-				allFonts, allGlyphs, _ = scopeFlags(self.prefInt("scope"))
+				allFonts, allGlyphs, allMasters = scopeFlags(self.prefInt("scope"), withMasters=True)
 				fontsToLookAt = fontsInScope(allFonts)
 
 				Glyphs.clearLog()
@@ -251,6 +251,7 @@ class FindSmallPaths(mekkaObject):
 					print("Path: %s" % (fontFileName(thisFont, fullPath=True)))
 
 					glyphsToCheck = glyphsInScope(thisFont, allGlyphs)
+					currentMasterID = thisFont.selectedFontMaster.id
 					numOfGlyphs = max(len(glyphsToCheck), 1)
 					layersWithSmallPaths = []
 
@@ -260,7 +261,7 @@ class FindSmallPaths(mekkaObject):
 							continue
 
 						for thisLayer in thisGlyph.layers:
-							if thisLayer.paths and (thisLayer.isMasterLayer or thisLayer.isSpecialLayer):
+							if thisLayer.paths and (thisLayer.isMasterLayer or thisLayer.isSpecialLayer) and (allMasters or thisLayer.associatedMasterId == currentMasterID):
 								lastItem = "%s, layer '%s'" % (thisGlyph.name, thisLayer.name)
 								self.setStatus("🔠 %s" % lastItem)
 								if overlapsShouldBeRemovedFirst:
