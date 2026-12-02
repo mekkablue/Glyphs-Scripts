@@ -1,13 +1,13 @@
 # MenuTitle: Find Close Encounters of Orthogonal Line Segments
 __doc__ = """
-Goes through all vertical and horizontal line segments, and finds pairs that are close, but do not align completely.
+Goes through all vertical and horizontal line segments in the selected glyphs, all glyphs of the frontmost font, or all glyphs of all open fonts (see Scope), and finds pairs that are close, but do not align completely.
 """
 
 import vanilla
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSTextAlignmentRight, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 from Foundation import NSPoint
 from GlyphsApp import Glyphs, GSGuide, Message
-from mekkablue import mekkaObject, reportFontName, SteppingEditText, decimalFormatter, makeWindowResizable
+from mekkablue import mekkaObject, fontFileName, SteppingEditText, decimalFormatter, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 from mekkablue.geometry import angle
 
 
@@ -20,13 +20,13 @@ class FindCloseEncounters(mekkaObject):
 		"excludeGlyphs": True,
 		"excludeGlyphsContaining": ".ornm, .dnom, .numr, superior, inferior, .blackCircled, apple, BlackIndex",
 		"reuseTab": True,
-		"allFonts": False,
+		"scope": 1,
 	}
 	markerEmoji = "😰"
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 440
+		windowWidth = 480
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
@@ -57,20 +57,42 @@ class FindCloseEncounters(mekkaObject):
 		self.w.excludeGlyphsContaining = vanilla.EditText("auto", self.prefDict["excludeGlyphsContaining"], callback=self.SavePreferences, sizeStyle='small')
 		self.w.excludeGlyphsContaining.setToolTip(tooltipText)
 
-		self.w.allFonts = vanilla.CheckBox("auto", "Include ⚠️ ALL fonts", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.allFonts.setToolTip("Checks all open fonts instead of only the frontmost one.")
+		tooltipText = "Which glyphs to check: the glyphs currently selected in the frontmost font, all glyphs of the frontmost font, or all glyphs of all open fonts (slow for large fonts)."
+		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle='small', selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=False, warn=(2, )), callback=self.SavePreferences, sizeStyle='small')
+		self.w.textScope.setToolTip(tooltipText)
+		self.w.scope.setToolTip(tooltipText)
+
 		self.w.reuseTab = vanilla.CheckBox("auto", "Reuse current tab for report", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.reuseTab.setToolTip("Shows the report in the current tab instead of opening a new tab.")
+
+		# Status line:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows the progress and the result of the run.")
+		nsStatus = self.w.status.getNSTextField()
+		nsStatus.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsStatus.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Find", callback=self.FindCloseEncountersMain)
 		self.w.runButton.setToolTip("Finds close but not aligning orthogonal line segments and reports them in a tab.")
 		self.w.setDefaultButton(self.w.runButton)
+		nsRunButton = self.w.runButton.getNSButton()
+		nsRunButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		nsRunButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# checkboxes stretch vertically by default; with everything hugging, the window
 		# ends up exactly as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
+
+		# the labels are right-aligned and share one width (see the width rule), so both controls start at the same x:
+		for label in (self.w.thresholdText, self.w.textScope):
+			nsLabel = label.getNSTextField()
+			nsLabel.setAlignment_(NSTextAlignmentRight)
+			nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# the checkbox hugs its title, the field behind it takes the leftover width:
 		self.w.excludeGlyphs.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
@@ -80,15 +102,21 @@ class FindCloseEncounters(mekkaObject):
 			[
 				"H:|-inset-[descriptionText]-inset-|",
 				"H:|-inset-[thresholdText]-gap-[threshold(50)]-(>=inset)-|",
-				"H:|-inset-[includeComposites]-(>=inset)-|",
-				"H:|-inset-[includeNonExporting]-(>=inset)-|",
-				"H:|-inset-[excludeGlyphs]-gap-[excludeGlyphsContaining]-inset-|",
-				"H:|-inset-[allFonts]-(>=inset)-|",
+				"H:|-inset-[textScope]-gap-[scope]-inset-|",
+				"H:[includeComposites]-(>=inset)-|",
+				"H:[includeNonExporting]-(>=inset)-|",
+				"H:[excludeGlyphs]-gap-[excludeGlyphsContaining]-inset-|",
 				"H:|-inset-[reuseTab]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
-				"V:|-inset-[descriptionText]-row-[threshold]-row-[includeComposites]-stackRow-[includeNonExporting]-stackRow-[excludeGlyphsContaining]-stackRow-[allFonts]-stackRow-[reuseTab]-inset-[runButton]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
+				"V:|-inset-[descriptionText]-row-[threshold]-row-[scope]-row-[includeComposites]-stackRow-[includeNonExporting]-stackRow-[excludeGlyphsContaining]-stackRow-[reuseTab]-inset-[runButton]-inset-|",
 				{"view1": self.w.thresholdText, "attribute1": "centerY", "view2": self.w.threshold, "attribute2": "centerY"},
+				{"view1": self.w.textScope, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+				{"view1": self.w.textScope, "attribute1": "width", "view2": self.w.thresholdText, "attribute2": "width"},
+				{"view1": self.w.includeComposites, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
+				{"view1": self.w.includeNonExporting, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
+				{"view1": self.w.excludeGlyphs, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
 				{"view1": self.w.excludeGlyphs, "attribute1": "centerY", "view2": self.w.excludeGlyphsContaining, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "gap": 8, "row": 8, "stackRow": 8},
 		)
@@ -107,6 +135,7 @@ class FindCloseEncounters(mekkaObject):
 		self.w.runButton.enable(abs(self.prefFloat("threshold")) > 0)
 
 	def FindCloseEncountersMain(self, sender=None):
+		lastItem = "start"
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -121,24 +150,29 @@ class FindCloseEncounters(mekkaObject):
 			excludeGlyphs = self.pref("excludeGlyphs")
 			excludeGlyphsContaining = [particle.strip() for particle in self.pref("excludeGlyphsContaining").split(",") if particle.strip()]
 			reuseTab = self.pref("reuseTab")
-			allFonts = self.pref("allFonts")
+			allFonts, allGlyphs, _ = scopeFlags(self.prefInt("scope"))
 
-			if len(Glyphs.fonts) == 0:
+			theseFonts = fontsInScope(allFonts)
+			if not theseFonts:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
 
-			if allFonts:
-				theseFonts = Glyphs.fonts
-			else:
-				theseFonts = (Glyphs.font, )
+			self.setStatus("🛠️ Processing…")
+			totalLayers = 0
+			checkedGlyphs = 0
+			affectedFonts = 0
 
 			for thisFont in theseFonts:
-				report = reportFontName(thisFont)
-				print("Find Close Encounters of Orthogonal Line Segments Report for %s" % report)
+				print("Find Close Encounters of Orthogonal Line Segments Report for %s" % fontFileName(thisFont))
 				print()
 
 				collectedLayers = []
-				for g in thisFont.glyphs:
+				for g in glyphsInScope(thisFont, allGlyphs):
+					lastItem = g.name
+					self.setStatus("🔠 %s" % lastItem)
+					checkedGlyphs += 1
+
 					# cleaning up existing guide markers
 					for layer in g.layers:
 						if not layer.isMasterLayer and not layer.isSpecialLayer:
@@ -210,6 +244,8 @@ class FindCloseEncounters(mekkaObject):
 					else:
 						tab = thisFont.newTab()
 					tab.layers = collectedLayers
+					totalLayers += len(collectedLayers)
+					affectedFonts += 1
 				elif len(theseFonts) == 1:
 					Message(
 						title="No close encounters found",
@@ -222,6 +258,18 @@ class FindCloseEncounters(mekkaObject):
 					thisFont.currentTab.redraw()
 					thisFont.currentTab.reflow()
 
+			if totalLayers:
+				self.setStatus("✅ Found %i layer%s with close encounters in %i font%s, checked %i glyph%s." % (
+					totalLayers,
+					"" if totalLayers == 1 else "s",
+					affectedFonts,
+					"" if affectedFonts == 1 else "s",
+					checkedGlyphs,
+					"" if checkedGlyphs == 1 else "s",
+				))
+			else:
+				self.setStatus("✅ No close encounters found in %i glyph%s." % (checkedGlyphs, "" if checkedGlyphs == 1 else "s"))
+
 			self.w.close()  # delete if you want window to stay open
 
 			# Final report:
@@ -232,6 +280,7 @@ class FindCloseEncounters(mekkaObject):
 			print("\nDone.")
 
 		except Exception as e:
+			self.setStatus("❌ Error at %s. Details in Macro Window." % lastItem)
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print(f"Find Close Encounters of Orthogonal Line Segments Error: {e}")
