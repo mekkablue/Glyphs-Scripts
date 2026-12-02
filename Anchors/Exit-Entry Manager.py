@@ -7,6 +7,7 @@ add or remove the # prefix; swap or delete anchors — all from one place.
 
 import vanilla
 from AppKit import (
+	NSColor,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
 	NSLayoutPriorityDefaultHigh,
@@ -61,6 +62,9 @@ class ExitEntryManager(mekkaObject):
 		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=True, warn=(2, 3, 4)), callback=self.SavePreferences, sizeStyle="small")
 		self.w.scopeText.setToolTip(tooltipText)
 		self.w.scope.setToolTip(tooltipText)
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows the progress and the result of the run.")
 		self.w.separator1 = vanilla.HorizontalLine("auto")
 		self.w.separator2 = vanilla.HorizontalLine("auto")
 		self.w.separator3 = vanilla.HorizontalLine("auto")
@@ -99,12 +103,17 @@ class ExitEntryManager(mekkaObject):
 		nsScopeLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
 		nsScopeLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
+		nsStatus = self.w.status.getNSTextField()
+		nsStatus.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsStatus.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		buttonNames = ('insertSideButton', 'insertNodeButton', 'insertPositionalButton', 'addHashButton', 'removeHashButton', 'swapButton', 'removeAnchorButton')
 		rules = [
 			"H:|-inset-[separator1]-inset-|",
 			"H:|-inset-[separator2]-inset-|",
 			"H:|-inset-[separator3]-inset-|",
 			"H:|-inset-[scopeText]-gap-[scope]-inset-|",
+			"H:|-inset-[status]-inset-|",
 			{"view1": self.w.scopeText, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
 		]
 		for rowName in ('insertSide', 'insertNode', 'insertPositional', 'addHash', 'removeHash', 'swap', 'removeAnchor'):
@@ -117,7 +126,7 @@ class ExitEntryManager(mekkaObject):
 			"V:|-gap-[insertSideButton]-row-[insertNodeButton]-row-[insertPositionalButton]-row-[useHashtag]-section-[separator1(1)]-section-"
 			"[addHashButton]-row-[removeHashButton]-section-[separator2(1)]-section-"
 			"[swapButton]-row-[removeAnchorButton]-section-[separator3(1)]-section-"
-			"[assumeBidiLTR]-checkRow-[overwriteExisting]-row-[scope]-inset-|",
+			"[assumeBidiLTR]-checkRow-[overwriteExisting]-row-[scope]-inset-[status]-inset-|",
 		]
 		self.w.addAutoPosSizeRules(rules, metrics={"inset": inset, "gap": 8, "row": 6, "section": 8, "checkRow": 5})
 
@@ -187,7 +196,9 @@ class ExitEntryManager(mekkaObject):
 		# "Insert at selected nodes" only works with an active node selection in the frontmost font, i.e., for the selected glyphs
 		self.w.insertNodeButton.enable(self.prefInt("scope") in (0, 1))
 
-	def setStatus(self, msg):
+	def report(self, msg, prefix="✅"):
+		"""Shows the result in the status line and as a notification."""
+		self.setStatus(f"{prefix} {msg}")
 		Glyphs.showNotification("Exit-Entry Manager", msg)
 
 	def finishFont(self, font):
@@ -200,6 +211,7 @@ class ExitEntryManager(mekkaObject):
 	# ── Insert operations ────────────────────────────────────────────────────────
 
 	def insertAtSidebearings(self, sender=None):
+		self.setStatus("🛠️ Processing…")
 		fonts, allGlyphs, allMasters = self.scopeSettings()
 		overwrite = self.prefBool("overwriteExisting")
 		exitName = self.anchorName("exit")
@@ -214,6 +226,7 @@ class ExitEntryManager(mekkaObject):
 			font.disableUpdateInterface()
 			try:
 				for glyph in glyphs:
+					self.setStatus(f"🔠 {glyph.name}")
 					isLTR = self.isGlyphLTR(glyph)
 					for layer in self.getLayersFromGlyph(glyph, allMasters):
 						xEntry = 0.0 if isLTR else layer.width
@@ -228,15 +241,17 @@ class ExitEntryManager(mekkaObject):
 			finally:
 				self.finishFont(font)
 		if not glyphCount:
-			self.setStatus("No glyphs to process.")
+			self.report("No glyphs to process.", prefix="⚠️")
 			return
-		self.setStatus("Inserted %i anchor%s in %i glyph%s." % (count, "" if count == 1 else "s", glyphCount, "" if glyphCount == 1 else "s"))
+		self.report("Inserted %i anchor%s in %i glyph%s." % (count, "" if count == 1 else "s", glyphCount, "" if glyphCount == 1 else "s"))
 
 	def insertAtSelectedNodes(self, sender=None):
 		# needs the node selection of the frontmost font, so it works on the selected glyphs only; the scope decides about the layers
 		font = Glyphs.font
 		if not font:
+			self.setStatus("⚠️ No font open.")
 			return
+		self.setStatus("🛠️ Processing…")
 		allMasters = scopeFlags(self.prefInt("scope"), withMasters=True)[2]
 
 		overwrite = self.prefBool("overwriteExisting")
@@ -252,6 +267,7 @@ class ExitEntryManager(mekkaObject):
 				glyph = activeLayer.parent
 				if not glyph:
 					continue
+				self.setStatus(f"🔠 {glyph.name}")
 
 				isLTR = self.isGlyphLTR(glyph)
 				selectedNodes = sorted(
@@ -291,9 +307,13 @@ class ExitEntryManager(mekkaObject):
 						count += 1
 		finally:
 			self.finishFont(font)
-		self.setStatus("Inserted %i anchor%s in %i glyph%s." % (count, "" if count == 1 else "s", glyphsProcessed, "" if glyphsProcessed == 1 else "s"))
+		if not glyphsProcessed:
+			self.report("No selected glyph with selected nodes.", prefix="⚠️")
+			return
+		self.report("Inserted %i anchor%s in %i glyph%s." % (count, "" if count == 1 else "s", glyphsProcessed, "" if glyphsProcessed == 1 else "s"))
 
 	def insertForPositionalGlyphs(self, sender=None):
+		self.setStatus("🛠️ Processing…")
 		fonts, allGlyphs, allMasters = self.scopeSettings()
 		overwrite = self.prefBool("overwriteExisting")
 		exitName = self.anchorName("exit")
@@ -309,6 +329,7 @@ class ExitEntryManager(mekkaObject):
 			font.disableUpdateInterface()
 			try:
 				for glyph in glyphs:
+					self.setStatus(f"🔠 {glyph.name}")
 					glyphName = glyph.name
 					isInit = ".init" in glyphName
 					isMedi = ".medi" in glyphName
@@ -347,16 +368,17 @@ class ExitEntryManager(mekkaObject):
 			finally:
 				self.finishFont(font)
 		if not glyphCount:
-			self.setStatus("No glyphs to process.")
+			self.report("No glyphs to process.", prefix="⚠️")
 			return
 		msg = "Inserted %i anchor%s." % (count, "" if count == 1 else "s")
 		if skipped:
 			msg += " Skipped %i non-positional glyph%s." % (skipped, "" if skipped == 1 else "s")
-		self.setStatus(msg)
+		self.report(msg)
 
 	# ── Prefix operations ────────────────────────────────────────────────────────
 
 	def addHashPrefix(self, sender=None):
+		self.setStatus("🛠️ Processing…")
 		fonts, allGlyphs, allMasters = self.scopeSettings()
 		count = 0
 		glyphCount = 0
@@ -367,6 +389,7 @@ class ExitEntryManager(mekkaObject):
 			font.disableUpdateInterface()
 			try:
 				for glyph in glyphs:
+					self.setStatus(f"🔠 {glyph.name}")
 					for layer in self.getLayersFromGlyph(glyph, allMasters):
 						for anchor in layer.anchors:
 							if anchor.name in ("exit", "entry"):
@@ -375,11 +398,12 @@ class ExitEntryManager(mekkaObject):
 			finally:
 				self.finishFont(font)
 		if not glyphCount:
-			self.setStatus("No glyphs to process.")
+			self.report("No glyphs to process.", prefix="⚠️")
 			return
-		self.setStatus("Added # prefix to %i anchor%s." % (count, "" if count == 1 else "s"))
+		self.report("Added # prefix to %i anchor%s." % (count, "" if count == 1 else "s"))
 
 	def removeHashPrefix(self, sender=None):
+		self.setStatus("🛠️ Processing…")
 		fonts, allGlyphs, allMasters = self.scopeSettings()
 		count = 0
 		glyphCount = 0
@@ -390,6 +414,7 @@ class ExitEntryManager(mekkaObject):
 			font.disableUpdateInterface()
 			try:
 				for glyph in glyphs:
+					self.setStatus(f"🔠 {glyph.name}")
 					for layer in self.getLayersFromGlyph(glyph, allMasters):
 						for anchor in layer.anchors:
 							if anchor.name in ("#exit", "#entry"):
@@ -398,13 +423,14 @@ class ExitEntryManager(mekkaObject):
 			finally:
 				self.finishFont(font)
 		if not glyphCount:
-			self.setStatus("No glyphs to process.")
+			self.report("No glyphs to process.", prefix="⚠️")
 			return
-		self.setStatus("Removed # prefix from %i anchor%s." % (count, "" if count == 1 else "s"))
+		self.report("Removed # prefix from %i anchor%s." % (count, "" if count == 1 else "s"))
 
 	# ── Utility operations ───────────────────────────────────────────────────────
 
 	def swapExitEntry(self, sender=None):
+		self.setStatus("🛠️ Processing…")
 		fonts, allGlyphs, allMasters = self.scopeSettings()
 		count = 0
 		glyphCount = 0
@@ -415,6 +441,7 @@ class ExitEntryManager(mekkaObject):
 			font.disableUpdateInterface()
 			try:
 				for glyph in glyphs:
+					self.setStatus(f"🔠 {glyph.name}")
 					for layer in self.getLayersFromGlyph(glyph, allMasters):
 						for prefix in ("", "#"):
 							exitAnchor = layer.anchors["%sexit" % prefix]
@@ -433,11 +460,12 @@ class ExitEntryManager(mekkaObject):
 			finally:
 				self.finishFont(font)
 		if not glyphCount:
-			self.setStatus("No glyphs to process.")
+			self.report("No glyphs to process.", prefix="⚠️")
 			return
-		self.setStatus("Swapped/renamed %i anchor%s." % (count, "" if count == 1 else "s"))
+		self.report("Swapped/renamed %i anchor%s." % (count, "" if count == 1 else "s"))
 
 	def removeAnchors(self, sender=None):
+		self.setStatus("🛠️ Processing…")
 		fonts, allGlyphs, allMasters = self.scopeSettings()
 		targetNames = {"exit", "entry", "#exit", "#entry"}
 		count = 0
@@ -449,6 +477,7 @@ class ExitEntryManager(mekkaObject):
 			font.disableUpdateInterface()
 			try:
 				for glyph in glyphs:
+					self.setStatus(f"🔠 {glyph.name}")
 					for layer in self.getLayersFromGlyph(glyph, allMasters):
 						toRemove = [a for a in layer.anchors if a.name in targetNames]
 						for anchor in toRemove:
@@ -457,9 +486,9 @@ class ExitEntryManager(mekkaObject):
 			finally:
 				self.finishFont(font)
 		if not glyphCount:
-			self.setStatus("No glyphs to process.")
+			self.report("No glyphs to process.", prefix="⚠️")
 			return
-		self.setStatus("Removed %i anchor%s." % (count, "" if count == 1 else "s"))
+		self.report("Removed %i anchor%s." % (count, "" if count == 1 else "s"))
 
 
 ExitEntryManager()
