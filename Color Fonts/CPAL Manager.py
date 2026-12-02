@@ -4,13 +4,14 @@ Manage color palette (CPAL) indices in color layers: for specified color indexes
 """
 
 import vanilla
-from mekkablue import mekkaObject, SteppingEditText, integerFormatter
+from mekkablue import mekkaObject, SteppingEditText, integerFormatter, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope, fontFileName
 from GlyphsApp import Glyphs, Message
 from AppKit import (
 	NSColor,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
 	NSLayoutPriorityDefaultHigh,
+	NSLayoutPriorityDefaultLow,
 	NSLayoutPriorityRequired,
 	NSLayoutPriorityWindowSizeStayPut,
 	NSTextAlignmentRight,
@@ -25,8 +26,7 @@ class CPALManager(mekkaObject):
 		"duplicateToIndex": 1,
 		"changeFromIndex": 0,
 		"changeToIndex": 1,
-		"currentMasterOnly": True,
-		"applyFontWide": False,
+		"scope": 0,
 	}
 
 	def __init__(self):
@@ -36,7 +36,7 @@ class CPALManager(mekkaObject):
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
 			"CPAL Manager",  # window title
-			autosaveName=self.domain("mainwindow")  # stores last window position
+			autosaveName=self.domain("mainwindow")  # stores last window position and width
 		)
 
 		# UI elements:
@@ -49,7 +49,7 @@ class CPALManager(mekkaObject):
 		tooltipText = "Index of color palette layers to remove completely."
 		self.w.removeText.setToolTip(tooltipText)
 		self.w.removeIndex.setToolTip(tooltipText)
-		self.w.removeButton.setToolTip("Removes all layers with the specified color palette index from selected glyphs.")
+		self.w.removeButton.setToolTip("Removes all layers with the specified color palette index from the layers in the scope.")
 
 		# Option 2: Disable color index
 		self.w.disableText = vanilla.TextBox("auto", "Disable color index:", sizeStyle='small', selectable=True)
@@ -99,12 +99,12 @@ class CPALManager(mekkaObject):
 		# Separator
 		self.w.separator = vanilla.HorizontalLine("auto")
 
-		# Checkboxes
-		self.w.currentMasterOnly = vanilla.CheckBox("auto", "Current master only (otherwise all masters)", value=True, callback=self.SavePreferences, sizeStyle='small')
-		self.w.currentMasterOnly.setToolTip("Only process layers in the current master. Unchecked: process all masters.")
-
-		self.w.applyFontWide = vanilla.CheckBox("auto", "⚠️ Apply to ALL glyphs (otherwise selected only)", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.applyFontWide.setToolTip("Process all glyphs in the font. Unchecked: only process selected glyphs.")
+		# Scope
+		tooltipText = "Which layers to process: the current master or all masters, of the selected glyphs, of all glyphs in the frontmost font, or of all glyphs in all open fonts."
+		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle='small', selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=True, warn=(2, 3, 4)), callback=self.SavePreferences, sizeStyle='small')
+		self.w.textScope.setToolTip(tooltipText)
+		self.w.scope.setToolTip(tooltipText)
 
 		# Status line
 		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle='small')
@@ -112,14 +112,19 @@ class CPALManager(mekkaObject):
 		self.w.status.setToolTip("Shows the result of the last action.")
 
 		# labels: right-aligned, same width, hugging their text
-		labelNames = ("removeText", "disableText", "duplicateText", "changeText", "cycleText", "reverseText")
+		labelNames = ("removeText", "disableText", "duplicateText", "changeText", "cycleText", "reverseText", "textScope")
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
 			nsLabel.setAlignment_(NSTextAlignmentRight)
 			nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
 			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
-		# checkboxes stretch vertically by default; hug so the window is as tall as its content
+		# the scope popup takes the leftover width, and its long entries may be truncated in a narrow window
+		nsScope = self.w.scope.getNSPopUpButton()
+		nsScope.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsScope.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
+		# controls stretch vertically by default; hug so the window is as tall as its content
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 
@@ -146,10 +151,9 @@ class CPALManager(mekkaObject):
 				"H:|-inset-[cycleText]-gap-[cycleButton(>=70)]-inset-|",
 				"H:|-inset-[reverseText]-gap-[reverseButton(>=70)]-inset-|",
 				"H:|-inset-[separator]-inset-|",
-				"H:|-inset-[currentMasterOnly]-(>=inset)-|",
-				"H:|-inset-[applyFontWide]-(>=inset)-|",
+				"H:|-inset-[textScope]-gap-[scope]-inset-|",
 				"H:|-inset-[status]-inset-|",
-				"V:|-gap-[removeIndex]-row-[disableIndex]-row-[duplicateFromIndex]-row-[changeFromIndex]-row-[cycleButton]-row-[reverseButton]-inset-[separator(1)]-inset-[currentMasterOnly]-checkRow-[applyFontWide]-inset-[status]-inset-|",
+				"V:|-gap-[removeIndex]-row-[disableIndex]-row-[duplicateFromIndex]-row-[changeFromIndex]-row-[cycleButton]-row-[reverseButton]-inset-[separator(1)]-inset-[scope]-inset-[status]-inset-|",
 				{"view1": self.w.removeText, "attribute1": "centerY", "view2": self.w.removeIndex, "attribute2": "centerY"},
 				{"view1": self.w.removeButton, "attribute1": "centerY", "view2": self.w.removeIndex, "attribute2": "centerY"},
 				{"view1": self.w.disableText, "attribute1": "centerY", "view2": self.w.disableIndex, "attribute2": "centerY"},
@@ -164,9 +168,12 @@ class CPALManager(mekkaObject):
 				{"view1": self.w.changeButton, "attribute1": "centerY", "view2": self.w.changeFromIndex, "attribute2": "centerY"},
 				{"view1": self.w.cycleText, "attribute1": "centerY", "view2": self.w.cycleButton, "attribute2": "centerY"},
 				{"view1": self.w.reverseText, "attribute1": "centerY", "view2": self.w.reverseButton, "attribute2": "centerY"},
+				{"view1": self.w.textScope, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
 			] + widthRules,
-			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5, "arrowGap": 4},
+			metrics={"inset": inset, "gap": 8, "row": 6, "arrowGap": 4},
 		)
+
+		makeWindowResizable(self.w)  # resizable horizontally only
 
 		# Load Settings:
 		self.LoadPreferences()
@@ -175,106 +182,132 @@ class CPALManager(mekkaObject):
 		self.w.open()
 		self.w.makeKey()
 
-	def getGlyphsToProcess(self):
-		"""Returns the list of glyphs to process based on settings."""
-		font = Glyphs.font
-		if not font:
-			return []
-
-		if self.pref("applyFontWide"):
-			return list(font.glyphs)
-		else:
-			return [layer.parent for layer in font.selectedLayers if layer.parent]
-
-	def getLayersFromGlyph(self, glyph):
-		"""Returns layers to process from a glyph based on settings."""
-		if self.pref("currentMasterOnly"):
-			currentMaster = Glyphs.font.selectedFontMaster
-			return list([l for l in glyph.layers if l.associatedMasterId == currentMaster.id])
-		else:
+	def layersOfGlyph(self, glyph, font, allMasters):
+		"""Returns the layers of the glyph to process: of all masters, or of the current master of the font only."""
+		if allMasters:
 			return list(glyph.layers)
+		currentMasterID = font.selectedFontMaster.id
+		return [layer for layer in glyph.layers if layer.associatedMasterId == currentMasterID]
+
+	def runOnScope(self, resultVerb, action):
+		"""
+		Calls action(font, glyphs, allMasters) for every font in the scope, and reports the result.
+		action returns a tuple (number of changed layers, number of changed glyphs).
+		"""
+		self.lastItem = "start"
+		try:
+			self.setStatus("🛠️ Processing …")
+			Glyphs.clearLog()
+			self.SavePreferences()
+			allFonts, allGlyphs, allMasters = scopeFlags(self.pref("scope"), withMasters=True)
+			fonts = fontsInScope(allFonts)
+			if not fonts:
+				self.setStatus("⚠️ No font open.")
+				Message("No font open", "Please open a font first.", OKButton=None)
+				return
+
+			fontsAndGlyphs = [(font, glyphsInScope(font, allGlyphs)) for font in fonts]
+			if not any(glyphs for font, glyphs in fontsAndGlyphs):
+				self.setStatus("⚠️ No glyphs in the scope.")
+				Message("No glyphs to process", "Please select glyphs or choose a scope with all glyphs.", OKButton=None)
+				return
+
+			print("CPAL Manager Report\n")
+			layerCount = 0
+			glyphCount = 0
+			for font, glyphs in fontsAndGlyphs:
+				print(f"📄 {fontFileName(font)}")
+				font.disableUpdateInterface()
+				try:
+					fontLayerCount, fontGlyphCount = action(font, glyphs, allMasters)
+				finally:
+					font.enableUpdateInterface()
+				layerCount += fontLayerCount
+				glyphCount += fontGlyphCount
+				print(f"\t✅ {resultVerb.capitalize()} {fontLayerCount} layer(s) in {fontGlyphCount} glyph(s).")
+				if font.currentTab:  # update the Edit view, which draws the changed content live
+					font.currentTab.redraw()
+					font.currentTab.reflow()
+
+			if layerCount == 0 and resultVerb in ("cycled", "reversed"):
+				self.setStatus("⚠️ No color layers found.")
+			else:
+				self.setStatus(f"✅ {resultVerb.capitalize()} {layerCount} layer(s) in {glyphCount} glyph(s).")
+		except Exception as e:
+			# brings macro window to front and reports error:
+			Glyphs.showMacroWindow()
+			self.setStatus(f"❌ Error at {self.lastItem}. Details in Macro Window.")
+			print(f"CPAL Manager Error: {e}")
+			import traceback
+			print(traceback.format_exc())
 
 	def processLayers(self, operation, fromIndex, toIndex=None):
 		"""
 		Generic method to process layers based on operation type.
-		
+
 		operation: 'remove', 'disable', 'duplicate', or 'change'
 		fromIndex: the color palette index to look for
 		toIndex: the target index (for duplicate and change operations)
 		"""
-		font = Glyphs.font
-		if not font:
-			Message("No font open", "Please open a font first.", OKButton=None)
-			return
-
-		glyphs = self.getGlyphsToProcess()
-		if not glyphs:
-			Message("No glyphs to process", "Please select glyphs or enable ‘Apply font-wide’.", OKButton=None)
-			return
-
-		processedCount = 0
-		glyphCount = 0
-		font.disableUpdateInterface()
-
-		for glyph in glyphs:
-			glyphModified = False
-			layers = self.getLayersFromGlyph(glyph)
-			
-			for i in range(len(layers)-1, -1, -1):
-				layer = layers[i]
-				layerID = layer.layerId
-
-				# Check if layer has color palette attribute
-				colorPalette = layer.attributes.get('colorPalette')
-				if colorPalette is None:
-					continue
-				
-				if colorPalette == fromIndex:
-					if operation == 'remove':
-						# Remove the layer
-						glyph.removeLayerForId_(layerID)
-						processedCount += 1
-						glyphModified = True
-						
-					elif operation == 'disable':
-						# Remove color palette attribute
-						del layer.attributes['colorPalette']
-						layer.name = f"Color {fromIndex} (disabled)"
-						layer.elementDidChange_(1) # force updates the palette view
-						processedCount += 1
-						glyphModified = True
-						
-					elif operation == 'duplicate':
-						# Create a duplicate layer
-						newLayer = layer.copy()
-						newLayer.attributes['colorPalette'] = toIndex
-						glyph.layers.append(newLayer)
-						processedCount += 1
-						glyphModified = True
-						
-					elif operation == 'change':
-						# Change the color palette index
-						layer.attributes['colorPalette'] = toIndex
-						processedCount += 1
-						glyphModified = True
-			
-			if glyphModified:
-				glyphCount += 1
-
-		font.enableUpdateInterface()
-		if font.currentTab:  # update the Edit view, which draws the changed content live
-			font.currentTab.redraw()
-			font.currentTab.reflow()
-		
-		# Report results via status line
 		operationNames = {
 			'remove': 'removed',
 			'disable': 'disabled',
 			'duplicate': 'duplicated',
 			'change': 'changed'
 		}
-		operationName = operationNames.get(operation, 'processed')
-		self.w.status.set(f"✅ {operationName.capitalize()} {processedCount} layer(s) in {glyphCount} glyph(s).")
+
+		def action(font, glyphs, allMasters):
+			processedCount = 0
+			glyphCount = 0
+			for glyph in glyphs:
+				self.lastItem = glyph.name
+				self.setStatus(f"🔠 {glyph.name}")
+				glyphModified = False
+				layers = self.layersOfGlyph(glyph, font, allMasters)
+
+				for i in range(len(layers) - 1, -1, -1):
+					layer = layers[i]
+					layerID = layer.layerId
+
+					# Check if layer has color palette attribute
+					colorPalette = layer.attributes.get('colorPalette')
+					if colorPalette is None:
+						continue
+
+					if colorPalette == fromIndex:
+						if operation == 'remove':
+							# Remove the layer
+							glyph.removeLayerForId_(layerID)
+							processedCount += 1
+							glyphModified = True
+
+						elif operation == 'disable':
+							# Remove color palette attribute
+							del layer.attributes['colorPalette']
+							layer.name = f"Color {fromIndex} (disabled)"
+							layer.elementDidChange_(1)  # force updates the palette view
+							processedCount += 1
+							glyphModified = True
+
+						elif operation == 'duplicate':
+							# Create a duplicate layer
+							newLayer = layer.copy()
+							newLayer.attributes['colorPalette'] = toIndex
+							glyph.layers.append(newLayer)
+							processedCount += 1
+							glyphModified = True
+
+						elif operation == 'change':
+							# Change the color palette index
+							layer.attributes['colorPalette'] = toIndex
+							processedCount += 1
+							glyphModified = True
+
+				if glyphModified:
+					glyphCount += 1
+			return processedCount, glyphCount
+
+		self.runOnScope(operationNames.get(operation, 'processed'), action)
 
 	def removeColorIndex(self, sender=None):
 		"""Remove all layers with the specified color index."""
@@ -296,116 +329,79 @@ class CPALManager(mekkaObject):
 		toIndex = self.prefInt("changeToIndex")
 		self.processLayers('change', fromIndex, toIndex)
 
-	def cycleColorIndexes(self, sender=None):
-		"""Cycle color palette indexes: 0→1, 1→2, 2→3, etc."""
-		font = Glyphs.font
-		if not font:
-			Message("No font open", "Please open a font first.", OKButton=None)
-			return
-
-		glyphs = self.getGlyphsToProcess()
-		if not glyphs:
-			Message("No glyphs to process", "Please select glyphs or enable 'Apply font-wide'.", OKButton=None)
-			return
-
-		# Find max color index
+	def maxColorIndex(self, font, glyphs, allMasters):
+		"""Returns the highest color palette index of the layers to process, or -1 if there is none."""
 		maxIndex = -1
 		for glyph in glyphs:
-			layers = self.getLayersFromGlyph(glyph)
-			for layer in layers:
+			for layer in self.layersOfGlyph(glyph, font, allMasters):
 				colorPalette = layer.attributes.get('colorPalette')
 				if colorPalette is not None and colorPalette > maxIndex:
 					maxIndex = colorPalette
+		return maxIndex
 
-		if maxIndex < 0:
-			self.w.status.set("⚠️ No color layers found.")
-			return
+	def cycleColorIndexes(self, sender=None):
+		"""Cycle color palette indexes: 0→1, 1→2, 2→3, etc."""
 
-		# Cycle: use negative indices as temporary markers to avoid conflicts
-		processedCount = 0
-		glyphCount = 0
-		font.disableUpdateInterface()
+		def action(font, glyphs, allMasters):
+			maxIndex = self.maxColorIndex(font, glyphs, allMasters)
+			if maxIndex < 0:
+				return 0, 0
 
-		for glyph in glyphs:
-			glyphModified = False
-			layers = self.getLayersFromGlyph(glyph)
-			
-			for layer in layers:
-				colorPalette = layer.attributes.get('colorPalette')
-				if colorPalette is not None:
-					# First pass: mark with negative indices
-					newIndex = -((colorPalette + 1) % (maxIndex + 1)) - 1
-					layer.attributes['colorPalette'] = newIndex
-					processedCount += 1
-					glyphModified = True
-			
-			if glyphModified:
-				glyphCount += 1
+			# Cycle: use negative indices as temporary markers to avoid conflicts
+			processedCount = 0
+			glyphCount = 0
+			for glyph in glyphs:
+				self.lastItem = glyph.name
+				self.setStatus(f"🔠 {glyph.name}")
+				glyphModified = False
+				for layer in self.layersOfGlyph(glyph, font, allMasters):
+					colorPalette = layer.attributes.get('colorPalette')
+					if colorPalette is not None:
+						# First pass: mark with negative indices
+						newIndex = -((colorPalette + 1) % (maxIndex + 1)) - 1
+						layer.attributes['colorPalette'] = newIndex
+						processedCount += 1
+						glyphModified = True
 
-		# Second pass: convert negative indices back to positive
-		for glyph in glyphs:
-			layers = self.getLayersFromGlyph(glyph)
-			for layer in layers:
-				colorPalette = layer.attributes.get('colorPalette')
-				if colorPalette is not None and colorPalette < 0:
-					layer.attributes['colorPalette'] = -(colorPalette + 1)
+				if glyphModified:
+					glyphCount += 1
 
-		font.enableUpdateInterface()
-		if font.currentTab:  # update the Edit view, which draws the changed content live
-			font.currentTab.redraw()
-			font.currentTab.reflow()
-		self.w.status.set(f"✅ Cycled {processedCount} layer(s) in {glyphCount} glyph(s).")
+			# Second pass: convert negative indices back to positive
+			for glyph in glyphs:
+				for layer in self.layersOfGlyph(glyph, font, allMasters):
+					colorPalette = layer.attributes.get('colorPalette')
+					if colorPalette is not None and colorPalette < 0:
+						layer.attributes['colorPalette'] = -(colorPalette + 1)
+			return processedCount, glyphCount
+
+		self.runOnScope("cycled", action)
 
 	def reverseColorIndexes(self, sender=None):
 		"""Reverse color palette indexes: 0↔highest, 1↔second-highest, etc."""
-		font = Glyphs.font
-		if not font:
-			Message("No font open", "Please open a font first.", OKButton=None)
-			return
 
-		glyphs = self.getGlyphsToProcess()
-		if not glyphs:
-			Message("No glyphs to process", "Please select glyphs or enable 'Apply font-wide'.", OKButton=None)
-			return
+		def action(font, glyphs, allMasters):
+			maxIndex = self.maxColorIndex(font, glyphs, allMasters)
+			if maxIndex < 0:
+				return 0, 0
 
-		# Find max color index
-		maxIndex = -1
-		for glyph in glyphs:
-			layers = self.getLayersFromGlyph(glyph)
-			for layer in layers:
-				colorPalette = layer.attributes.get('colorPalette')
-				if colorPalette is not None and colorPalette > maxIndex:
-					maxIndex = colorPalette
+			processedCount = 0
+			glyphCount = 0
+			for glyph in glyphs:
+				self.lastItem = glyph.name
+				self.setStatus(f"🔠 {glyph.name}")
+				glyphModified = False
+				for layer in self.layersOfGlyph(glyph, font, allMasters):
+					colorPalette = layer.attributes.get('colorPalette')
+					if colorPalette is not None:
+						layer.attributes['colorPalette'] = maxIndex - colorPalette
+						processedCount += 1
+						glyphModified = True
 
-		if maxIndex < 0:
-			self.w.status.set("⚠️ No color layers found.")
-			return
+				if glyphModified:
+					glyphCount += 1
+			return processedCount, glyphCount
 
-		# Reverse
-		processedCount = 0
-		glyphCount = 0
-		font.disableUpdateInterface()
-
-		for glyph in glyphs:
-			glyphModified = False
-			layers = self.getLayersFromGlyph(glyph)
-			
-			for layer in layers:
-				colorPalette = layer.attributes.get('colorPalette')
-				if colorPalette is not None:
-					newIndex = maxIndex - colorPalette
-					layer.attributes['colorPalette'] = newIndex
-					processedCount += 1
-					glyphModified = True
-			
-			if glyphModified:
-				glyphCount += 1
-
-		font.enableUpdateInterface()
-		if font.currentTab:  # update the Edit view, which draws the changed content live
-			font.currentTab.redraw()
-			font.currentTab.reflow()
-		self.w.status.set(f"✅ Reversed {processedCount} layer(s) in {glyphCount} glyph(s).")
+		self.runOnScope("reversed", action)
 
 
 CPALManager()
