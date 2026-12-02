@@ -170,8 +170,6 @@ class ImportKerningFromFeaFile(mekkaObject):
 
 		self.w.importButton = vanilla.Button("auto", "Import", callback=self.importFeaFileToCurrentMaster)
 		self.w.importButton.setToolTip("Imports the kerning from the chosen .fea file into the current master of the frontmost font.")
-		self.w.closeButton = vanilla.Button("auto", "Close", callback=self.closeWindow)
-		self.w.closeButton.setToolTip("Closes this window.")
 		self.w.setDefaultButton(self.w.importButton)
 
 		for view in self.w.getNSWindow().contentView().subviews():
@@ -182,7 +180,7 @@ class ImportKerningFromFeaFile(mekkaObject):
 		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# buttons in a row with other elements stay as wide as their titles need:
-		for nsButton in (self.w.chooseButton.getNSButton(),):
+		for nsButton in (self.w.chooseButton.getNSButton(), self.w.importButton.getNSButton()):
 			nsButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
 			nsButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
@@ -190,11 +188,10 @@ class ImportKerningFromFeaFile(mekkaObject):
 			[
 				"H:|-inset-[chooseButton]-gap-[filePathText]-inset-|",
 				"H:|-inset-[RTL]-(>=inset)-|",
-				"H:|-inset-[status]-inset-|",
-				"H:|-(>=inset)-[closeButton(>=70)]-gap-[importButton(>=70)]-inset-|",
-				"V:|-inset-[chooseButton]-row-[RTL]-inset-[status]-row-[importButton]-inset-|",
-				"V:[closeButton]-inset-|",
+				"H:|-inset-[status]-gap-[importButton(>=70)]-inset-|",
+				"V:|-inset-[chooseButton]-row-[RTL]-inset-[importButton]-inset-|",
 				{"view1": self.w.chooseButton, "attribute1": "centerY", "view2": self.w.filePathText, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.importButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "gap": 8, "row": 8},
 			)
@@ -284,9 +281,6 @@ class ImportKerningFromFeaFile(mekkaObject):
 			raise
 
 		Glyphs.showNotification("Import Kerning from .fea File", "Done! Details in Macro Window.")
-
-	def closeWindow(self, sender):
-		self.w.close()
 
 
 ImportKerningFromFeaFile()

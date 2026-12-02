@@ -355,8 +355,9 @@ class BatchGrader(mekkaObject):
 			"H:|-inset-[onlyCurrentGlyph]-(>=inset)-|",
 			"H:|-inset-[descriptionText]-inset-|",
 			"H:|-inset-[graderCode]-inset-|",
-			"H:|-inset-[helpButton]-gap-[status]-gap-[resetButton(>=70)]-gap-[runButton(>=70)]-inset-|",
-			"V:|-inset-[grade]-row-[searchFor]-row-[excludeFromInterpolation]-row-[addGradedBraceLayers]-checkRow-[addSyncMetricCustomParameter]-checkRow-[keepCenteredThreshold]-checkRow-[onlyCurrentGlyph]-section-[descriptionText]-gap-[graderCode(>=140)]-inset-[runButton]-inset-|",
+			"H:|-inset-[status]-inset-|",
+			"H:|-inset-[resetButton(>=70)]-gap-[helpButton]-(>=gap)-[runButton(>=70)]-inset-|",
+			"V:|-inset-[grade]-row-[searchFor]-row-[excludeFromInterpolation]-row-[addGradedBraceLayers]-checkRow-[addSyncMetricCustomParameter]-checkRow-[keepCenteredThreshold]-checkRow-[onlyCurrentGlyph]-section-[descriptionText]-gap-[graderCode(>=140)]-inset-[status]-row-[runButton]-inset-|",
 			"V:[resetButton]-inset-|",
 			"V:[helpButton]-inset-|",
 			sameAttribute("width", "searchFor", "grade"),
@@ -375,7 +376,7 @@ class BatchGrader(mekkaObject):
 			sameAttribute("centerY", "ignoreReset", "excludeFromInterpolation"),
 			sameAttribute("centerY", "temporarilySwitchToDefaultInterpolation", "addGradedBraceLayers"),
 			sameAttribute("centerY", "keepCenteredGlyphsCentered", "keepCenteredThreshold"),
-			sameAttribute("centerY", "status", "runButton"),
+			sameAttribute("centerY", "helpButton", "resetButton"),
 		]
 		# the text editor takes the extra height when the window is resized:
 		self.w.graderCode.getNSScrollView().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationVertical)

@@ -268,7 +268,7 @@ class InstanceMaker(mekkaObject):
 		self.w.sample.setToolTip("Preview of the instances that will be inserted. Read-only.")
 		self.w.sample.getNSTextView().setFont_(NSFont.systemFontOfSize_(NSFont.smallSystemFontSize()))
 
-		# status line, bottom left of the button row:
+		# status line, on its own row above the button row (Reset sits at the far left, away from Insert):
 		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
 		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
 		self.w.status.setToolTip("Shows what the script is doing: the instance it is working on, and the result.")
@@ -1129,13 +1129,13 @@ class InstanceMakerV4(mekkaObject):
 		self.w.insertButton.setToolTip("Insert axis particles into the frontmost font.")
 		self.w.setDefaultButton(self.w.insertButton)
 
-		verticalChain += "-sectionGap-[dividerBottom(1)]-inset-[insertButton]-inset-|"
+		verticalChain += "-sectionGap-[dividerBottom(1)]-row-[status]-row-[insertButton]-inset-|"
 		rules += [
 			"H:|-inset-[dividerBottom]-inset-|",
-			"H:|-inset-[status]-gap-[resetButton(>=70)]-gap-[insertButton(>=70)]-inset-|",
+			"H:|-inset-[status]-inset-|",
+			"H:|-inset-[resetButton(>=70)]-(>=gap)-[insertButton(>=70)]-inset-|",
 			verticalChain,
 			"V:[resetButton]-inset-|",
-			{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.insertButton, "attribute2": "centerY"},
 		]
 
 		# checkboxes stretch vertically by default; with everything hugging, the window
