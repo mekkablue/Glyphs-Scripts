@@ -4,7 +4,7 @@ Removes annotations, glyph notes, guides, and node names.
 """
 
 import vanilla
-from mekkablue import mekkaObject, UpdateButton, clearGuides, guidesOf, makeWindowResizable
+from mekkablue import mekkaObject, UpdateButton, clearGuides, guidesOf, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope, fontFileName
 from GlyphsApp import Glyphs
 from AppKit import (
 	NSLayoutConstraintOrientationHorizontal,
@@ -52,9 +52,7 @@ class GarbageCollection(mekkaObject):
 		"userDataGlyphs": 0,
 		"userDataLayers": 0,
 		"userDataKeys": "UFO, fontlab, public",
-		"currentMasterOnly": 0,
-		"selectedGlyphsOnly": 0,
-		"allFonts": 0,
+		"scope": 3,
 		"verbose": 0,
 	}
 
@@ -70,7 +68,7 @@ class GarbageCollection(mekkaObject):
 
 		# UI elements:
 		inset = 15
-		self.w.descriptionText = vanilla.TextBox("auto", "Clean frontmost font", sizeStyle='small', selectable=True)
+		self.w.descriptionText = vanilla.TextBox("auto", "Clean the fonts in the scope", sizeStyle='small', selectable=True)
 
 		self.w.removeNodeNames = vanilla.CheckBox("auto", "Remove all node names 🔥❌👌🏻⛔️🧨 in font", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.removeNodeNames.setToolTip("Deletes node markers, as employed by many mekkablue scripts to mark problematic spots.")
@@ -98,14 +96,11 @@ class GarbageCollection(mekkaObject):
 
 		self.w.line1 = vanilla.HorizontalLine("auto")
 
-		self.w.currentMasterOnly = vanilla.CheckBox("auto", "Limit clean-up to current master only", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.currentMasterOnly.setToolTip("If checked, applies the clean-up to layers of the current font master only. Exception: glyph notes are not master-specific.")
-
-		self.w.selectedGlyphsOnly = vanilla.CheckBox("auto", "Limit clean-up to selected glyphs only", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.selectedGlyphsOnly.setToolTip("If checked, applies the clean-up only to selected glyphs. Otherwise, to all glyphs in the font.")
-
-		self.w.allFonts = vanilla.CheckBox("auto", "⚠️ Apply to ALL open fonts", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.allFonts.setToolTip("If checked, will work on ALL currently open fonts; otherwise only the frontmost font file open.")
+		tooltip = "Which layers of which glyphs of which fonts to clean: the current master or all masters of the selected glyphs, of all glyphs in the frontmost font, or (last entry) all masters of all glyphs in all open fonts. Exception: glyph notes are not master-specific."
+		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle='small', selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=True, warn=(4, )), callback=self.SavePreferences, sizeStyle='small')
+		self.w.textScope.setToolTip(tooltip)
+		self.w.scope.setToolTip(tooltip)
 
 		self.w.verbose = vanilla.CheckBox("auto", "Verbose reporting", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.verbose.setToolTip("Verbose reporting in Macro Window (slow).")
@@ -116,7 +111,7 @@ class GarbageCollection(mekkaObject):
 		self.w.userDataFont = vanilla.CheckBox("auto", "font", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.userDataMasters = vanilla.CheckBox("auto", "masters", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.userDataInstances = vanilla.CheckBox("auto", "instances", value=False, callback=self.SavePreferences, sizeStyle='small')
-		tooltip = "Remove userData from the frontmost font, its masters, and/or instances.\n\n⚠️ Attention: the font/masters/instances options do NOT respect the ‘Limit’ settings above."
+		tooltip = "Remove userData from the font, its masters, and/or instances.\n\n⚠️ Attention: the font/masters/instances options do NOT respect the ‘Scope’ setting above (except that they are applied to all open fonts if the scope says so)."
 		self.w.userDataText.setToolTip(tooltip)
 		self.w.userDataFont.setToolTip(tooltip)
 		self.w.userDataMasters.setToolTip(tooltip)
@@ -124,7 +119,7 @@ class GarbageCollection(mekkaObject):
 
 		self.w.userDataGlyphs = vanilla.CheckBox("auto", "glyphs", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.userDataLayers = vanilla.CheckBox("auto", "layers", value=False, callback=self.SavePreferences, sizeStyle='small')
-		tooltip = "Remove userData from glyphs and/or layers. Will respect the ‘Limit’ settings above."
+		tooltip = "Remove userData from glyphs and/or layers. Will respect the ‘Scope’ setting above."
 		self.w.userDataGlyphs.setToolTip(tooltip)
 		self.w.userDataLayers.setToolTip(tooltip)
 
@@ -144,7 +139,7 @@ class GarbageCollection(mekkaObject):
 
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Clean", callback=self.GarbageCollectionMain)
-		self.w.runButton.setToolTip("Removes the checked items from the frontmost font.")
+		self.w.runButton.setToolTip("Removes the checked items from the fonts, glyphs and masters in the scope.")
 		self.w.setDefaultButton(self.w.runButton)
 
 		# checkboxes stretch vertically by default; with everything hugging, the window
@@ -153,7 +148,7 @@ class GarbageCollection(mekkaObject):
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 
 		# labels are right-aligned, hug their text and share one width:
-		for label in (self.w.userDataText, self.w.userDataKeysText):
+		for label in (self.w.textScope, self.w.userDataText, self.w.userDataKeysText):
 			nsLabel = label.getNSTextField()
 			nsLabel.setAlignment_(NSTextAlignmentRight)
 			nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
@@ -168,14 +163,13 @@ class GarbageCollection(mekkaObject):
 			"removeColors",
 			"clearBackgroundLayers",
 			"removeBackupLayers",
-			"currentMasterOnly",
-			"selectedGlyphsOnly",
 		)
 		rules = ["H:|-inset-[descriptionText]-inset-|"]
 		rules += [f"H:|-inset-[{name}]-(>=inset)-|" for name in checkBoxNames]
 		rules += [
 			"H:|-inset-[line1]-inset-|",
-			"H:|-inset-[allFonts]-gap-[verbose]-(>=inset)-|",
+			"H:|-inset-[textScope]-gap-[scope]-inset-|",
+			"H:[verbose]-(>=inset)-|",
 			"H:|-inset-[line2]-inset-|",
 			"H:|-inset-[userDataText]-gap-[userDataFont]-gap-[userDataMasters]-gap-[userDataInstances]-(>=inset)-|",
 			"H:[userDataGlyphs]-gap-[userDataLayers]-(>=inset)-|",
@@ -185,10 +179,12 @@ class GarbageCollection(mekkaObject):
 			(
 				"V:|-gap-[descriptionText]-row-[removeNodeNames]-checkRow-[removeAnnotations]-checkRow-[removeLocalGuides]-checkRow-[removeGlobalGuides]"
 				"-checkRow-[removeGlyphNotes]-checkRow-[removeColors]-checkRow-[clearBackgroundLayers]-checkRow-[removeBackupLayers]"
-				"-gap-[line1(1)]-gap-[currentMasterOnly]-checkRow-[selectedGlyphsOnly]-checkRow-[allFonts]"
+				"-gap-[line1(1)]-gap-[scope]-row-[verbose]"
 				"-gap-[line2(1)]-gap-[userDataFont]-checkRow-[userDataGlyphs]-row-[userDataKeys]-barGap-[progress(16)]-barGap-[runButton]-inset-|"
 			),
-			{"view1": self.w.verbose, "attribute1": "centerY", "view2": self.w.allFonts, "attribute2": "centerY"},
+			{"view1": self.w.textScope, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+			{"view1": self.w.verbose, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
+			{"view1": self.w.textScope, "attribute1": "width", "view2": self.w.userDataText, "attribute2": "width"},
 			{"view1": self.w.userDataText, "attribute1": "centerY", "view2": self.w.userDataFont, "attribute2": "centerY"},
 			{"view1": self.w.userDataMasters, "attribute1": "centerY", "view2": self.w.userDataFont, "attribute2": "centerY"},
 			{"view1": self.w.userDataInstances, "attribute1": "centerY", "view2": self.w.userDataFont, "attribute2": "centerY"},
@@ -251,12 +247,11 @@ class GarbageCollection(mekkaObject):
 		)
 
 		# change the checkbox titles:
-		if self.pref("currentMasterOnly"):
-			self.w.allFonts.enable(False)
+		allFonts, allGlyphs, allMasters = scopeFlags(self.pref("scope"), withMasters=True)
+		if not allMasters:
 			toString = "in current master"
 		else:
-			self.w.allFonts.enable(True)
-			toString = "in font%s" % ("s" if self.pref("allFonts") else "")
+			toString = "in font%s" % ("s" if allFonts else "")
 
 		for uiItemName in uiItemNames:
 			uiItem = self.w.__getattribute__(uiItemName)
@@ -290,14 +285,11 @@ class GarbageCollection(mekkaObject):
 		self.SavePreferences()
 
 		# find out about what the fonts are:
-		currentMasterOnly = self.pref("currentMasterOnly")
-		allFonts = self.pref("allFonts")
-		if allFonts and not currentMasterOnly:
-			theseFonts = Glyphs.fonts
-		else:
-			theseFonts = (Glyphs.font, )
+		allFonts, allGlyphs, allMasters = scopeFlags(self.pref("scope"), withMasters=True)
+		currentMasterOnly = not allMasters
+		theseFonts = fontsInScope(allFonts)
 
-		if not theseFonts or not theseFonts[0]:
+		if not theseFonts:
 			self.log("❌ No font open.")
 			return
 
@@ -306,15 +298,11 @@ class GarbageCollection(mekkaObject):
 				thisFont.disableUpdateInterface()  # suppresses UI updates in Font View
 
 				print(f"🗑 Garbage Collection Report for {thisFont.familyName}")
-				if thisFont.filepath:
-					print(f"📄 {thisFont.filepath}")
-				else:
+				print(f"📄 {fontFileName(thisFont, fullPath=True)}")
+				if not thisFont.filepath:
 					print("⚠️ file not saved yet")
 
-				if self.pref("selectedGlyphsOnly"):
-					glyphs = [layer.parent for layer in thisFont.selectedLayers]
-				else:
-					glyphs = thisFont.glyphs
+				glyphs = glyphsInScope(thisFont, allGlyphs)
 
 				# query user settings:
 				removeNodeNames = self.pref("removeNodeNames")
