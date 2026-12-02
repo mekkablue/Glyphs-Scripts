@@ -12,20 +12,20 @@ from AppKit import (
 	NSLayoutPriorityDefaultLow,
 	NSLayoutPriorityRequired,
 	NSLayoutPriorityWindowSizeStayPut,
+	NSTextAlignmentRight,
 )
 from Foundation import NSPoint
 from GlyphsApp import Glyphs, Message
-from mekkablue import mekkaObject, UpdateButton, makeWindowResizable
+from mekkablue import mekkaObject, UpdateButton, makeWindowResizable, fontFileName, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 from mekkablue.geometry import italicize
 
 
 class RealignStackingAnchors(mekkaObject):
 	prefDict = {
 		"whichAnchorPairs": "top, bottom",
-		"allGlyphs": 1,
+		"scope": 1,
 		"limitToCombiningMarks": 1,
 		"includeNonExporting": 0,
-		"allFonts": 0,
 	}
 
 	def __init__(self):
@@ -54,17 +54,17 @@ class RealignStackingAnchors(mekkaObject):
 		self.w.resetButton = UpdateButton("auto", callback=self.resetAnchorPairs)
 		self.w.resetButton.setToolTip("Reset the anchor names to ‘top, bottom’.")
 
-		self.w.allGlyphs = vanilla.CheckBox("auto", "Include all glyphs in font (i.e., ignore selection, recommended)", value=True, callback=self.SavePreferences, sizeStyle="small")
-		self.w.allGlyphs.setToolTip("If checked, will ignore the current glyph selection, and process all glyphs in the font, minus the glyphs that are excluded by the following two settings.")
-
-		self.w.limitToCombiningMarks = vanilla.CheckBox("auto", "Limit to combining marks (recommended)", value=True, callback=self.SavePreferences, sizeStyle="small")
-		self.w.limitToCombiningMarks.setToolTip("If checked, among the processed glyphs, will process only glyphs that are categorised as combining marks. Usually this is where you want the realignment if stacking anchors. Uncheck if your accents are not correctly categorised.")
+		scopeTooltip = "Which glyphs to process: the glyphs currently selected in the frontmost font, all glyphs of the frontmost font (recommended), or all glyphs of all open fonts. The two checkboxes below further narrow down the glyphs of the scope."
+		self.w.scopeText = vanilla.TextBox("auto", "Scope", sizeStyle="small", selectable=True)
+		self.w.scopeText.setToolTip(scopeTooltip)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=False, warn=(2, )), callback=self.SavePreferences, sizeStyle="small")
+		self.w.scope.setToolTip(scopeTooltip)
 
 		self.w.includeNonExporting = vanilla.CheckBox("auto", "Include non-exporting glyphs (recommended)", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.includeNonExporting.setToolTip("If checked, will also process glyphs that are set to not export. Otherwise only exporting glyphs.")
 
-		self.w.allFonts = vanilla.CheckBox("auto", "⚠️ Apply to ALL open fonts", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.allFonts.setToolTip("If checked, will apply to ALL fonts currently open in Glyphs. You have been warned.")
+		self.w.limitToCombiningMarks = vanilla.CheckBox("auto", "Limit to combining marks (recommended)", value=True, callback=self.SavePreferences, sizeStyle="small")
+		self.w.limitToCombiningMarks.setToolTip("If checked, among the processed glyphs, will process only glyphs that are categorised as combining marks. Usually this is where you want the realignment if stacking anchors. Uncheck if your accents are not correctly categorised.")
 
 		# Status line and Run Button:
 		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
@@ -84,16 +84,24 @@ class RealignStackingAnchors(mekkaObject):
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 
+		# the label hugs its text, so the popup takes the leftover width:
+		nsLabel = self.w.scopeText.getNSTextField()
+		nsLabel.setAlignment_(NSTextAlignmentRight)
+		nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		self.w.addAutoPosSizeRules(
 			[
 				"H:|-inset-[descriptionText]-inset-|",
 				"H:|-inset-[whichAnchorPairs]-gap-[resetButton(20)]-inset-|",
-				"H:|-inset-[allGlyphs]-(>=inset)-|",
-				"H:|-inset-[limitToCombiningMarks]-(>=inset)-|",
-				"H:|-inset-[includeNonExporting]-(>=inset)-|",
-				"H:|-inset-[allFonts]-(>=inset)-|",
+				"H:|-inset-[scopeText]-gap-[scope]-inset-|",
+				"H:[includeNonExporting]-(>=inset)-|",
+				"H:[limitToCombiningMarks]-(>=inset)-|",
 				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
-				"V:|-gap-[descriptionText(42)]-row-[whichAnchorPairs]-row-[allGlyphs]-checkRow-[limitToCombiningMarks]-checkRow-[includeNonExporting]-checkRow-[allFonts]-inset-[runButton]-inset-|",
+				"V:|-gap-[descriptionText(42)]-row-[whichAnchorPairs]-row-[scope]-row-[includeNonExporting]-checkRow-[limitToCombiningMarks]-inset-[runButton]-inset-|",
+				{"view1": self.w.scopeText, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+				{"view1": self.w.includeNonExporting, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
+				{"view1": self.w.limitToCombiningMarks, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
 				{"view1": self.w.resetButton, "attribute1": "centerY", "view2": self.w.whichAnchorPairs, "attribute2": "centerY"},
 				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
@@ -124,10 +132,9 @@ class RealignStackingAnchors(mekkaObject):
 
 			whichAnchorPairs = self.pref("whichAnchorPairs")
 			anchorPairs = [a.strip() for a in whichAnchorPairs.split(",") if a.strip()]
-			allGlyphs = self.pref("allGlyphs")
+			allFonts, allGlyphs, allMasters = scopeFlags(self.prefInt("scope"), withMasters=False)
 			limitToCombiningMarks = self.pref("limitToCombiningMarks")
 			includeNonExporting = self.pref("includeNonExporting")
-			allFonts = self.pref("allFonts")
 			movedAnchorCount = 0
 			glyphCount = 0
 
@@ -137,27 +144,14 @@ class RealignStackingAnchors(mekkaObject):
 				return
 
 			self.setStatus("🛠️ Processing…")
-			if allFonts:
-				theseFonts = Glyphs.fonts
-			else:
-				theseFonts = (Glyphs.font, )
+			theseFonts = fontsInScope(allFonts)
 
 			for thisFont in theseFonts:
-				fontNameForReport = thisFont.familyName
-				if thisFont.filepath:
-					fontNameForReport = thisFont.filepath.lastPathComponent()
-				print("\n📄 %s" % fontNameForReport)
+				print("\n📄 %s" % fontFileName(thisFont))
 
-				if not allGlyphs:
-					if includeNonExporting:
-						glyphs = [layer.parent for layer in thisFont.selectedLayers]
-					else:
-						glyphs = [layer.parent for layer in thisFont.selectedLayers if layer.parent.export]
-				else:
-					if includeNonExporting:
-						glyphs = thisFont.glyphs
-					else:
-						glyphs = [g for g in thisFont.glyphs if g.export]
+				glyphs = glyphsInScope(thisFont, allGlyphs)
+				if not includeNonExporting:
+					glyphs = [g for g in glyphs if g.export]
 
 				if limitToCombiningMarks:
 					glyphs = [g for g in glyphs if g.category == "Mark" and g.subCategory == "Nonspacing"]

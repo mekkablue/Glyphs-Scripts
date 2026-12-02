@@ -1,32 +1,33 @@
 # MenuTitle: Alignment Manager
 __doc__ = """
-Manage Automatic Alignment for (multiple) selected glyphs.
+Manage Automatic Alignment for the selected glyphs, for all glyphs in the frontmost font, or for all glyphs in all open fonts.
 """
 
 import vanilla
 from GlyphsApp import Glyphs
-from mekkablue import mekkaObject, makeWindowResizable
+from mekkablue import mekkaObject, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope, fontFileName
 from AppKit import (
 	NSColor,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
 	NSLayoutPriorityDefaultHigh,
 	NSLayoutPriorityDefaultLow,
+	NSLayoutPriorityRequired,
 	NSLayoutPriorityWindowSizeStayPut,
+	NSTextAlignmentRight,
 )
 
 
 class AutoAlignmentManager(mekkaObject):
 	prefDict = {
 		# "prefName": defaultValue,
-		"includeAllGlyphs": 0,
-		"includeAllLayers": 1,
+		"scope": 1,
 		"differentiation": 0,
 	}
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 376
+		windowWidth = 420
 		windowHeight = 1  # Auto Layout grows the window to the required size
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
@@ -37,17 +38,19 @@ class AutoAlignmentManager(mekkaObject):
 		# UI elements:
 		inset = 15
 
-		self.w.descriptionText = vanilla.TextBox("auto", "Manage component alignment in selected glyphs:", sizeStyle="small", selectable=True)
+		self.w.descriptionText = vanilla.TextBox("auto", "Manage component alignment in the glyphs of the scope:", sizeStyle="small", selectable=True)
 
-		self.w.includeAllGlyphs = vanilla.CheckBox("auto", "⚠️ Apply to ALL glyphs in font, i.e., ignore glyph selection", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.includeAllGlyphs.setToolTip("No matter what your glyph selection is, will enable/disable component alignment for ALL glyphs in the font.")
-
-		self.w.includeAllLayers = vanilla.CheckBox("auto", "Include all masters and special layers (recommended)", value=True, callback=self.SavePreferences, sizeStyle="small")
-		self.w.includeAllLayers.setToolTip("If enabled, will enable/disable automatic alignment not only for the currently selected masters/layers, but for ALL master layers, brace layers and bracket layers of selected glyphs. Will still ignore backup layers (the ones with a timestamp in their names).")
+		tooltipText = "Which glyphs and layers to enable/disable component alignment for: the current master or all masters, special layers included (brace and bracket layers, but not backup layers with a timestamp), of the selected glyphs, of all glyphs in the frontmost font, or of all glyphs in all open fonts."
+		self.w.scopeText = vanilla.TextBox("auto", "Scope", sizeStyle="small", selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=True, warn=(2, 3, 4)), sizeStyle="small", callback=self.SavePreferences)
+		self.w.scopeText.setToolTip(tooltipText)
+		self.w.scope.setToolTip(tooltipText)
 
 		self.w.differentiationText = vanilla.TextBox("auto", "Differentiate", sizeStyle="small", selectable=True)
 		self.w.differentiation = vanilla.PopUpButton("auto", ("Treat all components equally", "Ignore first component", "Only apply to first component"), sizeStyle="small", callback=self.SavePreferences)
-		self.w.differentiation.setToolTip("You can choose to exclude the first component (usually the base letter) from toggling auto-alignment. This can be useful if you want to keep the diacritic marks aligned to the base, but still move the base. Or if you want to keep the base letter aligned, and place the marks freely.")
+		tooltipText = "You can choose to exclude the first component (usually the base letter) from toggling auto-alignment. This can be useful if you want to keep the diacritic marks aligned to the base, but still move the base. Or if you want to keep the base letter aligned, and place the marks freely."
+		self.w.differentiationText.setToolTip(tooltipText)
+		self.w.differentiation.setToolTip(tooltipText)
 
 		self.w.alignVertical = vanilla.SquareButton("auto", "↕", sizeStyle="small", callback=self.AutoAlignmentManagerMain)
 		self.w.alignVertical.setToolTip("Vertical align: aligns the component, but makes it shiftable in the italic angle.")
@@ -61,7 +64,7 @@ class AutoAlignmentManager(mekkaObject):
 		self.w.disableButton = vanilla.Button("auto", "🚫 Disable", callback=self.AutoAlignmentManagerMain)
 		self.w.disableButton.setToolTip("Disables automatic alignment with the current span and settings.")
 		self.w.rotateButton = vanilla.Button("auto", "🔄 Rotate", callback=self.rotateComponents)
-		self.w.rotateButton.setToolTip("Moves the last component into first place. Useful if you quickly want to fix component order without leaving the script UI.")
+		self.w.rotateButton.setToolTip("Moves the last component into first place in the selected glyphs of the frontmost font. Useful if you quickly want to fix component order without leaving the script UI. Only available for the scopes with selected glyphs.")
 
 		# Status line:
 		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
@@ -71,8 +74,12 @@ class AutoAlignmentManager(mekkaObject):
 		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
-		# a label next to a flexible control hugs its text, so the control gets the leftover width:
-		self.w.differentiationText.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		# labels are right-aligned, hug their text and share one width, so both popups start at the same x and take the leftover width:
+		for label in (self.w.scopeText, self.w.differentiationText):
+			nsLabel = label.getNSTextField()
+			nsLabel.setAlignment_(NSTextAlignmentRight)
+			nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# checkboxes and square buttons do not resist vertical stretching by default; with
 		# every control hugging vertically and no flexible gap in the chain, the window ends
@@ -84,17 +91,18 @@ class AutoAlignmentManager(mekkaObject):
 		self.w.addAutoPosSizeRules(
 			[
 				"H:|-inset-[descriptionText]-inset-|",
-				"H:|-inset-[includeAllGlyphs]-inset-|",
-				"H:|-inset-[includeAllLayers]-inset-|",
-				"H:|-inset-[differentiationText]-[differentiation]-inset-|",
+				"H:|-inset-[scopeText]-gap-[scope]-inset-|",
+				"H:|-inset-[differentiationText]-gap-[differentiation]-inset-|",
 				"H:|-inset-[alignVertical(20)]-gap-[alignFull(20)]-gap-[alignmentTypeText]-inset-|",
 				"H:|-inset-[rotateButton(>=70)]-(>=gap)-[disableButton(>=70)]-gap-[enableButton(>=70)]-inset-|",
 				"H:|-inset-[status]-inset-|",
-				"V:|-gap-[descriptionText]-line-[includeAllGlyphs]-line-[includeAllLayers]-line-[differentiation]-line-[alignVertical(18)]-inset-[status]-gap-[enableButton]-inset-|",
+				"V:|-gap-[descriptionText]-line-[scope]-line-[differentiation]-line-[alignVertical(18)]-inset-[status]-gap-[enableButton]-inset-|",
 				"V:[alignFull(18)]",
 				"V:[rotateButton]-inset-|",
 				"V:[disableButton]-inset-|",
 				# labels ride along with the control they belong to:
+				{"view1": self.w.scopeText, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+				{"view1": self.w.differentiationText, "attribute1": "width", "view2": self.w.scopeText, "attribute2": "width"},
 				{"view1": self.w.differentiationText, "attribute1": "centerY", "view2": self.w.differentiation, "attribute2": "centerY"},
 				{"view1": self.w.alignFull, "attribute1": "centerY", "view2": self.w.alignVertical, "attribute2": "centerY"},
 				{"view1": self.w.alignmentTypeText, "attribute1": "centerY", "view2": self.w.alignVertical, "attribute2": "centerY"},
@@ -113,7 +121,8 @@ class AutoAlignmentManager(mekkaObject):
 		self.updateUI()
 
 	def updateUI(self, sender=None):
-		self.w.rotateButton.enable(not self.w.includeAllGlyphs.get())
+		# rotating works on the selected glyphs of the frontmost font only:
+		self.w.rotateButton.enable(self.prefInt("scope") in (0, 1))
 
 	def rotateComponents(self, sender=None):
 		thisFont = Glyphs.font  # frontmost font
@@ -167,28 +176,28 @@ class AutoAlignmentManager(mekkaObject):
 			# update settings to the latest user input:
 			self.SavePreferences()
 
-			thisFont = Glyphs.font  # frontmost font
+			allFonts, allGlyphs, allMasters = scopeFlags(self.prefInt("scope"), withMasters=True)
+			isQuickChange = sender == self.w.alignVertical or sender == self.w.alignFull
 			Glyphs.clearLog()
-			print(f"Auto Alignment Manager Report for {thisFont.familyName}")
-			if thisFont.filepath:
-				print(thisFont.filepath)
-			else:
-				print("⚠️ File not saved yet.")
-			print()
+			print("Auto Alignment Manager Report\n")
 
-			includeAllLayers = self.pref("includeAllLayers")
-			componentDifferentiation = self.pref("differentiation")
-			currentMasterID = thisFont.selectedFontMaster.id
+			componentDifferentiation = self.prefInt("differentiation")
 			self.setStatus("🛠️ Processing…")
 			changedCount = 0
 
-			if sender == self.w.alignVertical or sender == self.w.alignFull:
+			if isQuickChange:
+				# works on the selected components of the frontmost font only, the scope decides about the masters:
+				thisFont = Glyphs.font
+				if not thisFont or not thisFont.selectedLayers:
+					self.setStatus("⚠️ No glyph selected.")
+					return
+				print(f"📄 {fontFileName(thisFont)}")
 				alignmentType = 1
 				if sender == self.w.alignVertical:
 					alignmentType = 3
 				selectedLayer = thisFont.selectedLayers[0]
 				selectionDoesNotCount = not selectedLayer.selection
-				if includeAllLayers:
+				if allMasters:
 					compIndexes = []
 					for i, c in enumerate(selectedLayer.components):
 						if c.selected or selectionDoesNotCount:
@@ -200,44 +209,41 @@ class AutoAlignmentManager(mekkaObject):
 								for index in compIndexes:
 									layer.components[index].alignment = alignmentType
 									changedCount += 1
-									# print("index", index, "alignmentType", alignmentType)  # DEBUG
 				else:
 					for c in selectedLayer.components:
 						if c.selected:
 							c.alignment = alignmentType
 							changedCount += 1
 			else:
-				if includeAllLayers:
-					if self.pref("includeAllGlyphs"):
-						selectedGlyphs = thisFont.glyphs
+				for thisFont in fontsInScope(allFonts):
+					print(f"📄 {fontFileName(thisFont)}")
+					if allMasters:
+						for thisGlyph in glyphsInScope(thisFont, allGlyphs):
+							currentGlyphName = thisGlyph.name
+							self.setStatus(f"🔠 {thisGlyph.name}")
+							print(f"\tProcessing: {thisGlyph.name}")
+							for thisLayer in thisGlyph.layers:
+								if thisLayer.isMasterLayer or thisLayer.isSpecialLayer:
+									if not self.enableOrDisableLayer(thisLayer, differentiation=componentDifferentiation, sender=sender):
+										print("⚠️ Error setting alignment.")
+									else:
+										changedCount += 1
 					else:
-						selectedGlyphs = [layer.parent for layer in thisFont.selectedLayers]
-
-					for thisGlyph in selectedGlyphs:
-						currentGlyphName = thisGlyph.name
-						self.setStatus(f"🔠 {thisGlyph.name}")
-						print(f"Processing: {thisGlyph.name}")
-						for thisLayer in thisGlyph.layers:
-							if thisLayer.isMasterLayer or thisLayer.isSpecialLayer:
-								if not self.enableOrDisableLayer(thisLayer, differentiation=componentDifferentiation, sender=sender):
-									print("⚠️ Error setting alignment.")
-								else:
-									changedCount += 1
-				else:
-					if self.pref("includeAllGlyphs"):
-						layersToBeProcessed = [g.layers[currentMasterID] for g in thisFont.glyphs]
-					else:
-						# just the visible layer selection (maybe non-master, non-special layer too):
-						layersToBeProcessed = thisFont.selectedLayers
-
-					for thisLayer in layersToBeProcessed:
-						currentGlyphName = thisLayer.parent.name
-						self.setStatus(f"🔠 {thisLayer.parent.name}")
-						print(f"Processing: {thisLayer.parent.name}")
-						if not self.enableOrDisableLayer(thisLayer, differentiation=componentDifferentiation, sender=sender):
-							print("⚠️ Error setting alignment.")
+						if allGlyphs:
+							currentMasterID = thisFont.selectedFontMaster.id
+							layersToBeProcessed = [g.layers[currentMasterID] for g in thisFont.glyphs]
 						else:
-							changedCount += 1
+							# just the visible layer selection (maybe non-master, non-special layer too):
+							layersToBeProcessed = thisFont.selectedLayers
+
+						for thisLayer in layersToBeProcessed:
+							currentGlyphName = thisLayer.parent.name
+							self.setStatus(f"🔠 {thisLayer.parent.name}")
+							print(f"\tProcessing: {thisLayer.parent.name}")
+							if not self.enableOrDisableLayer(thisLayer, differentiation=componentDifferentiation, sender=sender):
+								print("⚠️ Error setting alignment.")
+							else:
+								changedCount += 1
 
 			if changedCount:
 				self.setStatus(f"✅ Changed {changedCount} item{'' if changedCount == 1 else 's'}.")

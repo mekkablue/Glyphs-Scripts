@@ -4,9 +4,9 @@ Finds glyphs that change the number of visible shapes and countershapes while in
 """
 
 import vanilla
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
 from GlyphsApp import Glyphs, GSInstance, Message
-from mekkablue import mekkaObject, makeWindowResizable
+from mekkablue import mekkaObject, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope, fontFileName
 
 tempMarker = "###DELETEME###"
 
@@ -48,13 +48,11 @@ def glyphInterpolation(thisGlyphName, thisInstance):
 class FindShapeshiftingGlyphs(mekkaObject):
 	prefDict = {
 		"checkInstances": 0,
-		"onlyCheckSelection": 0,
-		"limitToCompatibleGlyphs": 1,
+		"scope": 1,
 		"ignoreGlyphsWithoutPaths": 0,
 		"ignoreNonexportingGlyphs": 0,
 		"openTab": 0,
 		"reuseTab": 0,
-		"allFonts": 0
 	}
 
 	def __init__(self):
@@ -78,11 +76,11 @@ class FindShapeshiftingGlyphs(mekkaObject):
 		self.w.text_1.setToolTip(tooltip)
 		self.w.checkInstances.setToolTip(tooltip)
 
-		self.w.onlyCheckSelection = vanilla.CheckBox("auto", "Limit to selected glyphs (otherwise all glyphs)", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.onlyCheckSelection.setToolTip("If enabled, only glyphs selected in the current font tab are checked. Otherwise all glyphs in the font are examined.")
-
-		self.w.limitToCompatibleGlyphs = vanilla.CheckBox("auto", "Limit to master-compatible glyphs", value=True, callback=self.SavePreferences, sizeStyle='small')
-		self.w.limitToCompatibleGlyphs.setToolTip("If enabled, only glyphs that are master-compatible (same number of paths and nodes in all masters) are checked. Useful for finding subtle shapeshifting within otherwise compatible glyphs, such as path direction changes.")
+		tooltip = "Which glyphs to check: the glyphs selected in the frontmost font, all glyphs of the frontmost font, or all glyphs of all open fonts (careful, may take a while). Only master-compatible glyphs are checked."
+		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle='small', selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=False, warn=(2, )), callback=self.SavePreferences, sizeStyle='small')
+		self.w.textScope.setToolTip(tooltip)
+		self.w.scope.setToolTip(tooltip)
 
 		self.w.ignoreGlyphsWithoutPaths = vanilla.CheckBox("auto", "Ignore glyphs without paths", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.ignoreGlyphsWithoutPaths.setToolTip("If enabled, glyphs that have no paths in the first master (e.g. pure component glyphs or empty glyphs) are skipped.")
@@ -94,9 +92,6 @@ class FindShapeshiftingGlyphs(mekkaObject):
 		self.w.openTab.setToolTip("If enabled, opens a new glyph tab (or reuses the current one) listing all detected shapeshifting glyphs.")
 		self.w.reuseTab = vanilla.CheckBox("auto", "Reuse current tab", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.reuseTab.setToolTip("If enabled, the shapeshifting glyphs are placed in the already-open tab instead of opening a new one.")
-
-		self.w.allFonts = vanilla.CheckBox("auto", "⚠️ Process ALL open fonts", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.allFonts.setToolTip("If enabled, will process all fonts currently opened. Careful, may take a while.")
 
 		self.w.progress = vanilla.ProgressBar("auto")
 		self.w.progress.set(0)  # set progress indicator to zero
@@ -117,26 +112,30 @@ class FindShapeshiftingGlyphs(mekkaObject):
 		# the description wraps, so it must not demand one long line:
 		self.w.descriptionText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
-		# the label hugs its text, so the popup takes the leftover width:
-		nsLabel = self.w.text_1.getNSTextField()
-		nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
-		nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+		# labels are right-aligned, hug their text and share one width, so the popups take the leftover width:
+		for label in (self.w.text_1, self.w.textScope):
+			nsLabel = label.getNSTextField()
+			nsLabel.setAlignment_(NSTextAlignmentRight)
+			nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		self.w.addAutoPosSizeRules(
 			[
 				"H:|-inset-[descriptionText]-inset-|",
 				"H:|-inset-[text_1]-gap-[checkInstances]-inset-|",
-				"H:|-inset-[onlyCheckSelection]-(>=inset)-|",
-				"H:|-inset-[limitToCompatibleGlyphs]-(>=inset)-|",
-				"H:|-inset-[ignoreGlyphsWithoutPaths]-(>=inset)-|",
-				"H:|-inset-[ignoreNonexportingGlyphs]-(>=inset)-|",
+				"H:|-inset-[textScope]-gap-[scope]-inset-|",
+				"H:[ignoreGlyphsWithoutPaths]-(>=inset)-|",
+				"H:[ignoreNonexportingGlyphs]-(>=inset)-|",
 				"H:|-inset-[openTab]-gap-[reuseTab]-(>=inset)-|",
-				"H:|-inset-[allFonts]-(>=inset)-|",
 				"H:|-inset-[progress]-inset-|",
 				"H:|-inset-[status]-(>=gap)-[runButton(>=70)]-inset-|",
-				"V:|-inset-[descriptionText(28)]-headlineGap-[checkInstances]-row-[onlyCheckSelection]-checkRow-[limitToCompatibleGlyphs]-checkRow-[ignoreGlyphsWithoutPaths]-checkRow-[ignoreNonexportingGlyphs]-checkRow-[openTab]-checkRow-[allFonts]-barGap-[progress(16)]-inset-[runButton]-inset-|",
+				"V:|-inset-[descriptionText(28)]-headlineGap-[checkInstances]-row-[scope]-row-[ignoreGlyphsWithoutPaths]-checkRow-[ignoreNonexportingGlyphs]-row-[openTab]-barGap-[progress(16)]-inset-[runButton]-inset-|",
 				# one baseline per row:
 				{"view1": self.w.text_1, "attribute1": "centerY", "view2": self.w.checkInstances, "attribute2": "centerY"},
+				{"view1": self.w.textScope, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+				{"view1": self.w.textScope, "attribute1": "width", "view2": self.w.text_1, "attribute2": "width"},
+				{"view1": self.w.ignoreGlyphsWithoutPaths, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
+				{"view1": self.w.ignoreNonexportingGlyphs, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
 				{"view1": self.w.reuseTab, "attribute1": "centerY", "view2": self.w.openTab, "attribute2": "centerY"},
 				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
@@ -202,13 +201,11 @@ class FindShapeshiftingGlyphs(mekkaObject):
 		try:
 			# query settings:
 			checkInstances = self.pref("checkInstances")
-			onlyCheckSelection = self.pref("onlyCheckSelection")
-			limitToCompatibleGlyphs = self.pref("limitToCompatibleGlyphs")
+			allFonts, allGlyphs, allMasters = scopeFlags(self.pref("scope"))
 			ignoreGlyphsWithoutPaths = self.pref("ignoreGlyphsWithoutPaths")
 			ignoreNonexportingGlyphs = self.pref("ignoreNonexportingGlyphs")
 			openTab = self.pref("openTab")
 			reuseTab = self.pref("reuseTab")
-			allFonts = self.pref("allFonts")
 
 			# Clear macro window log:
 			Glyphs.clearLog()
@@ -222,10 +219,7 @@ class FindShapeshiftingGlyphs(mekkaObject):
 				self.w.status.set("🤖 Ready. 💬 See tooltips for help.")
 				return
 
-			if allFonts:
-				theseFonts = Glyphs.fonts
-			else:
-				theseFonts = (Glyphs.font, )
+			theseFonts = fontsInScope(allFonts)
 
 			alsoCheckMasters = False
 			totalAffectedGlyphCount = 0
@@ -234,19 +228,13 @@ class FindShapeshiftingGlyphs(mekkaObject):
 
 			for fontIndex, thisFont in enumerate(theseFonts):
 				print("🦋 Find Shapeshifters in %s" % thisFont.familyName)
-				try:
-					fileName = thisFont.filepath.lastPathComponent()
-				except:
-					fileName = "%s (unsaved)" % thisFont.familyName
+				fileName = fontFileName(thisFont)
 				print("📄 %s" % fileName)
 				self.w.status.set("🛠️ Examining %s…" % fileName)
 
 				# determine glyphs to be checked:
-				if onlyCheckSelection:
-					glyphs = [layer.glyph() for layer in thisFont.selectedLayers if layer.glyph()]
-				else:
-					glyphs = thisFont.glyphs
-				glyphNamesToBeChecked = [g.name for g in glyphs if (g.export or not ignoreNonexportingGlyphs) and (len(g.layers[0].paths) > 0 or not ignoreGlyphsWithoutPaths) and (g.mastersCompatible == True or not limitToCompatibleGlyphs)]
+				glyphs = glyphsInScope(thisFont, allGlyphs)
+				glyphNamesToBeChecked = [g.name for g in glyphs if (g.export or not ignoreNonexportingGlyphs) and (len(g.layers[0].paths) > 0 or not ignoreGlyphsWithoutPaths) and g.mastersCompatible]
 				print("🔠 Checking %i glyph%s:\n%s\n" % (
 					len(glyphNamesToBeChecked),
 					"" if len(glyphNamesToBeChecked) == 1 else "s",

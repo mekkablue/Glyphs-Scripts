@@ -1,13 +1,13 @@
 # MenuTitle: New Tab with Small Paths
 __doc__ = """
-Finds small paths (smaller than a user-definable threshold) in glyphs and open a new tab with affected glyphs.
+Finds small paths (smaller than a user-definable threshold) in the current master or all masters of the selected glyphs or of all glyphs of the frontmost font, or in all masters of all glyphs of all open fonts (see Scope), and opens a new tab with affected glyphs.
 """
 
 import math
 import vanilla
-from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSTextAlignmentRight, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 from GlyphsApp import Glyphs, Message
-from mekkablue import mekkaObject, SteppingEditText, integerFormatter, fontFileName, makeWindowResizable
+from mekkablue import mekkaObject, SteppingEditText, integerFormatter, fontFileName, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 
 
 def glyphShouldBeIgnored(glyphname):
@@ -25,7 +25,7 @@ class FindSmallPaths(mekkaObject):
 		"areaSlider": 0.1,
 		"deleteThemRightAway": 0,
 		"afterOverlapRemoval": 1,
-		"allFonts": 0,
+		"scope": 3,
 	}
 
 	def __init__(self):
@@ -60,8 +60,11 @@ class FindSmallPaths(mekkaObject):
 		self.w.deleteThemRightAway.setToolTip("Deletes the small paths immediately instead of only opening a tab. Cannot be combined with the option below.")
 		self.w.afterOverlapRemoval = vanilla.CheckBox("auto", "After Decomposition and Overlap Removal (slower)", value=True, callback=self.CheckBoxUpdate, sizeStyle='small')
 		self.w.afterOverlapRemoval.setToolTip("Measures path areas after decomposing components and removing overlaps, on a temporary copy of each layer. Cannot be combined with deleting right away.")
-		self.w.allFonts = vanilla.CheckBox("auto", "Apply to all open fonts", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.allFonts.setToolTip("Processes all open fonts instead of only the frontmost one.")
+		tooltipText = "Which layers of which glyphs to check: the current master (with its special layers) or all masters of the selected glyphs, of all glyphs in the frontmost font, or (last entry) all masters of all glyphs in all open fonts."
+		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle='small', selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=True), callback=self.SavePreferences, sizeStyle='small')
+		self.w.textScope.setToolTip(tooltipText)
+		self.w.scope.setToolTip(tooltipText)
 
 		self.w.progress = vanilla.ProgressBar("auto")
 		self.w.progress.set(0)  # set progress indicator to zero
@@ -82,6 +85,12 @@ class FindSmallPaths(mekkaObject):
 		nsRunButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
 		nsRunButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
+		# the label hugs its text, so the popup takes the leftover width:
+		nsLabel = self.w.textScope.getNSTextField()
+		nsLabel.setAlignment_(NSTextAlignmentRight)
+		nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		# checkboxes stretch vertically by default; with everything hugging, the window ends up exactly as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
@@ -93,11 +102,12 @@ class FindSmallPaths(mekkaObject):
 				"H:|-inset-[sliderMin(55)]-gap-[areaSlider]-gap-[sliderMax(55)]-inset-|",
 				"H:|-inset-[deleteThemRightAway]-(>=inset)-|",
 				"H:|-inset-[afterOverlapRemoval]-(>=inset)-|",
-				"H:|-inset-[allFonts]-(>=inset)-|",
+				"H:|-inset-[textScope]-gap-[scope]-inset-|",
 				"H:|-inset-[progress]-inset-|",
 				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
-				"V:|-inset-[text_1(30)]-row-[minArea]-row-[sliderMin]-row-[deleteThemRightAway]-checkRow-[afterOverlapRemoval]-checkRow-[allFonts]-row-[progress(16)]-inset-[runButton]-inset-|",
-					{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
+				"V:|-inset-[text_1(30)]-row-[minArea]-row-[sliderMin]-row-[deleteThemRightAway]-checkRow-[afterOverlapRemoval]-row-[scope]-row-[progress(16)]-inset-[runButton]-inset-|",
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
+				{"view1": self.w.textScope, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
 				{"view1": self.w.areaSlider, "attribute1": "centerY", "view2": self.w.sliderMin, "attribute2": "centerY"},
 				{"view1": self.w.sliderMax, "attribute1": "centerY", "view2": self.w.sliderMin, "attribute2": "centerY"},
 			],
@@ -222,10 +232,8 @@ class FindSmallPaths(mekkaObject):
 				)
 
 			else:
-				if self.pref("allFonts") and len(Glyphs.fonts) > 1:
-					fontsToLookAt = Glyphs.fonts
-				else:
-					fontsToLookAt = (Glyphs.font, )
+				allFonts, allGlyphs, allMasters = scopeFlags(self.prefInt("scope"), withMasters=True)
+				fontsToLookAt = fontsInScope(allFonts)
 
 				Glyphs.clearLog()
 				self.setStatus("🛠️ Processing %i font%s…" % (len(fontsToLookAt), "" if len(fontsToLookAt) == 1 else "s"))
@@ -242,16 +250,18 @@ class FindSmallPaths(mekkaObject):
 					print("Font: %s" % thisFont.familyName)
 					print("Path: %s" % (fontFileName(thisFont, fullPath=True)))
 
-					numOfGlyphs = len(thisFont.glyphs)
+					glyphsToCheck = glyphsInScope(thisFont, allGlyphs)
+					currentMasterID = thisFont.selectedFontMaster.id
+					numOfGlyphs = max(len(glyphsToCheck), 1)
 					layersWithSmallPaths = []
 
-					for jj, thisGlyph in enumerate(thisFont.glyphs):
+					for jj, thisGlyph in enumerate(glyphsToCheck):
 						self.w.progress.set(ii * quarter + jj * quarter / numOfGlyphs)
 						if glyphShouldBeIgnored(thisGlyph.name):
 							continue
 
 						for thisLayer in thisGlyph.layers:
-							if thisLayer.paths and (thisLayer.isMasterLayer or thisLayer.isSpecialLayer):
+							if thisLayer.paths and (thisLayer.isMasterLayer or thisLayer.isSpecialLayer) and (allMasters or thisLayer.associatedMasterId == currentMasterID):
 								lastItem = "%s, layer '%s'" % (thisGlyph.name, thisLayer.name)
 								self.setStatus("🔠 %s" % lastItem)
 								if overlapsShouldBeRemovedFirst:
@@ -290,10 +300,10 @@ class FindSmallPaths(mekkaObject):
 						totalCountOfAffectedGlyphs += len(layersWithSmallPaths)
 						totalCountOfAffectedFonts += 1
 
-					elif not self.pref("allFonts"):
+					elif not allFonts:
 						Message(
 							title="No Small Paths Found",
-							message="No glyphs with paths smaller than %i square units found in the frontmost font." % minArea,
+							message="No glyphs with paths smaller than %i square units found in %s." % (minArea, "all glyphs of the frontmost font" if allGlyphs else "the selected glyphs"),
 							OKButton="Cool",
 						)
 

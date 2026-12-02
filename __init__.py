@@ -139,6 +139,79 @@ def reportFontName(font) -> str:
 	return fontFileName(font)
 
 
+def scopeChoices(withMasters=False, warn=()):
+	"""
+	Returns the entries of a scope popup as a tuple of strings.
+	Without masters: selected glyphs, all glyphs in the frontmost font, all glyphs in all open fonts.
+	With masters: current master or all masters of selected glyphs, current master or all masters of
+	all glyphs in the frontmost font, and all masters of all glyphs in all open fonts.
+	'All open fonts' always means all masters, because the current master differs per font.
+	warn is a tuple of entry indexes that get a ⚠️ prefix, for scopes that are wider than the usual work.
+	"""
+	if withMasters:
+		choices = (
+			"Current master of selected glyphs",
+			"All masters of selected glyphs",
+			"Current master of all glyphs in frontmost font",
+			"All masters of all glyphs in frontmost font",
+			"All masters of all glyphs in all open fonts",
+		)
+	else:
+		choices = (
+			"Selected glyphs",
+			"All glyphs in frontmost font",
+			"All glyphs in all open fonts",
+		)
+	return tuple(f"⚠️ {choice}" if index in warn else choice for index, choice in enumerate(choices))
+
+
+def scopeFlags(scopeIndex, withMasters=False):
+	"""
+	Translates the index of a scope popup built with scopeChoices() into
+	a tuple (allFonts, allGlyphs, allMasters), all booleans:
+	allFonts: all open fonts, otherwise the frontmost font only.
+	allGlyphs: all glyphs of the font, otherwise the selected glyphs only.
+	allMasters: all masters, otherwise the current master only. Always True without masters.
+	"""
+	scopeIndex = int(scopeIndex)
+	if withMasters:
+		flags = (
+			(False, False, False),
+			(False, False, True),
+			(False, True, False),
+			(False, True, True),
+			(True, True, True),
+		)
+	else:
+		flags = (
+			(False, False, True),
+			(False, True, True),
+			(True, True, True),
+		)
+	return flags[min(max(scopeIndex, 0), len(flags) - 1)]
+
+
+def fontsInScope(allFonts):
+	"""Returns a list of the fonts in the scope: all open fonts, or the frontmost font only (empty list if none is open)."""
+	if allFonts:
+		return list(Glyphs.fonts)
+	return [Glyphs.font] if Glyphs.font else []
+
+
+def glyphsInScope(font, allGlyphs):
+	"""Returns a list of the glyphs of the font in the scope: all glyphs, or the selected glyphs only, each only once."""
+	if allGlyphs:
+		return list(font.glyphs)
+	glyphs = []
+	glyphNames = set()
+	for layer in font.selectedLayers:
+		glyph = layer.parent
+		if glyph is not None and glyph.name is not None and glyph.name not in glyphNames:
+			glyphNames.add(glyph.name)
+			glyphs.append(glyph)
+	return glyphs
+
+
 def resolvedAttribute(obj, attributeNames, default=None):
 	"""
 	Returns the value of the first of attributeNames that the object has.

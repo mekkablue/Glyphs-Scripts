@@ -4,9 +4,9 @@ Remove anchors from glyphs: by anchor name, from suffixed glyphs, or strip non-s
 """
 
 import vanilla
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
 from GlyphsApp import Glyphs, Message
-from mekkablue import mekkaObject, UpdateButton, match, makeWindowResizable
+from mekkablue import mekkaObject, UpdateButton, match, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 
 allAnchors = "All Anchors"
 
@@ -20,9 +20,7 @@ class AnchorRemover(mekkaObject):
 		"keepExitAndEntry": 0,
 		"keepCarets": 1,
 		"keepNoDefaults": 0,
-		"allGlyphs": 0,
-		"allMasters": 1,
-		"allFonts": 0,
+		"scope": 1,
 	}
 
 	def __init__(self):
@@ -45,10 +43,10 @@ class AnchorRemover(mekkaObject):
 		self.w.updateButton = UpdateButton("auto", callback=self.updateAnchorList)
 		self.w.updateButton.setToolTip("Scan the frontmost font for all anchor names and update the popup list.")
 		self.w.removeAnchorButton = vanilla.Button("auto", "Remove", callback=self.removeByName)
-		self.w.removeAnchorButton.setToolTip("Remove the selected anchor from glyphs. Scope is determined by the ⚠️ checkboxes below.")
+		self.w.removeAnchorButton.setToolTip("Remove the selected anchor from glyphs. Scope is determined by the Scope popup below.")
 
 		# --- Row 2: Remove from suffixed glyphs ---
-		suffixTooltip = "Comma-separated suffixes. All anchors are removed from every glyph whose name ends in one of these suffixes. Applies font-wide across all layers, ignoring the glyph and master scope settings."
+		suffixTooltip = "Comma-separated suffixes. All anchors are removed from every glyph whose name ends in one of these suffixes. Applies font-wide across all layers, ignoring the Scope popup below."
 		self.w.suffixText = vanilla.TextBox("auto", "By glyph suffix:", selectable=True)
 		self.w.suffixText.setToolTip(suffixTooltip)
 		self.w.suffixList = vanilla.EditText("auto", ".sups, .sinf, superior, inferior", callback=self.SavePreferences)
@@ -63,7 +61,7 @@ class AnchorRemover(mekkaObject):
 		self.w.exceptAnchors = vanilla.EditText("auto", "", callback=self.SavePreferences)
 		self.w.exceptAnchors.setToolTip(exceptTooltip)
 		self.w.removeNonStandardButton = vanilla.Button("auto", "Remove", callback=self.removeNonStandard)
-		self.w.removeNonStandardButton.setToolTip("Remove anchors not listed as defaults for each glyph by GlyphsApp (e.g. ogonek from J). Respects the ⚠️ checkboxes below.")
+		self.w.removeNonStandardButton.setToolTip("Remove anchors not listed as defaults for each glyph by GlyphsApp (e.g. ogonek from J). Respects the Scope popup below.")
 
 		# Sub-checkboxes for non-standard section
 		self.w.keepExtensions = vanilla.CheckBox("auto", "Keep underscore variants of standard anchors (e.g. top_low)", value=False, callback=self.SavePreferences, sizeStyle="small")
@@ -84,20 +82,23 @@ class AnchorRemover(mekkaObject):
 
 		self.w.separator = vanilla.HorizontalLine("auto")
 
-		# Scope checkboxes (with warning)
-		self.w.allGlyphs = vanilla.CheckBox("auto", "⚠️ Remove in ALL glyphs (otherwise selected glyphs only)", value=False, callback=self.SavePreferences)
-		self.w.allGlyphs.setToolTip("When checked, 'Remove anchor' and 'Remove non-standard' operate on every glyph in the font. When unchecked (default), they operate on the current selection only.")
-		self.w.allMasters = vanilla.CheckBox("auto", "⚠️ Remove on ALL masters (otherwise current master only)", value=True, callback=self.SavePreferences)
-		self.w.allMasters.setToolTip("When checked (default), 'Remove anchor' operates on all master layers. When unchecked, only the layers of the currently selected master are affected.")
-		self.w.allFonts = vanilla.CheckBox("auto", "⚠️ Remove in ALL open fonts (otherwise frontmost font only)", value=False, callback=self.SavePreferences)
-		self.w.allFonts.setToolTip("When checked, all Remove buttons process every open font, each with the glyph and master scope set above. When unchecked (default), only the frontmost font is processed.")
+		# Scope popup (entries that go beyond the selected glyphs or the current master carry a warning)
+		scopeTooltip = "Which glyphs and masters the Remove buttons work on: current or all masters of the selected glyphs, of all glyphs in the frontmost font, or all masters of all glyphs in all open fonts. 'By glyph suffix' always works font-wide on all layers, but follows the font choice."
+		self.w.scopeText = vanilla.TextBox("auto", "Scope", selectable=True)
+		self.w.scopeText.setToolTip(scopeTooltip)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=True, warn=(1, 2, 3, 4)), callback=self.SavePreferences)
+		self.w.scope.setToolTip(scopeTooltip)
+
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows the progress and the result of the run.")
 
 		# checkboxes stretch vertically by default; hug so the window is as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 
 		# labels in front of fields: right-aligned, all as wide as the widest one
-		labelNames = ("anchorText", "suffixText", "nonStandardText")
+		labelNames = ("anchorText", "suffixText", "nonStandardText", "scopeText")
 		widestLabel = "nonStandardText"
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
@@ -128,10 +129,16 @@ class AnchorRemover(mekkaObject):
 				("suffixText", "suffixList"),
 				("removeSuffixButton", "suffixList"),
 				("nonStandardText", "exceptAnchors"),
+				("scopeText", "scope"),
 				("removeNonStandardButton", "exceptAnchors"),
 				("traversingText", "removeTraversingButton"),
 			)
 		]
+
+		# the status line takes the leftover width
+		nsStatus = self.w.status.getNSTextField()
+		nsStatus.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsStatus.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# buttons in a row with other elements stay as wide as their titles need:
 		for nsButton in (self.w.removeAnchorButton.getNSButton(), self.w.removeSuffixButton.getNSButton(), self.w.removeNonStandardButton.getNSButton()):
@@ -149,10 +156,9 @@ class AnchorRemover(mekkaObject):
 				"H:[keepNoDefaults]-(>=inset)-|",
 				"H:|-inset-[traversingText]-(>=gap)-[removeTraversingButton]-inset-|",
 				"H:|-inset-[separator]-inset-|",
-				"H:|-inset-[allGlyphs]-(>=inset)-|",
-				"H:|-inset-[allMasters]-(>=inset)-|",
-				"H:|-inset-[allFonts]-(>=inset)-|",
-				"V:|-gap-[anchorName]-section-[suffixList]-section-[exceptAnchors]-row-[keepExtensions]-checkRow-[keepExitAndEntry]-checkRow-[keepCarets]-checkRow-[keepNoDefaults]-section-[removeTraversingButton]-section-[separator(1)]-row-[allGlyphs]-checkRow-[allMasters]-checkRow-[allFonts]-inset-|",
+				"H:|-inset-[scopeText]-gap-[scope]-inset-|",
+				"H:|-inset-[status]-inset-|",
+				"V:|-gap-[anchorName]-section-[suffixList]-section-[exceptAnchors]-row-[keepExtensions]-checkRow-[keepExitAndEntry]-checkRow-[keepCarets]-checkRow-[keepNoDefaults]-section-[removeTraversingButton]-section-[separator(1)]-row-[scope]-inset-[status]-inset-|",
 			] + widthRules + alignRules + centerRules,
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5, "section": 12},
 		)
@@ -167,21 +173,24 @@ class AnchorRemover(mekkaObject):
 
 	# -------------------------------------------------------------------------
 
+	def scopeFlagsOfPopup(self):
+		"""Returns (allFonts, allGlyphs, allMasters) for the current Scope popup."""
+		return scopeFlags(self.prefInt("scope"), withMasters=True)
+
 	def targetFonts(self):
 		"""Returns the fonts to process: all open fonts or the frontmost font."""
-		if self.prefBool("allFonts"):
-			return list(Glyphs.fonts)
-		return [Glyphs.font]
+		allFonts, allGlyphs, allMasters = self.scopeFlagsOfPopup()
+		return fontsInScope(allFonts)
 
 	def getGlyphs(self, font):
 		"""Returns glyphs of the font to process: all glyphs or current selection."""
-		if self.prefBool("allGlyphs"):
-			return list(font.glyphs)
-		return [layer.parent for layer in font.selectedLayers if layer.parent]
+		allFonts, allGlyphs, allMasters = self.scopeFlagsOfPopup()
+		return glyphsInScope(font, allGlyphs)
 
 	def layersForGlyph(self, font, glyph):
 		"""Returns layers to process: all masters or current master only."""
-		if self.prefBool("allMasters"):
+		allFonts, allGlyphs, allMasters = self.scopeFlagsOfPopup()
+		if allMasters:
 			return list(glyph.layers)
 		masterId = font.selectedFontMaster.id
 		return [layer for layer in glyph.layers if layer.associatedMasterId == masterId]
@@ -199,7 +208,7 @@ class AnchorRemover(mekkaObject):
 		if not font:
 			return
 		names = set()
-		glyphs = list(font.glyphs) if self.prefBool("allGlyphs") else [l.parent for l in font.selectedLayers if l.parent]
+		glyphs = self.getGlyphs(font)
 		for glyph in glyphs:
 			for layer in glyph.layers:
 				for anchor in layer.anchors:
@@ -210,6 +219,7 @@ class AnchorRemover(mekkaObject):
 
 	def runOnFonts(self, title, processFont, summary):
 		"""Runs processFont(font) on all target fonts, which returns (anchorCount, glyphCount); logs and reports the totals."""
+		self.setStatus("🛠️ %s…" % title)
 		Glyphs.clearLog()
 		print("Anchor Remover — %s\n" % title)
 		anchorCount = 0
@@ -237,6 +247,7 @@ class AnchorRemover(mekkaObject):
 		)
 		if len(fonts) > 1:
 			msg += " (%i fonts)" % len(fonts)
+		self.setStatus("✅ %s" % msg)
 		print("🔠 %s Done." % msg)
 		Glyphs.showNotification("Anchor Remover", msg)
 
@@ -245,11 +256,13 @@ class AnchorRemover(mekkaObject):
 	def removeByName(self, sender=None):
 		"""Remove anchors matching the combo box entry (exact name, wildcard, or All Anchors)."""
 		if not Glyphs.font:
+			self.setStatus("⚠️ No font open.")
 			Message("No font open", "Please open a font first.", OKButton=None)
 			return
 
 		anchorName = self.pref("anchorName").strip()
 		if not anchorName:
+			self.setStatus("⚠️ No anchor specified.")
 			Message("No anchor specified", "Enter an anchor name or wildcard pattern, or choose from the dropdown.", OKButton=None)
 			return
 
@@ -263,6 +276,7 @@ class AnchorRemover(mekkaObject):
 			glyphCount = 0
 			print("\nDeleting %s …\n" % what)
 			for glyph in glyphs:
+				self.setStatus("🔠 %s" % glyph.name)
 				deleted = 0
 				for layer in self.layersForGlyph(font, glyph):
 					if removeAll:
@@ -289,12 +303,14 @@ class AnchorRemover(mekkaObject):
 	def removeBySuffix(self, sender=None):
 		"""Remove all anchors from glyphs whose name ends in any of the listed suffixes."""
 		if not Glyphs.font:
+			self.setStatus("⚠️ No font open.")
 			Message("No font open", "Please open a font first.", OKButton=None)
 			return
 
 		raw = self.pref("suffixList")
 		suffixes = [s.strip() for s in raw.split(",") if s.strip()]
 		if not suffixes:
+			self.setStatus("⚠️ No suffixes specified.")
 			Message("No suffixes", "Enter at least one suffix in the field.", OKButton=None)
 			return
 
@@ -305,6 +321,7 @@ class AnchorRemover(mekkaObject):
 			for glyph in font.glyphs:
 				if not any(glyph.name.endswith(s) or ("%s." % s) in glyph.name for s in suffixes):
 					continue
+				self.setStatus("🔠 %s" % glyph.name)
 				deleted = 0
 				for layer in glyph.layers:
 					deleted += len(layer.anchors)
@@ -322,6 +339,7 @@ class AnchorRemover(mekkaObject):
 	def removeNonStandard(self, sender=None):
 		"""Remove anchors not listed as defaults for each glyph, with optional exceptions."""
 		if not Glyphs.font:
+			self.setStatus("⚠️ No font open.")
 			Message("No font open", "Please open a font first.", OKButton=None)
 			return
 
@@ -339,6 +357,7 @@ class AnchorRemover(mekkaObject):
 			anchorCount = 0
 			glyphCount = 0
 			for glyph in self.getGlyphs(font):
+				self.setStatus("🔠 %s" % glyph.name)
 				glyphInfo = glyph.glyphInfo
 				defaultAnchors = []
 				if glyphInfo and glyphInfo.anchors:
@@ -390,6 +409,7 @@ class AnchorRemover(mekkaObject):
 	def removeExplicitTraversing(self, sender=None):
 		"""In composite layers, remove explicit anchors already provided by traversal from a component."""
 		if not Glyphs.font:
+			self.setStatus("⚠️ No font open.")
 			Message("No font open", "Please open a font first.", OKButton=None)
 			return
 
@@ -397,6 +417,7 @@ class AnchorRemover(mekkaObject):
 			anchorCount = 0
 			glyphCount = 0
 			for glyph in self.getGlyphs(font):
+				self.setStatus("🔠 %s" % glyph.name)
 				deleted = 0
 				for layer in self.layersForGlyph(font, glyph):
 					if not layer.components:

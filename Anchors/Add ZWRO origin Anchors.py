@@ -1,15 +1,15 @@
 # MenuTitle: Add ZWRO *origin Anchors
 __doc__ = """
-Insert *origin anchors for ZWRO in all combining marks of specified scripts.
+Insert *origin anchors for ZWRO in all combining marks of specified scripts. Works on the selected glyphs, all glyphs of the frontmost font, or all glyphs of all open fonts (see Scope).
 """
 
 from AppKit import (
-	NSPoint, NSTextAlignmentRight, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut,
+	NSColor, NSPoint, NSTextAlignmentRight, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut,
 	NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical,
 )
 import vanilla
 from GlyphsApp import Glyphs, Message
-from mekkablue import mekkaObject, newAnchorWithName, UpdateButton, reportFontName, setMacroDivider, SteppingEditText, integerFormatter, makeWindowResizable
+from mekkablue import mekkaObject, newAnchorWithName, UpdateButton, fontFileName, setMacroDivider, SteppingEditText, integerFormatter, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 
 
 def moveMacroWindowSeparator(pos=20):
@@ -34,13 +34,13 @@ class AddZWROOriginAnchors(mekkaObject):
 		"scripts": "latin, thai",
 		"excludeTransformed": 1,
 		"excludeComposites": 1,
-		"allFonts": 0,
-		"openTab": 1,
+		"scope": 1,
+		"reuseTab": 1,
 	}
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 340
+		windowWidth = 440
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
@@ -78,18 +78,33 @@ class AddZWROOriginAnchors(mekkaObject):
 		self.w.excludeComposites = vanilla.CheckBox("auto", "Exclude composites", value=True, callback=self.SavePreferences, sizeStyle="small")
 		self.w.excludeComposites.setToolTip("Ignore marks that contain components.")
 
-		self.w.allFonts = vanilla.CheckBox("auto", "⚠️ Apply to ALL fonts", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.allFonts.setToolTip("If checked, will process all fonts currently open. Otherwise only the frontmost font.")
-		self.w.openTab = vanilla.CheckBox("auto", "Open tab", value=True, callback=self.SavePreferences, sizeStyle="small")
-		self.w.openTab.setToolTip("Will open a tab with all processed marks in every font processed.")
+		tooltip = "Which marks to process: the glyphs currently selected in the frontmost font, all glyphs of the frontmost font, or all glyphs of all open fonts. Only combining marks of the listed scripts get an *origin anchor."
+		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle="small", selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=False, warn=(2, )), callback=self.SavePreferences, sizeStyle="small")
+		self.w.textScope.setToolTip(tooltip)
+		self.w.scope.setToolTip(tooltip)
+
+		self.w.reuseTab = vanilla.CheckBox("auto", "Reuse current tab", value=True, callback=self.SavePreferences, sizeStyle="small")
+		self.w.reuseTab.setToolTip("A tab with all processed marks opens in every font processed. If enabled, an already open tab of that font is reused instead of opening a new one.")
+
+		# Status line:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.setToolTip("Shows the progress and the result of the run.")
+		nsStatus = self.w.status.getNSTextField()
+		nsStatus.setTextColor_(NSColor.tertiaryLabelColor())
+		nsStatus.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsStatus.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Add Anchors", callback=self.AddZWROOriginAnchorsMain)
 		self.w.runButton.setToolTip("Add the *origin anchors to the combining marks.")
 		self.w.setDefaultButton(self.w.runButton)
+		nsRunButton = self.w.runButton.getNSButton()
+		nsRunButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		nsRunButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# Labels: right-aligned, all as wide as the widest one
-		labelNames = ("whereText", "offsetText", "scriptsText")
+		labelNames = ("whereText", "offsetText", "scriptsText", "textScope")
 		widestLabel = "whereText"  # the label with the longest text
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
@@ -110,16 +125,20 @@ class AddZWROOriginAnchors(mekkaObject):
 				"H:|-inset-[whereText]-gap-[where]-inset-|",
 				"H:|-inset-[offsetText]-gap-[offset]-inset-|",
 				"H:|-inset-[scriptsText]-gap-[scripts]-gap-[updateScripts]-inset-|",
-				"H:|-inset-[excludeTransformed]-(>=inset)-|",
-				"H:|-inset-[excludeComposites]-(>=inset)-|",
-				"H:|-inset-[allFonts]-gap-[openTab]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
-				"V:|-inset-[where]-row-[offset]-row-[scripts]-row-[excludeTransformed]-checkRow-[excludeComposites]-checkRow-[allFonts]-inset-[runButton]-inset-|",
+				"H:|-inset-[textScope]-gap-[scope]-inset-|",
+				"H:[excludeTransformed]-(>=inset)-|",
+				"H:[excludeComposites]-(>=inset)-|",
+				"H:|-inset-[reuseTab]-(>=inset)-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
+				"V:|-inset-[where]-row-[offset]-row-[scripts]-row-[scope]-row-[excludeTransformed]-checkRow-[excludeComposites]-checkRow-[reuseTab]-inset-[runButton]-inset-|",
 				{"view1": self.w.whereText, "attribute1": "centerY", "view2": self.w.where, "attribute2": "centerY"},
 				{"view1": self.w.offsetText, "attribute1": "centerY", "view2": self.w.offset, "attribute2": "centerY"},
 				{"view1": self.w.scriptsText, "attribute1": "centerY", "view2": self.w.scripts, "attribute2": "centerY"},
 				{"view1": self.w.updateScripts, "attribute1": "centerY", "view2": self.w.scripts, "attribute2": "centerY"},
-				{"view1": self.w.openTab, "attribute1": "centerY", "view2": self.w.allFonts, "attribute2": "centerY"},
+				{"view1": self.w.textScope, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+				{"view1": self.w.excludeTransformed, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
+				{"view1": self.w.excludeComposites, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			] + widthRules,
 			metrics={"inset": 15, "gap": 8, "row": 6, "checkRow": 5},
 		)
@@ -162,31 +181,30 @@ class AddZWROOriginAnchors(mekkaObject):
 			# update settings to the latest user input:
 			self.SavePreferences()
 
-			thisFont = Glyphs.font  # frontmost font
-			if thisFont is None:
+			allFonts, allGlyphs, _ = scopeFlags(self.prefInt("scope"))
+			theseFonts = fontsInScope(allFonts)
+			if not theseFonts:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
 
-			openTab = bool(self.pref("openTab"))
+			reuseTab = bool(self.pref("reuseTab"))
 			excludeComposites = bool(self.pref("excludeComposites"))
 			excludeTransformed = bool(self.pref("excludeTransformed"))
-			
-			if self.pref("allFonts"):
-				theseFonts = Glyphs.fonts
-			else:
-				theseFonts = (thisFont, )
+			scriptNames = [scriptName.strip() for scriptName in self.pref("scripts").split(",") if scriptName.strip()]
+			offset = self.prefInt("offset")
+			where = self.prefInt("where")
 
+			self.setStatus("🛠️ Processing…")
+			print("Add ZWRO origin Anchors Report\n")
+			glyphCount = 0
+			anchorCount = 0
 			for thisFont in theseFonts:
-				reportName = reportFontName(thisFont)
-				print(f"Add ZWRO origin Anchors Report for {reportName}")
-				print()
-
-				scriptNames = [scriptName.strip() for scriptName in self.pref("scripts").split(",") if scriptName.strip()]
-				offset = self.prefInt("offset")
-				where = self.prefInt("where")
+				print(f"📄 {fontFileName(thisFont)}")
 				glyphsForTab = []
 
-				for glyph in thisFont.glyphs:
+				for glyph in glyphsInScope(thisFont, allGlyphs):
+					self.setStatus(f"🔠 {glyph.name}")
 					if glyph.category != "Mark" or glyph.subCategory != "Nonspacing":
 						continue
 					addToTab = False
@@ -234,13 +252,19 @@ class AddZWROOriginAnchors(mekkaObject):
 								anchorPosition = NSPoint(x, 0)
 								anchor = newAnchorWithName("*origin", anchorPosition)
 								layer.anchors.append(anchor)
+								anchorCount += 1
 								print(f"⚓️ {glyph.name}, {layer.name}: added {anchor.name} at {int(anchor.position.x)}x 0y")
 
 					if addToTab:
+						glyphCount += 1
 						glyphsForTab.append(glyph.name)
 
-				if openTab and glyphsForTab:
-					thisFont.newTab("/" + "/".join(glyphsForTab))
+				if glyphsForTab:
+					tabText = "/" + "/".join(glyphsForTab)
+					if reuseTab and thisFont.currentTab:
+						thisFont.currentTab.text = tabText
+					else:
+						thisFont.newTab(tabText)
 
 				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
 					thisFont.currentTab.redraw()
@@ -248,12 +272,15 @@ class AddZWROOriginAnchors(mekkaObject):
 
 			# Glyphs.showMacroWindow()
 			moveMacroWindowSeparator()
-			self.w.close()
-			print("\nDone.")
+			summary = f"Added {anchorCount} *origin anchor{'' if anchorCount == 1 else 's'} in {glyphCount} mark{'' if glyphCount == 1 else 's'}."
+			self.setStatus(f"✅ {summary}")
+			print(f"\n✅ {summary}")
+			Glyphs.showNotification("Add ZWRO origin Anchors", f"{summary} Details in Macro Window.")
 
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
+			self.setStatus("❌ Error, see Macro Window.")
 			print(f"Add ZWRO origin Anchors Error: {e}")
 			import traceback
 			print(traceback.format_exc())

@@ -4,10 +4,10 @@ Finds, selects and marks duplicate coordinates. Two nodes on the same position t
 """
 
 import vanilla
-from AppKit import NSLayoutConstraintOrientationVertical, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
 from Foundation import NSPoint, NSIntersectsRect
 from GlyphsApp import Glyphs, GSAnnotation, GSOFFCURVE, CIRCLE, Message, distance
-from mekkablue import mekkaObject
+from mekkablue import mekkaObject, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 
 
 def isOnLine(p1, p2, p3, threshold=2.01**0.5):
@@ -39,7 +39,7 @@ class RewireFire(mekkaObject):
 		"includeNonExporting": 1,
 		"shouldSelect": 1,
 		"reuseTab": 1,
-		"allFonts": 0,
+		"scope": 1,
 		"verbose": 0,
 	}
 
@@ -53,7 +53,7 @@ class RewireFire(mekkaObject):
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
 			f"{self.duplicateMarker} Rewire Fire {self.onSegmentMarker}",  # window title
-			autosaveName=self.domain("mainwindow")  # stores last window position
+			autosaveName=self.domain("mainwindow")  # stores last window position and width
 		)
 
 		# UI elements:
@@ -77,16 +77,19 @@ class RewireFire(mekkaObject):
 		self.w.shouldSelect = vanilla.CheckBox("auto", "Select nodes for rewiring on affected glyph layers", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.shouldSelect.setToolTip("If nodes are found, will reset the layer selection and select only the affected nodes. In the best case, you should be able to right-click, hold down the Opt (Alt) key, and choose Reconnect Nodes on All Masters from the context menu.")
 
+		tooltip = "Which glyphs to examine: the glyphs currently selected in the frontmost font, all glyphs of the frontmost font, or all glyphs of all open fonts. Each font is reported separately in the Macro Window."
+		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle='small', selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=False, warn=(2, )), callback=self.SavePreferences, sizeStyle='small')
+		self.w.textScope.setToolTip(tooltip)
+		self.w.scope.setToolTip(tooltip)
+
 		self.w.includeNonExporting = vanilla.CheckBox("auto", "Include non-exporting glyphs", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.includeNonExporting.setToolTip("Also check in glyphs that are not set to export. Recommended if you have modular components in the font.")
 		self.w.reuseTab = vanilla.CheckBox("auto", "Reuse current tab", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.reuseTab.setToolTip("If enabled, will only open a new tab if there is none open yet. Otherwise will always open a new tab.")
 
-		self.w.verbose = vanilla.CheckBox("auto", "Verbose reporting in Macro Window (slow)", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.verbose.setToolTip("If enabled, will report extensively in Window > Macro Panel. Useful for debugging.")
-
-		self.w.allFonts = vanilla.CheckBox("auto", "⚠️ Work through ALL open fonts", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.allFonts.setToolTip("If enabled, will look in all currently opened fonts.")
+		self.w.verbose = vanilla.CheckBox("auto", "Verbose (slow)", value=False, callback=self.SavePreferences, sizeStyle="small")
+		self.w.verbose.setToolTip("If enabled, will report every glyph and finding extensively in Window > Macro Panel. Slow, but useful for debugging.")
 
 		self.w.progress = vanilla.ProgressBar("auto")
 		self.w.progress.set(0)  # set progress indicator to zero
@@ -103,6 +106,12 @@ class RewireFire(mekkaObject):
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 
+		# the scope label hugs its text, so the popup takes the leftover width:
+		nsScopeLabel = self.w.textScope.getNSTextField()
+		nsScopeLabel.setAlignment_(NSTextAlignmentRight)
+		nsScopeLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		nsScopeLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		self.w.addAutoPosSizeRules(
 			[
 				"H:|-inset-[descriptionText]-inset-|",
@@ -110,17 +119,21 @@ class RewireFire(mekkaObject):
 				"H:|-indent-[tolerateZeroSegments]-(>=inset)-|",
 				"H:|-inset-[dynamiteForOnSegment]-(>=inset)-|",
 				"H:|-inset-[shouldSelect]-(>=inset)-|",
-				"H:|-inset-[includeNonExporting]-gap-[reuseTab]-(>=inset)-|",
-				"H:|-inset-[verbose]-(>=inset)-|",
-				"H:|-inset-[allFonts]-(>=inset)-|",
+				"H:|-inset-[textScope]-gap-[scope]-inset-|",
+				"H:[includeNonExporting]-(>=inset)-|",
+				"H:|-inset-[reuseTab]-gap-[verbose]-(>=inset)-|",
 				"H:|-inset-[progress]-inset-|",
 				"H:|-inset-[statusText]-(>=gap)-[runButton(>=70)]-inset-|",
-				"V:|-inset-[descriptionText]-row-[setFireToNode]-checkRow-[tolerateZeroSegments]-checkRow-[dynamiteForOnSegment]-checkRow-[shouldSelect]-checkRow-[includeNonExporting]-checkRow-[verbose]-checkRow-[allFonts]-barGap-[progress(16)]-inset-[runButton]-inset-|",
-				{"view1": self.w.reuseTab, "attribute1": "centerY", "view2": self.w.includeNonExporting, "attribute2": "centerY"},
+				"V:|-inset-[descriptionText]-row-[setFireToNode]-checkRow-[tolerateZeroSegments]-checkRow-[dynamiteForOnSegment]-checkRow-[shouldSelect]-row-[scope]-checkRow-[includeNonExporting]-checkRow-[reuseTab]-barGap-[progress(16)]-inset-[runButton]-inset-|",
+				{"view1": self.w.verbose, "attribute1": "centerY", "view2": self.w.reuseTab, "attribute2": "centerY"},
+				{"view1": self.w.textScope, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+				{"view1": self.w.includeNonExporting, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
 				{"view1": self.w.statusText, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "indent": inset + 16, "gap": 8, "row": 8, "checkRow": 5, "barGap": 12},
 		)
+
+		makeWindowResizable(self.w)  # resizable horizontally only
 
 		# Load Settings:
 		self.LoadPreferences()
@@ -250,10 +263,8 @@ class RewireFire(mekkaObject):
 				)
 				return
 
-			if self.pref("allFonts"):
-				theseFonts = Glyphs.fonts
-			else:
-				theseFonts = (Glyphs.font, )
+			allFonts, allGlyphs, _ = scopeFlags(self.prefInt("scope"))
+			theseFonts = fontsInScope(allFonts)
 
 			totalCountAffectedLayers = 0
 			totalCountExaminedGlyphs = 0
@@ -265,9 +276,10 @@ class RewireFire(mekkaObject):
 					print("⚠️ Warning: file has not been saved yet.")
 
 				affectedLayers = []
-				numGlyphs = float(len(thisFont.glyphs))
+				glyphs = glyphsInScope(thisFont, allGlyphs)
+				numGlyphs = float(len(glyphs))
 
-				for i, thisGlyph in enumerate(thisFont.glyphs):
+				for i, thisGlyph in enumerate(glyphs):
 					fontSector = 100 / len(theseFonts)
 					self.w.progress.set(int(fontIndex * fontSector + i / numGlyphs * fontSector))
 					self.w.statusText.set(f"🔠 {thisGlyph.name} 📄 {fontIndex + 1}")
@@ -297,7 +309,7 @@ class RewireFire(mekkaObject):
 						newTab.layers = affectedLayers
 
 				totalCountAffectedLayers += len(affectedLayers)
-				totalCountExaminedGlyphs += len(thisFont.glyphs)
+				totalCountExaminedGlyphs += len(glyphs)
 
 			if totalCountAffectedLayers == 0:
 				Message(
