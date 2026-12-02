@@ -7,10 +7,14 @@ import vanilla
 from mekkablue import mekkaObject, fontFileName
 from GlyphsApp import Glyphs, Message
 from AppKit import (
+	NSColor,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
+	NSLayoutPriorityDefaultHigh,
 	NSLayoutPriorityDefaultLow,
+	NSLayoutPriorityRequired,
 	NSLayoutPriorityWindowSizeStayPut,
+	NSLineBreakByTruncatingTail,
 )
 
 
@@ -62,6 +66,19 @@ class BracketMetricsManager(mekkaObject):
 		self.w.runButton.setToolTip("Syncs the metrics of bracket layers with their associated layers, or only reports if ‘Only report’ is on.")
 		self.w.setDefaultButton(self.w.runButton)
 
+		# Status line, left of the run button:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.setToolTip("Shows what the script is doing, and the result when it is done.")
+		nsStatus = self.w.status.getNSTextField()
+		nsStatus.setTextColor_(NSColor.tertiaryLabelColor())
+		nsStatus.setLineBreakMode_(NSLineBreakByTruncatingTail)
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		nsStatus.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsStatus.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsButton = self.w.runButton.getNSButton()
+		nsButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		nsButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		# checkboxes stretch vertically by default; with everything hugging, the window
 		# ends up exactly as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
@@ -74,8 +91,9 @@ class BracketMetricsManager(mekkaObject):
 				"H:|-inset-[applyToAllGlyphsWithBrackets]-(>=inset)-|",
 				"H:|-inset-[reportOnly]-(>=inset)-|",
 				"H:|-inset-[openTab]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=80)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=80)]-inset-|",
 				"V:|-gap-[descriptionText(28)]-gap-[syncLSB]-checkRow-[applyToAllGlyphsWithBrackets]-checkRow-[reportOnly]-checkRow-[openTab]-inset-[runButton]-inset-|",
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				{"view1": self.w.syncRSB, "attribute1": "centerY", "view2": self.w.syncLSB, "attribute2": "centerY"},
 				{"view1": self.w.syncWidth, "attribute1": "centerY", "view2": self.w.syncLSB, "attribute2": "centerY"},
 			],
@@ -172,9 +190,12 @@ class BracketMetricsManager(mekkaObject):
 		return False
 
 	def BracketMetricsManagerMain(self, sender):
+		glyphName = None
 		try:
+			self.setStatus("🛠️ Collecting bracket glyphs…")
 			thisFont = Glyphs.font
 			if not thisFont:
+				self.setStatus("⚠️ No font open.")
 				Message(title="Bracket Metrics Manager needs a font", message="Could not determine the frontmost font. Please open a font and try again.", OKButton="Oops")
 			else:
 				# Clear macro window log:
@@ -190,6 +211,7 @@ class BracketMetricsManager(mekkaObject):
 
 				if not glyphsToCheck:
 					msg = "Could not find any bracket glyphs to examine."
+					self.setStatus("⚠️ No bracket glyphs found.")
 					Message(title="No Bracket Glyphs", message=msg, OKButton=None)
 					print(msg)
 				else:
@@ -202,10 +224,16 @@ class BracketMetricsManager(mekkaObject):
 						# brings macro window to front and clears its log:
 						Glyphs.showMacroWindow()
 						for glyph in glyphsToCheck:
+							glyphName = glyph.name
+							self.setStatus(f"🔠 {glyphName}")
 							self.reportBrackets(glyph)
+						self.setStatus(f"✅ Reported {len(glyphsToCheck)} glyphs.")
 					else:
 						for glyph in glyphsToCheck:
+							glyphName = glyph.name
+							self.setStatus(f"🔠 {glyphName}")
 							self.syncBrackets(glyph)
+						self.setStatus(f"✅ Synced {len(glyphsToCheck)} glyphs.")
 
 				self.SavePreferences()
 			if Glyphs.font.currentTab:  # update the Edit view, which draws the changed content live
@@ -214,6 +242,7 @@ class BracketMetricsManager(mekkaObject):
 
 		except Exception as e:
 			# brings macro window to front and reports error:
+			self.setStatus(f"❌ Error at 🔠 {glyphName}" if glyphName else "❌ Error, see Macro Window.")
 			Glyphs.showMacroWindow()
 			print("Bracket Metrics Manager Error: %s" % e)
 			import traceback
