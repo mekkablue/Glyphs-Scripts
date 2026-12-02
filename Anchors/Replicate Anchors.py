@@ -4,7 +4,7 @@ Batch-add anchors to selected glyphs. Specify a source glyph to replicate the an
 """
 
 import vanilla
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 from GlyphsApp import Glyphs, Message
 from mekkablue import mekkaObject, reportFontName, makeWindowResizable
 
@@ -47,6 +47,10 @@ class ReplicateAnchors(mekkaObject):
 		self.w.keepWindowOpen = vanilla.CheckBox("auto", "Keep window open", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.keepWindowOpen.setToolTip("Leave this window open after replicating, e.g. for another round with a different selection.")
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows which glyph the script is working on, and how many anchors it replicated.")
+
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Replicate", callback=self.ReplicateAnchorsMain)
 		self.w.runButton.setToolTip("Replicate the anchors of the source glyph in the selected glyphs.")
@@ -55,6 +59,10 @@ class ReplicateAnchors(mekkaObject):
 		# checkboxes stretch vertically by default; hug so the window is as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
+
+		# the status line takes the leftover width and truncates instead of widening the window:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# the label hugs its text, so the combo box takes the leftover width
 		nsLabel = self.w.sourceGlyphNameText.getNSTextField()
@@ -68,8 +76,9 @@ class ReplicateAnchors(mekkaObject):
 				"H:|-inset-[overwriteExistingAnchors]-(>=inset)-|",
 				"H:|-inset-[deleteAllExistingAnchors]-(>=inset)-|",
 				"H:|-inset-[keepWindowOpen]-(>=inset)-|",
+				"H:|-inset-[status]-inset-|",
 				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
-				"V:|-gap-[descriptionText]-row-[sourceGlyphName]-row-[overwriteExistingAnchors]-checkRow-[deleteAllExistingAnchors]-checkRow-[keepWindowOpen]-inset-[runButton]-inset-|",
+				"V:|-gap-[descriptionText]-row-[sourceGlyphName]-row-[overwriteExistingAnchors]-checkRow-[deleteAllExistingAnchors]-checkRow-[keepWindowOpen]-inset-[status]-row-[runButton]-inset-|",
 				{"view1": self.w.sourceGlyphNameText, "attribute1": "centerY", "view2": self.w.sourceGlyphName, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5},
@@ -88,6 +97,7 @@ class ReplicateAnchors(mekkaObject):
 		self.w.overwriteExistingAnchors.enable(not self.w.deleteAllExistingAnchors.get())
 
 	def ReplicateAnchorsMain(self, sender=None):
+		lastItem = ""
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -97,6 +107,7 @@ class ReplicateAnchors(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
 
@@ -109,6 +120,7 @@ class ReplicateAnchors(mekkaObject):
 
 			sourceGlyph = thisFont.glyphs[sourceGlyphName]
 			if not sourceGlyph:
+				self.setStatus(f"⚠️ No glyph named ‘{sourceGlyphName}’.")
 				Message(
 					title="Script Error",
 					message=f"No glyph with name ‘{sourceGlyphName}’ found in font ‘{thisFont.familyName}’.",
@@ -123,10 +135,15 @@ class ReplicateAnchors(mekkaObject):
 				if glyph and glyph != sourceGlyph and glyph not in targetGlyphs:
 					targetGlyphs.append(glyph)
 			if not targetGlyphs:
+				self.setStatus("⚠️ No target glyphs selected.")
 				Message(title="No Target Glyphs", message="Select at least one glyph other than the source glyph.", OKButton=None)
 				return
 
+			self.setStatus("🛠️ Replicating anchors…")
+			totalAnchorCount = 0
 			for thisGlyph in targetGlyphs:
+				lastItem = thisGlyph.name
+				self.setStatus(f"🔠 {thisGlyph.name}")
 				layerCount = 0
 				anchorCount = 0
 				for thisLayer in thisGlyph.layers:
@@ -143,10 +160,12 @@ class ReplicateAnchors(mekkaObject):
 						if overwriteExistingAnchors or not thisLayer.anchors[sourceAnchor.name]:
 							thisLayer.anchors[sourceAnchor.name] = sourceAnchor.copy()
 							anchorCount += 1
+				totalAnchorCount += anchorCount
 				print(f"🔠 replicated {anchorCount} anchors of {sourceGlyphName} in {layerCount} layers of {thisGlyph.name}")
 
+			self.setStatus(f"✅ Replicated {totalAnchorCount} anchors in {len(targetGlyphs)} glyphs.")
 			if not keepWindowOpen:
-				self.w.close()
+				self.w.close()  # the ‘Keep window open’ option controls this, so the ✅ is only visible with it on
 
 			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
 				thisFont.currentTab.redraw()
@@ -160,6 +179,7 @@ class ReplicateAnchors(mekkaObject):
 			print("\nDone.")
 
 		except Exception as e:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}")
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print(f"Replicate Anchors Error: {e}")

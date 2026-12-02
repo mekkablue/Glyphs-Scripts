@@ -7,7 +7,7 @@ from copy import copy
 import vanilla
 from mekkablue import mekkaObject, getLegibleFont, makeWindowResizable
 from GlyphsApp import Glyphs, Message
-from AppKit import NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultLow, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 
 
 class MergeSuffixedGlyphsIntoColorLayers(mekkaObject):
@@ -63,6 +63,10 @@ class MergeSuffixedGlyphsIntoColorLayers(mekkaObject):
 		self.w.processCompleteFont = vanilla.CheckBox("auto", "Process complete font (otherwise only add into selected glyphs)", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.processCompleteFont.setToolTip("If checked, processes all suitable glyphs in the font. Otherwise only the selected glyphs receive color layers.")
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows which glyph the script is working on, and how many glyphs received color layers.")
+
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Merge", callback=self.MergeSuffixedGlyphsIntoColorLayersMain)
 		self.w.runButton.setToolTip("Merges the suffixed glyphs into color layers of the unsuffixed glyphs.")
@@ -73,6 +77,12 @@ class MergeSuffixedGlyphsIntoColorLayers(mekkaObject):
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 		self.w.indexToSuffix.getNSScrollView().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationVertical)
 
+		# the status line takes the leftover width and truncates; the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		self.w.addAutoPosSizeRules(
 			[
 				"H:|-inset-[descriptionText]-inset-|",
@@ -80,8 +90,9 @@ class MergeSuffixedGlyphsIntoColorLayers(mekkaObject):
 				"H:|-inset-[disableSuffixedGlyphs]-(>=inset)-|",
 				"H:|-inset-[deletePreexistingColorLayers]-(>=inset)-|",
 				"H:|-inset-[processCompleteFont]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=80)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=80)]-inset-|",
 				"V:|-gap-[descriptionText]-gap-[indexToSuffix(>=100)]-gap-[disableSuffixedGlyphs]-checkRow-[deletePreexistingColorLayers]-checkRow-[processCompleteFont]-inset-[runButton]-inset-|",
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "gap": 8, "checkRow": 5},
 		)
@@ -122,6 +133,7 @@ class MergeSuffixedGlyphsIntoColorLayers(mekkaObject):
 		return suffixMapping
 
 	def MergeSuffixedGlyphsIntoColorLayersMain(self, sender=None):
+		lastItem = ""
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -131,6 +143,7 @@ class MergeSuffixedGlyphsIntoColorLayers(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 			else:
 				print("Merge Suffixed Glyphs into Color Layers Report for %s" % thisFont.familyName)
@@ -147,6 +160,7 @@ class MergeSuffixedGlyphsIntoColorLayers(mekkaObject):
 
 				suffixMapping = self.parseIndexSuffixList(indexToSuffix)
 				if not suffixMapping:
+					self.setStatus("⚠️ No mapping found. Use colorindex=.suffix.")
 					Message(title="Merge Error", message="No mapping could be derived from your text entry. Stick to the colorindex=.suffix syntax.", OKButton=None)
 				else:
 					allSuffixes = self.allSuffixes(suffixMapping)
@@ -155,8 +169,12 @@ class MergeSuffixedGlyphsIntoColorLayers(mekkaObject):
 					else:
 						glyphsToProcess = [layer.parent for layer in thisFont.selectedLayers if not self.nameContainsAnyOfTheseSuffixes(layer.parent.name, allSuffixes)]
 
+					self.setStatus(f"🛠️ Merging into {len(glyphsToProcess)} glyphs…")
+					mergedLayerCount = 0
 					for targetGlyph in glyphsToProcess:
 						glyphName = targetGlyph.name
+						lastItem = glyphName
+						self.setStatus(f"🔠 {glyphName}")
 						print("🔠 %s" % glyphName)
 
 						if deletePreexistingColorLayers:
@@ -196,8 +214,11 @@ class MergeSuffixedGlyphsIntoColorLayers(mekkaObject):
 									colorLayer.associatedMasterId = mID
 									colorLayer.attributes["colorPalette"] = colorIndex  # makes it a CPAL layer
 									targetGlyph.layers.append(colorLayer)
+									mergedLayerCount += 1
 
 				# self.w.close()  # delete if you want window to stay open
+				if suffixMapping:  # otherwise the warning stays in the status line
+					self.setStatus(f"✅ Added {mergedLayerCount} color layers to {len(glyphsToProcess)} glyphs.")
 
 				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
 					thisFont.currentTab.redraw()
@@ -211,6 +232,7 @@ class MergeSuffixedGlyphsIntoColorLayers(mekkaObject):
 				print("\nDone.")
 
 		except Exception as e:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}")
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print("Merge Suffixed Glyphs into Color Layers Error: %s" % e)

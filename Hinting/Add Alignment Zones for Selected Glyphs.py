@@ -7,6 +7,7 @@ import vanilla
 from mekkablue import mekkaObject
 from GlyphsApp import Glyphs, Message
 from AppKit import (
+	NSColor,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
 	NSLayoutPriorityDefaultLow,
@@ -78,6 +79,10 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 		self.w.dontExceedExistingZones = vanilla.CheckBox("auto", u"Prevent zone sizes bigger than current zones", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.dontExceedExistingZones.setToolTip(u"Recommended. If enabled, will make sure that no zone will be added that is larger than existing zones in the master.")
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows which master the script is working on, and how many zones it added.")
+
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Create Zones", callback=self.CreateAlignmentZonesforSelectedGlyphsMain)
 		self.w.runButton.setToolTip("Creates alignment zones in every master of the frontmost font for the selected glyphs.")
@@ -88,6 +93,10 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 		self.w.descriptionText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(
 			NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal
 		)
+
+		# the status line takes the leftover width and truncates instead of widening the window:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# Checkboxes do not resist vertical stretching by default. With every control
 		# hugging vertically, Auto Layout determines the window's exact content height.
@@ -100,8 +109,9 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 				"H:|-inset-[createTopZones]-(>=inset)-|",
 				"H:|-inset-[createBottomZones]-(>=inset)-|",
 				"H:|-inset-[dontExceedExistingZones]-(>=inset)-|",
+				"H:|-inset-[status]-inset-|",
 				"H:|-(>=inset)-[runButton(>=90)]-inset-|",
-				"V:|-gap-[descriptionText(30)]-line-[createTopZones]-line-[createBottomZones]-line-[dontExceedExistingZones]-inset-[runButton]-inset-|",
+				"V:|-gap-[descriptionText(30)]-line-[createTopZones]-line-[createBottomZones]-line-[dontExceedExistingZones]-inset-[status]-line-[runButton]-inset-|",
 			],
 			metrics={"inset": inset, "gap": 8, "line": 8},
 		)
@@ -153,6 +163,7 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 			return 1
 
 	def CreateAlignmentZonesforSelectedGlyphsMain(self, sender):
+		lastItem = ""
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -162,6 +173,7 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 			else:
 				print("Alignment Zones for Selected Glyphs Report for %s" % thisFont.familyName)
@@ -183,10 +195,12 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 					selectedGlyphs = [layer.parent for layer in thisFont.selectedLayers if layer.paths or layer.components]
 
 				if not selectedGlyphs:
+					self.setStatus("⚠️ No glyphs with outlines selected.")
 					Message(title="No Glyphs Selected", message="Select one or more glyphs with outlines and run the script again.", OKButton=None)
 					return
 
 				addedZoneCount = 0
+				self.setStatus("🛠️ Creating zones…")
 
 				blueFuzz = 0  # fallback
 				blueFuzzParameter = thisFont.customParameters["blueFuzz"]
@@ -198,6 +212,8 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 
 				for i, master in enumerate(thisFont.masters):
 
+					lastItem = master.name
+					self.setStatus(f"🔠 {master.name}")
 					print("\nFont Master %i: %s" % (i + 1, master.name))
 					if master.alignmentZones:
 						largestSize = max([abs(z.size) for z in master.alignmentZones])
@@ -246,6 +262,8 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 					thisFont.currentTab.redraw()
 					thisFont.currentTab.reflow()
 
+				self.setStatus(f"✅ Added {addedZoneCount} zone{'' if addedZoneCount == 1 else 's'} in {len(thisFont.masters)} masters.")
+
 				# Floating notification:
 				Glyphs.showNotification(
 					"%s: Done." % (thisFont.familyName),
@@ -258,6 +276,7 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 				)
 
 		except Exception as e:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}")
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print("Create Alignment Zones for Selected Glyphs Error: %s" % e)
