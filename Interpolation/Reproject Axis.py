@@ -438,5 +438,4 @@ if Glyphs.versionNumber >= 3:
 	ReprojectAxis()
 else:
 	# GLYPHS 2
-	self.setStatus("⚠️ Reproject Axis Error.")
 	Message(title="Reproject Axis Error", message="This script requires Glyphs 3 or later, because it relies on the Glyphs 3 axis API.", OKButton=None)
