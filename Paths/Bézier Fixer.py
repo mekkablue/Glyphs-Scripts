@@ -5,7 +5,7 @@ Small floating panel combining three curve cleanup steps for the selected glyphs
 
 import math
 import vanilla
-from AppKit import NSTextAlignmentLeft, NSWindowStyleMaskResizable
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSTextAlignmentLeft, NSWindowStyleMaskResizable
 from Foundation import NSPoint
 from GlyphsApp import Glyphs, GSSMOOTH, GSOFFCURVE, GSCURVE, Message, UPDATEINTERFACE
 from mekkablue import mekkaObject
@@ -414,7 +414,7 @@ class BezierFixer(mekkaObject):
 		self.snapshots = {}
 		self.isApplyingPreview = False
 
-		self.windowWidth = 136
+		self.windowWidth = 300
 		self.collapsedWindowHeight = 158
 		self.expandedWindowHeight = 196
 		self.settingsExpanded = False
@@ -476,6 +476,15 @@ class BezierFixer(mekkaObject):
 		self.w.runButton.setToolTip("Commits the fixes and, if All Masters is on, propagates them to the other masters/special layers too. With Preview on, changes already preview live in the active layer beforehand; closing the panel without clicking Fix reverts the preview.")
 		self.w.setDefaultButton(self.w.runButton)
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows what the script is doing: the glyph being fixed, and the result when it is done.")
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		self.w.addAutoPosSizeRules(
 			[
 				"H:|-inset-[tunnify]-(>=gap)-[tunnifyStrengthLabel]-inset-|",
@@ -486,10 +495,11 @@ class BezierFixer(mekkaObject):
 				"H:|-inset-[settingsButton]-(>=inset)-|",
 				"H:|-indent-[preview]-(>=inset)-|",
 				"H:|-indent-[backup]-(>=inset)-|",
-				"H:|-inset-[runButton]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
 				"V:|-top-[tunnify]-tight-[tunnifyStrength]-checkRow-[realign]-checkRow-[harmonize]-checkRow-[allMasters]-checkRow-[settingsButton]-checkRow-[preview]-checkRow-[backup]",
 				"V:[runButton]-inset-|",
 				{"view1": self.w.tunnifyStrengthLabel, "attribute1": "centerY", "view2": self.w.tunnify, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "sliderInset": inset + 14, "indent": inset + 12, "gap": 4, "top": 9, "tight": 0, "checkRow": 4},
 		)
@@ -649,17 +659,20 @@ class BezierFixer(mekkaObject):
 			self.interfaceUpdated()  # Preview was just turned on: snapshot the current layers and preview them
 
 	def BezierFixerMain(self, sender=None):
+		lastItem = ""
 		try:
 			Glyphs.clearLog()
 			self.SavePreferences()
 
 			thisFont = Glyphs.font
 			if not thisFont:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
 
 			selectedLayers = thisFont.selectedLayers
 			if not selectedLayers:
+				self.setStatus("⚠️ No glyphs selected.")
 				Message(title="No Selection", message="Select one or more glyphs and try again.", OKButton=None)
 				return
 
@@ -671,10 +684,12 @@ class BezierFixer(mekkaObject):
 			doBackup = self.prefBool("backup")
 
 			if not any((doTunnify, doRealign, doHarmonize)):
+				self.setStatus("⚠️ Nothing to do. Enable Tunnify, Realign, and/or Harmonize.")
 				Glyphs.showNotification("Bézier Fixer", "Nothing to do. Enable Tunnify, Realign, and/or Harmonize.")
 				return
 
 			print("Bézier Fixer Report\n")
+			self.setStatus("🛠️ Fixing…")
 
 			# respect a partial node selection when exactly one glyph is selected;
 			# no selection or a full selection (⌘A) fixes the whole layer.
@@ -691,6 +706,8 @@ class BezierFixer(mekkaObject):
 					if thisGlyph.name in processedGlyphNames:
 						continue
 					processedGlyphNames.append(thisGlyph.name)
+					lastItem = thisGlyph.name
+					self.setStatus(f"🔠 {thisGlyph.name}")
 
 					if allMasters:
 						layersToFix = [l for l in thisGlyph.layers if l.isMasterLayer or l.isSpecialLayer]
@@ -725,9 +742,11 @@ class BezierFixer(mekkaObject):
 
 			glyphCount = len(processedGlyphNames)
 			print(f"\nFixed {glyphCount} glyph{'' if glyphCount == 1 else 's'}.")
+			self.setStatus(f"✅ Fixed {glyphCount} glyph{'' if glyphCount == 1 else 's'}.")
 			Glyphs.showNotification("Bézier Fixer", f"Fixed {glyphCount} glyph{'' if glyphCount == 1 else 's'}. Details in Macro Window.")
 
 		except Exception as e:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}" if lastItem else "❌ Error. See Macro Window.")
 			Glyphs.showMacroWindow()
 			print("\n⚠️ Error in Bézier Fixer\n")
 			import traceback
