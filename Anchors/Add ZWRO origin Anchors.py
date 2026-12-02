@@ -35,7 +35,7 @@ class AddZWROOriginAnchors(mekkaObject):
 		"excludeTransformed": 1,
 		"excludeComposites": 1,
 		"scope": 1,
-		"openTab": 1,
+		"reuseTab": 1,
 	}
 
 	def __init__(self):
@@ -84,8 +84,8 @@ class AddZWROOriginAnchors(mekkaObject):
 		self.w.textScope.setToolTip(tooltip)
 		self.w.scope.setToolTip(tooltip)
 
-		self.w.openTab = vanilla.CheckBox("auto", "Open tab", value=True, callback=self.SavePreferences, sizeStyle="small")
-		self.w.openTab.setToolTip("Will open a tab with all processed marks in every font processed.")
+		self.w.reuseTab = vanilla.CheckBox("auto", "Reuse current tab", value=True, callback=self.SavePreferences, sizeStyle="small")
+		self.w.reuseTab.setToolTip("A tab with all processed marks opens in every font processed. If enabled, an already open tab of that font is reused instead of opening a new one.")
 
 		# Status line:
 		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
@@ -128,9 +128,9 @@ class AddZWROOriginAnchors(mekkaObject):
 				"H:|-inset-[textScope]-gap-[scope]-inset-|",
 				"H:[excludeTransformed]-(>=inset)-|",
 				"H:[excludeComposites]-(>=inset)-|",
-				"H:|-inset-[openTab]-(>=inset)-|",
+				"H:|-inset-[reuseTab]-(>=inset)-|",
 				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
-				"V:|-inset-[where]-row-[offset]-row-[scripts]-row-[scope]-row-[excludeTransformed]-checkRow-[excludeComposites]-checkRow-[openTab]-inset-[runButton]-inset-|",
+				"V:|-inset-[where]-row-[offset]-row-[scripts]-row-[scope]-row-[excludeTransformed]-checkRow-[excludeComposites]-checkRow-[reuseTab]-inset-[runButton]-inset-|",
 				{"view1": self.w.whereText, "attribute1": "centerY", "view2": self.w.where, "attribute2": "centerY"},
 				{"view1": self.w.offsetText, "attribute1": "centerY", "view2": self.w.offset, "attribute2": "centerY"},
 				{"view1": self.w.scriptsText, "attribute1": "centerY", "view2": self.w.scripts, "attribute2": "centerY"},
@@ -188,7 +188,7 @@ class AddZWROOriginAnchors(mekkaObject):
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
 
-			openTab = bool(self.pref("openTab"))
+			reuseTab = bool(self.pref("reuseTab"))
 			excludeComposites = bool(self.pref("excludeComposites"))
 			excludeTransformed = bool(self.pref("excludeTransformed"))
 			scriptNames = [scriptName.strip() for scriptName in self.pref("scripts").split(",") if scriptName.strip()]
@@ -259,8 +259,12 @@ class AddZWROOriginAnchors(mekkaObject):
 						glyphCount += 1
 						glyphsForTab.append(glyph.name)
 
-				if openTab and glyphsForTab:
-					thisFont.newTab("/" + "/".join(glyphsForTab))
+				if glyphsForTab:
+					tabText = "/" + "/".join(glyphsForTab)
+					if reuseTab and thisFont.currentTab:
+						thisFont.currentTab.text = tabText
+					else:
+						thisFont.newTab(tabText)
 
 				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
 					thisFont.currentTab.redraw()
