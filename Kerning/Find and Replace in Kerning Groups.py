@@ -6,6 +6,11 @@ Finds and replaces text in the metrics keys of selected glyphs. Leave the Find s
 import vanilla
 from mekkablue import mekkaObject, makeWindowResizable
 from GlyphsApp import Glyphs, Message
+
+try:
+	from GlyphsApp import LTR as GSLTR, RTL as GSRTL, LTRTTB as GSVertical
+except ImportError:
+	from GlyphsApp import GSLTR, GSRTL, GSVertical
 from AppKit import (
 	NSColor,
 	NSLayoutConstraintOrientationHorizontal,
@@ -123,7 +128,78 @@ class KerningGroupReplacer(mekkaObject):
 		except Exception as e:
 			print(e)
 
-	def replaceInGroups(self, thisGlyph, LsearchFor, LreplaceBy, RsearchFor, RreplaceBy):
+	def renameGroupKeyInKerningDicts(self, thisFont, oldGroupName, newGroupName):
+		# Renames the @MMK_ key of a kerning group in all directional kerning dictionaries
+		# (LTR, RTL and vertical) of all masters, via setKerningForPair()/removeKerningForPair()
+		# so Glyphs keeps its internal bookkeeping (Kerning window, undo, saving) intact.
+		# The old group key is looked up with both prefixes (@MMK_L_ and @MMK_R_) at both
+		# levels of the pair, because the side mapping differs between LTR and RTL kerning.
+		# Without this, renaming a group orphans its pairs in the kerning window, i.e. the
+		# kerning is lost.
+		if not oldGroupName or not newGroupName or oldGroupName == newGroupName:
+			return
+		keyMap = {}
+		for side in ("L", "R"):
+			oldKey = f"@MMK_{side}_{oldGroupName}".replace(f"@MMK_{side}_@MMK_{side}_", f"@MMK_{side}_")
+			newKey = f"@MMK_{side}_{newGroupName}".replace(f"@MMK_{side}_@MMK_{side}_", f"@MMK_{side}_")
+			keyMap[oldKey] = newKey
+		# kerning dict keys are glyph IDs or @MMK_ group keys; the API wants glyph names or group keys:
+		nameForID = {glyph.id: glyph.name for glyph in thisFont.glyphs}
+
+		def nameForKey(key):
+			return key if key.startswith("@") else nameForID.get(key, key)
+
+		def setPair(masterID, leftKey, rightKey, value, direction):
+			try:
+				thisFont.setKerningForPair(masterID, leftKey, rightKey, value, direction=direction)
+			except TypeError:
+				# older Glyphs without directional kerning: no direction parameter
+				thisFont.setKerningForPair(masterID, leftKey, rightKey, value)
+
+		def removePair(masterID, leftKey, rightKey, direction):
+			try:
+				thisFont.removeKerningForPair(masterID, leftKey, rightKey, direction=direction)
+			except TypeError:
+				# older Glyphs without directional kerning: no direction parameter
+				thisFont.removeKerningForPair(masterID, leftKey, rightKey)
+
+		# Glyphs 2 only has font.kerning, Glyphs 3 splits into LTR/RTL/vertical:
+		directionalKernings = (
+			(getattr(thisFont, "kerningLTR", None) or thisFont.kerning, GSLTR, "LTR"),
+			(getattr(thisFont, "kerningRTL", None), GSRTL, "RTL"),
+			(getattr(thisFont, "kerningVertical", None), GSVertical, "vertical"),
+		)
+		totalRenamed = 0
+		for master in thisFont.masters:
+			for directionalKerning, direction, directionName in directionalKernings:
+				if not directionalKerning or master.id not in directionalKerning:
+					continue
+				masterKerning = directionalKerning[master.id]
+				if not masterKerning:
+					continue
+				renamedCount = 0
+				# first level of the pair (left key):
+				for oldKey, newKey in keyMap.items():
+					if oldKey in masterKerning:
+						for secondKey, value in tuple(masterKerning[oldKey].items()):
+							setPair(master.id, newKey, nameForKey(secondKey), value, direction)
+							removePair(master.id, oldKey, nameForKey(secondKey), direction)
+							renamedCount += 1
+				# second level of the pair (right key):
+				for firstKey in tuple(masterKerning.keys()):
+					subDict = masterKerning[firstKey]
+					for oldKey, newKey in keyMap.items():
+						if oldKey in subDict:
+							setPair(master.id, nameForKey(firstKey), newKey, subDict[oldKey], direction)
+							removePair(master.id, nameForKey(firstKey), oldKey, direction)
+							renamedCount += 1
+				if renamedCount:
+					totalRenamed += renamedCount
+					print(f"  {master.name} ({directionName}): renamed {renamedCount} pair(s) {oldGroupName} → {newGroupName}")
+		if not totalRenamed:
+			print(f"  ⚠️ no kerning pairs found for group '{oldGroupName}' in any master/direction.")
+
+	def replaceInGroups(self, thisFont, thisGlyph, LsearchFor, LreplaceBy, RsearchFor, RreplaceBy):
 		# thisGlyph.beginUndo()  # undo grouping causes crashes
 		thisGlyphName = thisGlyph.name
 
@@ -137,18 +213,20 @@ class KerningGroupReplacer(mekkaObject):
 				print("%s: left group unchanged (%s)." % (thisGlyphName, newLeftGroup))
 			else:
 				thisGlyph.leftKerningGroup = newLeftGroup
+				self.renameGroupKeyInKerningDicts(thisFont, oldLeftGroup, newLeftGroup)
 				print("%s: new left group: '%s'." % (thisGlyphName, newLeftGroup))
 
 		# Right Group:
 		oldRightGroup = thisGlyph.rightKerningGroup
 		if not oldRightGroup:
-			print("%s: no right group set. Left unchanged." % thisGlyphName)
+			print("%s: no right group set. Right unchanged." % thisGlyphName)
 		else:
 			newRightGroup = self.replaceGroupName(oldRightGroup, RsearchFor, RreplaceBy)
 			if oldRightGroup == newRightGroup:
 				print("%s: right group unchanged (%s)." % (thisGlyph.name, newRightGroup))
 			else:
 				thisGlyph.rightKerningGroup = newRightGroup
+				self.renameGroupKeyInKerningDicts(thisFont, oldRightGroup, newRightGroup)
 				print("%s: new right group: '%s'." % (thisGlyph.name, newRightGroup))
 
 		# thisGlyph.endUndo()  # undo grouping causes crashes
@@ -179,7 +257,7 @@ class KerningGroupReplacer(mekkaObject):
 				thisGlyph = thisLayer.parent
 				self.setStatus(f"🔠 {thisGlyph.name}")
 				try:
-					self.replaceInGroups(thisGlyph, LsearchFor, LreplaceBy, RsearchFor, RreplaceBy)
+					self.replaceInGroups(Font, thisGlyph, LsearchFor, LreplaceBy, RsearchFor, RreplaceBy)
 				except Exception as e:
 					print("Error while processing glyph %s:" % thisGlyph.name)
 					print(e)
