@@ -663,15 +663,18 @@ Glyphs.showNotification("My Script", "Brief summary. Details in Macro Window.")
     that only reads, still gets a status line for the crash case, but may skip the `✅`.
   - **Where the status line goes.** Never below the buttons. The buttons of the bottom row are right-aligned, so the
     left of that row is free: that is where the status line goes, and how many buttons are on the right does not
-    matter. A Reset button next to a Build button is fine — `[status]-gap-[resetButton]-gap-[runButton]` — as long as
-    the status line keeps the leftover width (references: `Paths/Position Clicker.py`,
-    `Build Glyphs/Build Small Figures.py`). Tie it to the run button with a `centerY` rule and keep it out of the
-    vertical chain. The one thing that may sit on the *left* of the status line is a help button
-    (`[helpButton]-gap-[status]-gap-[runButton]`). Give the status line its own line directly above the button row
-    only when something else occupies the left of the row (an action popup, a field) or when the leftover width is
-    too narrow — and widen `windowWidth` first: a window 20pt wider beats a window one row taller. Measure against
-    the messages the script prints routinely, e.g. its ✅ completion line; a rare long ⚠️ message may truncate, which
-    it would on its own line too. A window whose buttons sit inline in the form rows (a button behind each field)
+    matter (reference: `Paths/Position Clicker.py`). Tie it to the run button
+    with a `centerY` rule and keep it out of the vertical chain. The one thing that may sit on the *left* of the
+    status line is a help button (`[helpButton]-gap-[status]-gap-[runButton]`). **Keep risky buttons away from the
+    run button.** Any button that changes many settings or much content and is hard to undo — Reset, Defaults, Load,
+    Guess, Extract, Rebuild and the like — goes at the far *left* of the button row, never directly beside Run.
+    Then the left of the row is taken, so the status line gets its own line directly above the button row (references:
+    `Interpolation/Batch Grader.py`, `Interpolation/Insert Instances.py`, `Interpolation/Bracify.py` with its Guess
+    button). Harmless buttons (Next Master, Open Tab, Close) may sit beside Run. Give the status line its own line
+    directly above the button row also when something else occupies the left of the row (an action popup, a field) or
+    when the leftover width is too narrow — and widen `windowWidth` first: a window 20pt wider beats a window one row
+    taller. Measure against the messages the script prints routinely, e.g. its ✅ completion line; a rare long ⚠️
+    message may truncate, which it would on its own line too. A window whose buttons sit inline in the form rows (a button behind each field)
     keeps the status line as the last line of the form.
   - **A script without a window** ends with `Glyphs.showNotification()` (or opens a tab with the result) after it has
     changed the font, and prints the item it is working on to the Macro Window, so that a crash can be located.
