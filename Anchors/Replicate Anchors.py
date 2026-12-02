@@ -12,7 +12,6 @@ from mekkablue import mekkaObject, reportFontName, makeWindowResizable
 class ReplicateAnchors(mekkaObject):
 	prefDict = {
 		# "prefName": defaultValue,
-		"keepWindowOpen": 0,
 		"sourceGlyphName": "A",
 		"deleteAllExistingAnchors": 0,
 		"overwriteExistingAnchors": 1,
@@ -20,7 +19,7 @@ class ReplicateAnchors(mekkaObject):
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 280
+		windowWidth = 340  # wide enough for the status line next to the button
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),
@@ -44,8 +43,6 @@ class ReplicateAnchors(mekkaObject):
 		self.w.overwriteExistingAnchors.setToolTip("Anchors with the same name as a source anchor are moved to the source position. Otherwise they are left alone.")
 		self.w.deleteAllExistingAnchors = vanilla.CheckBox("auto", "Delete all existing anchors", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.deleteAllExistingAnchors.setToolTip("Removes all anchors of the selected glyphs first, so they end up with exactly the anchors of the source glyph.")
-		self.w.keepWindowOpen = vanilla.CheckBox("auto", "Keep window open", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.keepWindowOpen.setToolTip("Leave this window open after replicating, e.g. for another round with a different selection.")
 
 		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
 		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
@@ -63,6 +60,8 @@ class ReplicateAnchors(mekkaObject):
 		# the status line takes the leftover width and truncates instead of widening the window:
 		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# the label hugs its text, so the combo box takes the leftover width
 		nsLabel = self.w.sourceGlyphNameText.getNSTextField()
@@ -75,16 +74,15 @@ class ReplicateAnchors(mekkaObject):
 				"H:|-inset-[sourceGlyphNameText]-gap-[sourceGlyphName(>=80)]-inset-|",
 				"H:|-inset-[overwriteExistingAnchors]-(>=inset)-|",
 				"H:|-inset-[deleteAllExistingAnchors]-(>=inset)-|",
-				"H:|-inset-[keepWindowOpen]-(>=inset)-|",
-				"H:|-inset-[status]-inset-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
-				"V:|-gap-[descriptionText]-row-[sourceGlyphName]-row-[overwriteExistingAnchors]-checkRow-[deleteAllExistingAnchors]-checkRow-[keepWindowOpen]-inset-[status]-row-[runButton]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
+				"V:|-gap-[descriptionText]-row-[sourceGlyphName]-row-[overwriteExistingAnchors]-checkRow-[deleteAllExistingAnchors]-inset-[runButton]-inset-|",
 				{"view1": self.w.sourceGlyphNameText, "attribute1": "centerY", "view2": self.w.sourceGlyphName, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5},
 		)
 
-		makeWindowResizable(self.w, minSize=(windowWidth * 0.9, 0))  # resizable horizontally only
+		makeWindowResizable(self.w, minSize=(windowWidth, 0))  # resizable horizontally only
 
 		# Load Settings:
 		self.LoadPreferences()
@@ -116,7 +114,6 @@ class ReplicateAnchors(mekkaObject):
 			sourceGlyphName = self.pref("sourceGlyphName")
 			deleteAllExistingAnchors = self.pref("deleteAllExistingAnchors")
 			overwriteExistingAnchors = self.pref("overwriteExistingAnchors")
-			keepWindowOpen = self.pref("keepWindowOpen")
 
 			sourceGlyph = thisFont.glyphs[sourceGlyphName]
 			if not sourceGlyph:
@@ -164,8 +161,6 @@ class ReplicateAnchors(mekkaObject):
 				print(f"🔠 replicated {anchorCount} anchors of {sourceGlyphName} in {layerCount} layers of {thisGlyph.name}")
 
 			self.setStatus(f"✅ Replicated {totalAnchorCount} anchors in {len(targetGlyphs)} glyphs.")
-			if not keepWindowOpen:
-				self.w.close()  # the ‘Keep window open’ option controls this, so the ✅ is only visible with it on
 
 			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
 				thisFont.currentTab.redraw()

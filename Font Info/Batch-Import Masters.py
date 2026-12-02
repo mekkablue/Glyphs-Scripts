@@ -153,8 +153,8 @@ class BatchImportMasters(mekkaObject):
 
 		self.w.addAutoPosSizeRules(
 			[
-				"H:|-inset-[descriptionText]-inset-|",
-				"H:|-inset-[targetFontText]-gap-[targetFont(>=100)]-gap-[updateButton]-inset-|",
+				"H:|-inset-[descriptionText]-gap-[updateButton]-inset-|",
+				"H:|-inset-[targetFontText]-gap-[targetFont(>=100)]-inset-|",
 				"H:|-inset-[sourceFontText]-gap-[sourceFont(>=100)]-inset-|",
 				"H:|-inset-[searchForText]-gap-[searchFor(>=100)]-inset-|",
 				"H:|-inset-[useRelativePath]-(>=inset)-|",
@@ -164,7 +164,7 @@ class BatchImportMasters(mekkaObject):
 				"V:|-inset-[descriptionText]-headlineGap-[targetFont]-row-[sourceFont]-row-[searchFor]-headlineGap-[useRelativePath]-checkRow-[resetParameters]-checkRow-[suppressMessage]-inset-[runButton]-inset-|",
 				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				{"view1": self.w.targetFontText, "attribute1": "centerY", "view2": self.w.targetFont, "attribute2": "centerY"},
-				{"view1": self.w.updateButton, "attribute1": "centerY", "view2": self.w.targetFont, "attribute2": "centerY"},
+				{"view1": self.w.updateButton, "attribute1": "centerY", "view2": self.w.descriptionText, "attribute2": "centerY"},
 				{"view1": self.w.sourceFontText, "attribute1": "centerY", "view2": self.w.sourceFont, "attribute2": "centerY"},
 				{"view1": self.w.searchForText, "attribute1": "centerY", "view2": self.w.searchFor, "attribute2": "centerY"},
 			] + widthRules,

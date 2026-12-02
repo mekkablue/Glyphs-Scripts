@@ -4,13 +4,15 @@ Creates fitting zones for the selected glyphs, on every master.
 """
 
 import vanilla
-from mekkablue import mekkaObject
+from mekkablue import mekkaObject, makeWindowResizable
 from GlyphsApp import Glyphs, Message
 from AppKit import (
 	NSColor,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
+	NSLayoutPriorityDefaultHigh,
 	NSLayoutPriorityDefaultLow,
+	NSLayoutPriorityRequired,
 	NSLayoutPriorityWindowSizeStayPut,
 )
 from Foundation import NSMaxY, NSMinY
@@ -57,12 +59,12 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 290
+		windowWidth = 350  # wide enough for the status line next to the button
 		windowHeight = 1  # Auto Layout grows the window to the required size
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
 			"Alignment Zones for Selected Glyphs",  # window title
-			autosaveName=self.domain("mainwindow")  # stores last window position and size
+			autosaveName=self.domain("mainwindow")  # stores last window position and width
 		)
 
 		# UI elements:
@@ -97,6 +99,8 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 		# the status line takes the leftover width and truncates instead of widening the window:
 		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# Checkboxes do not resist vertical stretching by default. With every control
 		# hugging vertically, Auto Layout determines the window's exact content height.
@@ -109,12 +113,14 @@ class CreateAlignmentZonesforSelectedGlyphs(mekkaObject):
 				"H:|-inset-[createTopZones]-(>=inset)-|",
 				"H:|-inset-[createBottomZones]-(>=inset)-|",
 				"H:|-inset-[dontExceedExistingZones]-(>=inset)-|",
-				"H:|-inset-[status]-inset-|",
-				"H:|-(>=inset)-[runButton(>=90)]-inset-|",
-				"V:|-gap-[descriptionText(30)]-line-[createTopZones]-line-[createBottomZones]-line-[dontExceedExistingZones]-inset-[status]-line-[runButton]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=90)]-inset-|",
+				"V:|-gap-[descriptionText(30)]-line-[createTopZones]-line-[createBottomZones]-line-[dontExceedExistingZones]-inset-[runButton]-inset-|",
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "gap": 8, "line": 8},
 		)
+
+		makeWindowResizable(self.w, minSize=(windowWidth, 0))  # resizable horizontally only
 
 		# Load Settings:
 		self.LoadPreferences()
