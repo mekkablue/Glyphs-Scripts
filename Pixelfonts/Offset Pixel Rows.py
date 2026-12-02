@@ -4,7 +4,7 @@ Offsets each row of pixels by a percentage. Rhythm of 2 = every other line offse
 """
 
 import vanilla
-from mekkablue import mekkaObject, UpdateButton, match, reportFontName, SteppingEditText, integerFormatter, makeWindowResizable
+from mekkablue import mekkaObject, UpdateButton, match, reportFontName, SteppingEditText, integerFormatter, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 from GlyphsApp import Glyphs, Message
 from AppKit import (
 	NSColor,
@@ -21,8 +21,7 @@ from AppKit import (
 class OffsetPixelRows(mekkaObject):
 	prefDict = {
 		# "prefName": defaultValue,
-		"allMasters": True,
-		"allGlyphs": False,
+		"scope": 1,
 		"pixelWidth": 100,
 		"pixelName": "*pix*",
 		"rhythm": 2,
@@ -64,10 +63,12 @@ class OffsetPixelRows(mekkaObject):
 		self.w.pixelWidthUpdate = UpdateButton("auto", callback=self.updateUI)
 		self.w.pixelWidthUpdate.setToolTip("Take the pixel width from the grid of the frontmost font.")
 
-		self.w.allGlyphs = vanilla.CheckBox("auto", "All glyphs (ignore selection)", value=True, callback=self.SavePreferences, sizeStyle="small")
-		self.w.allGlyphs.setToolTip("Offsets the pixel rows in all glyphs of the font. If off, only the selected glyphs are processed.")
-		self.w.allMasters = vanilla.CheckBox("auto", "Include all masters", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.allMasters.setToolTip("Offsets the pixel rows on all masters. If off, only the current master is processed.")
+		tooltipText = "Which glyphs and masters get their pixel rows offset: current or all masters of the selected glyphs, of all glyphs in the frontmost font, or all masters of all glyphs in all open fonts."
+		self.w.scopeText = vanilla.TextBox("auto", "Scope", sizeStyle="small", selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=True), callback=self.SavePreferences, sizeStyle="small")
+		self.w.scopeText.setToolTip(tooltipText)
+		self.w.scope.setToolTip(tooltipText)
+
 		self.w.shouldResetGrid = vanilla.CheckBox("auto", "Reset grid to pixel width ÷ rhythm", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.shouldResetGrid.setToolTip("Sets the font's grid step to the pixel width divided by the line rhythm, so the offset pixels snap to the grid.")
 
@@ -87,8 +88,8 @@ class OffsetPixelRows(mekkaObject):
 		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# labels in front of fields: right-aligned, one shared width
-		labelNames = ("rhythmText", "pixelNameText", "pixelWidthText")
-		widestLabel = "pixelNameText"
+		labelNames = ("rhythmText", "pixelNameText", "pixelWidthText", "scopeText")
+		widestLabel = "pixelWidthText"
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
 			nsLabel.setAlignment_(NSTextAlignmentRight)
@@ -99,6 +100,8 @@ class OffsetPixelRows(mekkaObject):
 			for labelName in labelNames if labelName != widestLabel
 		]
 
+		self.w.scope.getNSPopUpButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		# checkboxes stretch vertically by default; hug so the window is as tall as its content
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
@@ -108,15 +111,17 @@ class OffsetPixelRows(mekkaObject):
 				"H:|-inset-[rhythmText]-gap-[rhythm(60)]-(>=inset)-|",
 				"H:|-inset-[pixelNameText]-gap-[pixelName]-inset-|",
 				"H:|-inset-[pixelWidthText]-gap-[pixelWidth(60)]-gap-[pixelWidthUpdate(20)]-(>=inset)-|",
-				"H:|-inset-[allGlyphs]-(>=inset)-|",
-				"H:|-inset-[allMasters]-(>=inset)-|",
-				"H:|-inset-[shouldResetGrid]-(>=inset)-|",
+				"H:[shouldResetGrid]-(>=inset)-|",
+				"H:|-inset-[scopeText]-gap-[scope(>=100)]-inset-|",
 				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
-				"V:|-inset-[rhythm]-row-[pixelName]-row-[pixelWidth]-inset-[allGlyphs]-checkRow-[allMasters]-checkRow-[shouldResetGrid]-inset-[runButton]-inset-|",
+				"V:|-inset-[rhythm]-row-[pixelName]-row-[pixelWidth]-row-[shouldResetGrid]-row-[scope]-inset-[runButton]-inset-|",
 				{"view1": self.w.rhythmText, "attribute1": "centerY", "view2": self.w.rhythm, "attribute2": "centerY"},
 				{"view1": self.w.pixelNameText, "attribute1": "centerY", "view2": self.w.pixelName, "attribute2": "centerY"},
 				{"view1": self.w.pixelWidthText, "attribute1": "centerY", "view2": self.w.pixelWidth, "attribute2": "centerY"},
 				{"view1": self.w.pixelWidthUpdate, "attribute1": "centerY", "view2": self.w.pixelWidth, "attribute2": "centerY"},
+				{"view1": self.w.scopeText, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+				# the checkbox starts where the fields start:
+				{"view1": self.w.shouldResetGrid, "attribute1": "leading", "view2": self.w.pixelWidth, "attribute2": "leading"},
 				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			] + widthRules,
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5},
@@ -151,17 +156,12 @@ class OffsetPixelRows(mekkaObject):
 			if not self.SavePreferences():
 				print("⚠️ ‘Offset Pixel Rows’ could not write preferences.")
 
-			thisFont = Glyphs.font  # frontmost font
-			if thisFont is None:
+			allFonts, allGlyphs, allMasters = scopeFlags(self.prefInt("scope"), withMasters=True)
+			thisFonts = fontsInScope(allFonts)
+			if not thisFonts:
 				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 			else:
-				reportName = reportFontName(thisFont)
-				print(f"Offset Pixel Rows Report for {reportName}")
-				print()
-
-				allMasters = self.pref("allMasters")
-				allGlyphs = self.pref("allGlyphs")
 				pixelWidth = self.prefInt("pixelWidth")
 				pixelName = self.pref("pixelName")
 				rhythm = self.prefInt("rhythm")
@@ -170,48 +170,47 @@ class OffsetPixelRows(mekkaObject):
 					Message(title="Invalid Rhythm", message="The line rhythm must not be 0. Use 2 or higher, or a negative number for moving to the left.", OKButton=None)
 					return
 				shouldResetGrid = self.pref("shouldResetGrid")
-				currentMasterID = thisFont.selectedFontMaster.id
 				self.setStatus("🛠️ Offsetting pixel rows…")
 				offsetCount = 0
 
-				if shouldResetGrid:
-					thisFont.grid = abs(int(pixelWidth))
-					thisFont.gridSubDivisions = abs(int(rhythm))
+				for thisFont in thisFonts:
+					print(f"Offset Pixel Rows Report for {reportFontName(thisFont)}")
+					print()
+					currentMasterID = thisFont.selectedFontMaster.id
 
-				if allGlyphs:
-					glyphs = thisFont.glyphs
-				else:
-					glyphs = [l.parent for l in thisFont.selectedLayers]
+					if shouldResetGrid:
+						thisFont.grid = abs(int(pixelWidth))
+						thisFont.gridSubDivisions = abs(int(rhythm))
 
-				for glyph in glyphs:
-					lastItem = glyph.name
-					self.setStatus(f"🔠 {glyph.name}")
-					print(f"🔤 {glyph.name}")
-					for layer in glyph.layers:
-						if not layer.components:
-							continue
-
-						if not layer.isMasterLayer or layer.isSpecialLayer:
-							continue
-
-						if not (allMasters or layer.associatedMasterId == currentMasterID):
-							continue
-
-						for component in layer.components:
-							if pixelName and not match(pixelName, component.componentName):
+					for glyph in glyphsInScope(thisFont, allGlyphs):
+						lastItem = glyph.name
+						self.setStatus(f"🔠 {glyph.name}")
+						print(f"🔤 {glyph.name}")
+						for layer in glyph.layers:
+							if not layer.components:
 								continue
 
-							verticalPosition = component.y
-							offsetFactor = int(verticalPosition / pixelWidth) % rhythm
-							if offsetFactor:
-								component.x += (rhythm / abs(rhythm)) * offsetFactor * pixelWidth / rhythm
-								offsetCount += 1
+							if not layer.isMasterLayer or layer.isSpecialLayer:
+								continue
 
-				if thisFont.currentTab:
-					thisFont.currentTab.redraw()
-					thisFont.currentTab.reflow()
-				else:
-					thisFont.fontView.redraw()
+							if not (allMasters or layer.associatedMasterId == currentMasterID):
+								continue
+
+							for component in layer.components:
+								if pixelName and not match(pixelName, component.componentName):
+									continue
+
+								verticalPosition = component.y
+								offsetFactor = int(verticalPosition / pixelWidth) % rhythm
+								if offsetFactor:
+									component.x += (rhythm / abs(rhythm)) * offsetFactor * pixelWidth / rhythm
+									offsetCount += 1
+
+					if thisFont.currentTab:
+						thisFont.currentTab.redraw()
+						thisFont.currentTab.reflow()
+					else:
+						thisFont.fontView.redraw()
 
 				self.setStatus(f"✅ Offset {offsetCount} pixel components.")
 
