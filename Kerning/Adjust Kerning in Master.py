@@ -10,6 +10,14 @@ from GlyphsApp import Glyphs, GSLTR, GSRTL
 from mekkablue import mekkaObject, SteppingEditText, makeWindowResizable
 
 optionList = ("Multiply by", "Add", "Add Absolute", "Round by", "Limit to")
+# status line verbs, one per entry of optionList: (while working, when done)
+statusVerbs = (
+	("Multiplying", "Multiplied"),
+	("Adding to", "Added to"),
+	("Adding (absolute) to", "Added (absolute) to"),
+	("Rounding", "Rounded"),
+	("Limiting", "Limited"),
+)
 
 
 class AdjustKerning(mekkaObject):
@@ -156,7 +164,7 @@ class AdjustKerning(mekkaObject):
 
 		changedCount = 0
 		lastItem = master.name
-		self.setStatus("🛠️ Adjusting kerning…")
+		self.setStatus(f"🛠️ {statusVerbs[doWhat][0]} kerning pairs…")
 
 		font.disableUpdateInterface()
 		try:
@@ -199,7 +207,7 @@ class AdjustKerning(mekkaObject):
 				font.currentTab.redraw()
 				font.currentTab.reflow()
 
-		self.setStatus(f"✅ Adjusted {changedCount} kerning pairs in ‘{master.name}’.")
+		self.setStatus(f"✅ {statusVerbs[doWhat][1]} {changedCount} kerning pairs in ‘{master.name}’.")
 		self.SavePreferences()
 
 
