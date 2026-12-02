@@ -516,8 +516,6 @@ class VariationInterpolator(mekkaObject):
 					thisFont.currentTab.reflow()
 
 			self.SavePreferences()
-
-			self.w.close()  # delete if you want window to stay open
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
