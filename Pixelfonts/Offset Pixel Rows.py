@@ -127,11 +127,11 @@ class OffsetPixelRows(mekkaObject):
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5},
 		)
 
+		makeWindowResizable(self.w)  # resizable horizontally only
+
 		# Load Settings:
 		if not self.LoadPreferences():
 			print("⚠️ ‘Offset Pixel Rows’ could not load preferences. Will resort to defaults.")
-
-		makeWindowResizable(self.w)  # resizable horizontally only
 
 		# Open window and focus on it:
 		self.w.open()
