@@ -4,7 +4,7 @@ Batch-set axis locations for all instances with a certain name particle. E.g., s
 """
 
 import vanilla
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
 from Foundation import NSDictionary
 from GlyphsApp import Glyphs, GSFontMaster, Message
 from mekkablue import mekkaObject, UpdateButton, fontFileName, makeWindowResizable
@@ -26,7 +26,7 @@ class AxisLocationSetter(mekkaObject):
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 310
+		windowWidth = 400
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
@@ -71,10 +71,19 @@ class AxisLocationSetter(mekkaObject):
 		self.w.includeMasters = vanilla.CheckBox("auto", "Apply to masters", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.includeMasters.setToolTip("If checked, the axis location is set in masters whose names contain the particle.")
 
-		# Run Button:
+		# Status line and Run Button:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Reports what the script is doing: the instance or master it is working on, and the result.")
 		self.w.runButton = vanilla.Button("auto", "Set", callback=self.AxisLocationSetterMain)
 		self.w.runButton.setToolTip("Sets the axis location in the matching masters and/or instances of the frontmost font.")
 		self.w.setDefaultButton(self.w.runButton)
+
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# checkboxes stretch vertically by default; with everything hugging, the window
 		# ends up exactly as tall as the content
@@ -98,7 +107,7 @@ class AxisLocationSetter(mekkaObject):
 				"H:|-inset-[descriptionText2]-gap-[axisName(>=100)]-gap-[descriptionText21]-inset-|",
 				"H:|-inset-[descriptionText3]-gap-[internalAxisValue(>=50)]-gap-[descriptionText31]-gap-[externalAxisValue(>=50)]-inset-|",
 				"H:|-inset-[includeInstances]-gap-[includeMasters]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
 				"V:|-inset-[descriptionText1]-headlineGap-[particle]-row-[axisName]-row-[internalAxisValue]-row-[includeInstances]-inset-[runButton]-inset-|",
 				# one baseline per row:
 				{"view1": self.w.particleUpdateButton, "attribute1": "centerY", "view2": self.w.particle, "attribute2": "centerY"},
@@ -108,6 +117,7 @@ class AxisLocationSetter(mekkaObject):
 				{"view1": self.w.descriptionText31, "attribute1": "centerY", "view2": self.w.internalAxisValue, "attribute2": "centerY"},
 				{"view1": self.w.externalAxisValue, "attribute1": "centerY", "view2": self.w.internalAxisValue, "attribute2": "centerY"},
 				{"view1": self.w.includeMasters, "attribute1": "centerY", "view2": self.w.includeInstances, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				# equal widths:
 				{"view1": self.w.descriptionText2, "attribute1": "width", "view2": self.w.descriptionText3, "attribute2": "width"},
 				{"view1": self.w.externalAxisValue, "attribute1": "width", "view2": self.w.internalAxisValue, "attribute2": "width"},
@@ -243,6 +253,7 @@ class AxisLocationSetter(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("❌ No font open.")
 				Message(title="No Font Open", message="Axis Location Setter requires a font. Open a font and run the script again.", OKButton=None)
 			else:
 				fileName = fontFileName(thisFont)
@@ -256,7 +267,9 @@ class AxisLocationSetter(mekkaObject):
 				includeInstances = self.pref("includeInstances")
 				includeMasters = self.pref("includeMasters")
 
+				self.setStatus("🛠️ Setting axis locations…")
 				if not self.fontHasAxisWithName(thisFont, axisName):
+					self.setStatus(f"❌ Axis ‘{axisName}’ not found.")
 					Message(title="Axis Location Setter Error", message="The frontmost font does not have an axis called ‘%s’." % axisName, OKButton=None)
 					print(f"❌ Axis ‘{axisName}’ not found.")
 				else:
@@ -268,6 +281,7 @@ class AxisLocationSetter(mekkaObject):
 							for thisInstance in thisFont.instances:
 								if self.particleIsPartOfName(particle, thisInstance.name):
 									instanceCount += 1
+									self.setStatus(f"🔠 {thisInstance.name}")
 									if externalAxisValue != "":
 										if self.setAxisLocationCoordinate(thisInstance, axisName, externalAxisValue):
 											print(f"ℹ️ EXTERNAL {axisName} = {externalAxisValue} in {thisInstance.name}")
@@ -281,6 +295,7 @@ class AxisLocationSetter(mekkaObject):
 							for thisMaster in thisFont.masters:
 								if self.particleIsPartOfName(particle, thisMaster.name):
 									masterCount += 1
+									self.setStatus(f"🔠 {thisMaster.name}")
 									if externalAxisValue != "":
 										if self.setAxisLocationCoordinate(thisMaster, axisName, externalAxisValue):
 											print(f"Ⓜ️ EXTERNAL {axisName} = {externalAxisValue} in {thisMaster.name}")
@@ -295,6 +310,7 @@ class AxisLocationSetter(mekkaObject):
 					# Final report:
 					message = f"Coordinates updated in {instanceCount} instances and {masterCount} masters. Details in Macro Window"
 					print(f"\n{message}")
+					self.setStatus(f"✅ Updated {instanceCount} instances and {masterCount} masters.")
 					Glyphs.showNotification(
 						f"{thisFont.familyName}: Done",
 						message,
@@ -306,6 +322,7 @@ class AxisLocationSetter(mekkaObject):
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print("Axis Location Setter Error: %s" % e)
+			self.setStatus(f"❌ {e}")
 			import traceback
 			print(traceback.format_exc())
 

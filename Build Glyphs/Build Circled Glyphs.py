@@ -5,7 +5,12 @@ Builds circled numbers and letters (U+24B6...24EA and U+2460...2473) from _part.
 
 from Foundation import NSPoint
 from AppKit import (
+	NSColor,
+	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
+	NSLayoutPriorityDefaultHigh,
+	NSLayoutPriorityDefaultLow,
+	NSLayoutPriorityRequired,
 	NSLayoutPriorityWindowSizeStayPut,
 	NSRect,
 	NSSize,
@@ -460,7 +465,7 @@ class BuildCircledGlyphs(mekkaObject):
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 290
+		windowWidth = 340  # wide enough for the status line next to the button
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),
@@ -506,10 +511,20 @@ class BuildCircledGlyphs(mekkaObject):
 		self.w.openInNewTab = vanilla.CheckBox("auto", "Open created glyphs in new tab", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.openInNewTab.setToolTip("After building, opens all created circled glyphs in a new Edit tab.")
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows the glyph the script is working on, and how many circled glyphs it built.")
+
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Build", callback=self.BuildCircledGlyphsMain)
 		self.w.runButton.setToolTip("Builds the checked circled glyphs in the frontmost font.")
 		self.w.setDefaultButton(self.w.runButton)
+
+		# the status line takes the leftover width and truncates instead of widening the window:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# checkboxes stretch vertically by default; with everything hugging,
 		# the window ends up exactly as tall as the content:
@@ -528,10 +543,11 @@ class BuildCircledGlyphs(mekkaObject):
 				"H:|-inset-[minDistanceBetweenFiguresText]-gap-[minDistanceBetweenFigures(50)]-(>=inset)-|",
 				"H:|-inset-[suffixesCheckbox]-gap-[suffixes(>=80)]-inset-|",
 				"H:|-inset-[openInNewTab]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
 				"V:|-gap-[descriptionText]-row-[buildUC]-checkRow-[buildLC]-checkRow-[buildCircledNumbers]-checkRow-[buildBlackUC]-checkRow-[buildBlackLC]-checkRow-[buildBlackCircledNumbers]-row-[minDistanceBetweenFigures]-row-[suffixes]-row-[openInNewTab]-inset-[runButton]-inset-|",
 				{"view1": self.w.minDistanceBetweenFiguresText, "attribute1": "centerY", "view2": self.w.minDistanceBetweenFigures, "attribute2": "centerY"},
 				{"view1": self.w.suffixesCheckbox, "attribute1": "centerY", "view2": self.w.suffixes, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5},
 		)
@@ -552,6 +568,7 @@ class BuildCircledGlyphs(mekkaObject):
 		return blackGlyphNames
 
 	def BuildCircledGlyphsMain(self, sender=None):
+		lastItem = ""
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -591,9 +608,11 @@ class BuildCircledGlyphs(mekkaObject):
 				circledGlyphNames.extend(self.turnBlack(circledNumbers))
 
 			if not thisFont:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
 			if not circledGlyphNames:
+				self.setStatus("⚠️ Nothing to build: tick at least one kind of circled glyphs.")
 				Message(title="Nothing to Build", message="Please tick at least one kind of circled glyphs.", OKButton=None)
 				return
 
@@ -604,6 +623,7 @@ class BuildCircledGlyphs(mekkaObject):
 				print("⚠️ The font file has not been saved yet.")
 			print()
 
+			self.setStatus("🛠️ Building circled glyphs…")
 			thisFont.disableUpdateInterface()  # suppresses UI updates in Font View
 			try:
 				print("Building: %s\n" % ", ".join(circledGlyphNames))
@@ -612,17 +632,24 @@ class BuildCircledGlyphs(mekkaObject):
 				circleName = "_part.circle"
 				blackCircleName = "_part.blackCircle"
 				if not thisFont.glyphs[circleName]:
+					lastItem = circleName
+					self.setStatus(f"🔠 {circleName}")
 					if not buildCirclePart(thisFont, circleName):
+						self.setStatus(f"⚠️ Could not build {circleName}.")
 						return
 				circleGlyph = thisFont.glyphs[circleName]
 
 				if buildBlackUC or buildBlackLC or buildBlackCircledNumbers:
 					if not thisFont.glyphs[blackCircleName]:
+						lastItem = blackCircleName
+						self.setStatus(f"🔠 {blackCircleName}")
 						buildCirclePart(thisFont, blackCircleName, isBlack=True)
 
 				# determining scale of inscribed letters:
 				scaleFactors = []
 				for thisMaster in thisFont.masters:
+					lastItem = thisMaster.name
+					self.setStatus(f"🔠 {thisMaster.name}")
 					radius = circleGlyph.layers[thisMaster.id].paths[1].bounds.size.width * 0.5
 					maxArea = 0.0
 					biggestLayer = None
@@ -692,6 +719,8 @@ class BuildCircledGlyphs(mekkaObject):
 						suffix = suffixDict.get(glyphName)
 
 						# thisGlyph.beginUndo()  # undo grouping causes crashes
+						lastItem = thisGlyph.name
+						self.setStatus(f"🔠 {thisGlyph.name}")
 						print("Building %s" % thisGlyph.name)
 						buildCircledGlyph(thisGlyph, glyphCircleName, scaleFactors, minDistanceBetweenFigures, suffix)
 						builtGlyphNames.append(thisGlyph.name)
@@ -707,7 +736,7 @@ class BuildCircledGlyphs(mekkaObject):
 				newTab = thisFont.newTab()
 				newTab.text = "/" + "/".join(builtGlyphNames)
 
-			self.w.close()  # delete if you want window to stay open
+			self.setStatus(f"✅ Built {len(builtGlyphNames)} circled glyphs.")
 
 			# Final report:
 			Glyphs.showNotification(
@@ -717,6 +746,7 @@ class BuildCircledGlyphs(mekkaObject):
 			print("\nDone.")
 
 		except Exception as e:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}" if lastItem else "❌ Error.")
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print("Build Circled Glyphs Error: %s" % e)

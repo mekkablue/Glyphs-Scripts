@@ -6,7 +6,7 @@ Syncs widths and centers glyphs for +−×÷=≠±≈¬, optionally also Less/gr
 import math
 
 import vanilla
-from AppKit import NSAffineTransform, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSMidY, NSTextAlignmentRight
+from AppKit import NSAffineTransform, NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSMidY, NSTextAlignmentRight
 from GlyphsApp import Glyphs, Message
 from mekkablue import mekkaObject, fontFileName, enableRadioGroup, makeWindowResizable
 
@@ -138,6 +138,14 @@ class FixMathOperatorSpacing(mekkaObject):
 		self.w.runButton.setToolTip("Syncs the widths and positions of the math operators in the frontmost font.")
 		self.w.setDefaultButton(self.w.runButton)
 
+		# status line: on its own row above the buttons, because Open Tab takes the left of the button row
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.setToolTip("Reports the glyph being processed and the result of the last run.")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		# the status line takes the width it is given, and never demands more:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		# checkboxes and the radio group stretch vertically by default; with everything hugging,
 		# the window ends up exactly as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
@@ -172,8 +180,9 @@ class FixMathOperatorSpacing(mekkaObject):
 				"H:|-inset-[SyncWidthsAscii]-(>=inset)-|",
 				"H:|-inset-[ignoreAutoAligned]-(>=inset)-|",
 				"H:|-inset-[deleteLayerMetricsKeys]-(>=inset)-|",
+				"H:|-inset-[status]-inset-|",
 				"H:|-(>=inset)-[tabButton(>=80)]-gap-[runButton(>=70)]-inset-|",
-				"V:|-gap-[decriptionText]-headlineGap-[suffix]-row-[referenceOperator]-headlineGap-[SyncWidths]-checkRow-[centerMathOperators]-checkRow-[metricKeysForMathOperators]-checkRow-[syncWidthsLessGreater]-checkRow-[lessGreaterRadioButtons]-checkRow-[syncWidthOfLessGreaterReference]-checkRow-[syncHeights]-checkRow-[SyncWidthsAscii]-checkRow-[ignoreAutoAligned]-checkRow-[deleteLayerMetricsKeys]-inset-[runButton]-inset-|",
+				"V:|-gap-[decriptionText]-headlineGap-[suffix]-row-[referenceOperator]-headlineGap-[SyncWidths]-checkRow-[centerMathOperators]-checkRow-[metricKeysForMathOperators]-checkRow-[syncWidthsLessGreater]-checkRow-[lessGreaterRadioButtons]-checkRow-[syncWidthOfLessGreaterReference]-checkRow-[syncHeights]-checkRow-[SyncWidthsAscii]-checkRow-[ignoreAutoAligned]-checkRow-[deleteLayerMetricsKeys]-inset-[status]-row-[runButton]-inset-|",
 				"V:[tabButton]-inset-|",
 				{"view1": self.w.suffixText, "attribute1": "centerY", "view2": self.w.suffix, "attribute2": "centerY"},
 				{"view1": self.w.referenceOperatorText, "attribute1": "centerY", "view2": self.w.referenceOperator, "attribute2": "centerY"},
@@ -269,9 +278,15 @@ class FixMathOperatorSpacing(mekkaObject):
 
 	def reportProcessing(self, glyphName):
 		print("🔣 %s" % glyphName)
+		self.lastGlyphName = glyphName
+		self.processedGlyphCount += 1
+		self.setStatus("🔠 %s" % glyphName)
 
 	def FixMathOperatorSpacingMain(self, sender):
+		self.lastGlyphName = None
+		self.processedGlyphCount = 0
 		try:
+			self.setStatus("🛠️ Syncing…")
 			self.SavePreferences(None)  # get the current UI state (in case two windows are open)
 
 			suffix = self.suffixWithDot(self.pref("suffix"))
@@ -290,6 +305,7 @@ class FixMathOperatorSpacing(mekkaObject):
 			Glyphs.clearLog()
 			thisFont = Glyphs.font  # frontmost font
 			if not thisFont:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
 			print("Fixing Math Operator Spacing for %s" % thisFont.familyName)
@@ -300,6 +316,7 @@ class FixMathOperatorSpacing(mekkaObject):
 			referenceOperatorGlyph = thisFont.glyphs[referenceOperatorName]
 			if not referenceOperatorGlyph and (syncWidths or syncWidthsAscii or syncHeights or syncWidthsLessGreater):
 				self.warnAboutMissingGlyph(referenceOperatorName)
+				self.setStatus("⚠️ Reference glyph %s is missing." % referenceOperatorName)
 				return
 
 			# SYNC MATH AND ASCII OPERATORS
@@ -462,7 +479,10 @@ class FixMathOperatorSpacing(mekkaObject):
 				thisFont.currentTab.redraw()
 				thisFont.currentTab.reflow()
 
+			self.setStatus("✅ Processed %i glyphs." % self.processedGlyphCount)
+
 		except Exception as e:
+			self.setStatus("❌ Error%s." % (" at 🔠 %s" % self.lastGlyphName if self.lastGlyphName else ""))
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print("Fix Math Operator Spacing Error: %s" % e)

@@ -6,7 +6,7 @@ Override default production names. Default are the usual subjects which create p
 import vanilla
 from mekkablue import mekkaObject, getLegibleFont, makeWindowResizable
 from GlyphsApp import Glyphs, Message
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityWindowSizeStayPut
 
 
 defaultString = """
@@ -79,6 +79,10 @@ class ProductionNamer(mekkaObject):
 		self.w.resetButton = vanilla.Button("auto", "Reset", callback=self.updateUI)
 		self.w.resetButton.setToolTip("Resets the text above to the default production names.")
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows which glyph the script is working on, and how many production names it set.")
+
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Set Names", callback=self.ProductionNamerMain)
 		self.w.runButton.setToolTip("Sets the production names listed above in the chosen fonts.")
@@ -92,13 +96,18 @@ class ProductionNamer(mekkaObject):
 			label.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
 		self.w.applyPopup.getNSPopUpButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
 
+		# the status line takes the leftover width and truncates instead of widening the window:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		self.w.addAutoPosSizeRules(
 			[
 				"H:|-inset-[descriptionText]-inset-|",
 				"H:|-0-[recipe]-0-|",
 				"H:|-inset-[finger]-4-[applyText]-gap-[applyPopup]-gap-[applyContaining(>=100)]-inset-|",
+				"H:|-inset-[status]-inset-|",
 				"H:|-inset-[resetButton(>=70)]-(>=gap)-[runButton(>=70)]-inset-|",
-				"V:|-gap-[descriptionText]-gap-[recipe(>=100)]-gap-[applyPopup]-inset-[runButton]-inset-|",
+				"V:|-gap-[descriptionText]-gap-[recipe(>=100)]-gap-[applyPopup]-inset-[status]-gap-[runButton]-inset-|",
 				"V:[resetButton]-inset-|",
 				{"view1": self.w.finger, "attribute1": "centerY", "view2": self.w.applyPopup, "attribute2": "centerY"},
 				{"view1": self.w.applyText, "attribute1": "centerY", "view2": self.w.applyPopup, "attribute2": "centerY"},
@@ -129,6 +138,7 @@ class ProductionNamer(mekkaObject):
 			self.w.recipe.set(defaultString.strip())
 
 	def ProductionNamerMain(self, sender=None):
+		lastItem = ""
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -138,6 +148,7 @@ class ProductionNamer(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires at least one font. Open a font and run the script again.", OKButton=None)
 			else:
 				nameChangeString = self.pref("recipe")
@@ -177,8 +188,11 @@ class ProductionNamer(mekkaObject):
 						pass
 
 				count = 0
+				self.setStatus("🛠️ Setting production names…")
 				for i, glyphName in enumerate(renameDict):
 					productionName = renameDict[glyphName]
+					lastItem = glyphName
+					self.setStatus(f"🔠 {glyphName}")
 					print("🔠 %02i. %s -> %s" % (i + 1, glyphName, productionName))
 					for thisFont in theseFonts:
 						if thisFont.filepath:
@@ -194,7 +208,7 @@ class ProductionNamer(mekkaObject):
 							thisGlyph.setStoreProduction_(1)
 							print("  ✅ %s" % fileName)
 
-				self.w.close()  # delete if you want window to stay open
+				self.setStatus(f"✅ Set production names for {count} glyph{'' if count == 1 else 's'} in {len(theseFonts)} font{'' if len(theseFonts) == 1 else 's'}.")
 
 				# Final report:
 				Glyphs.showNotification(
@@ -210,6 +224,7 @@ class ProductionNamer(mekkaObject):
 			print("\nDone.")
 
 		except Exception as e:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}")
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print("Production Namer Error: %s" % e)

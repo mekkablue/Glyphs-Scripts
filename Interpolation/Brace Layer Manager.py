@@ -4,7 +4,7 @@ Find and replace brace and bracket layer coordinates.
 """
 
 import vanilla
-from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSNotificationCenter, NSTextAlignmentRight
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSNotificationCenter, NSTextAlignmentRight
 from GlyphsApp import Glyphs, Message
 from mekkablue import mekkaObject, UpdateButton, SteppingEditText, integerFormatter, makeWindowResizable
 
@@ -31,7 +31,7 @@ class BraceLayerManager(mekkaObject):
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 380
+		windowWidth = 420
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
@@ -74,10 +74,19 @@ class BraceLayerManager(mekkaObject):
 		self.w.currentMasterOnly = vanilla.CheckBox("auto", "Restrict to currently selected master(s) only", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.currentMasterOnly.setToolTip("If checked, only layers belonging to the currently selected master are changed.")
 
-		# Run Button:
+		# Status line and Run Button:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.setToolTip("Shows the glyph being processed, and the result when done.")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
 		self.w.runButton = vanilla.Button("auto", "Change", callback=self.BraceLayerManagerMain)
 		self.w.runButton.setToolTip("Replaces the old coordinate with the new one in the chosen layers.")
 		self.w.setDefaultButton(self.w.runButton)
+
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# labels: right-aligned, all with the width of the widest one
 		labelNames = ("descriptionText", "replaceText", "axisText")
@@ -101,7 +110,7 @@ class BraceLayerManager(mekkaObject):
 			"H:|-inset-[axisText]-gap-[axisIndex(50)]-gap-[axisTextAfter]-(>=inset)-|",
 			"H:|-inset-[scope]-(>=inset)-|",
 			"H:|-inset-[currentMasterOnly]-(>=inset)-|",
-			"H:|-(>=inset)-[runButton(>=70)]-inset-|",
+			"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
 			"V:|-inset-[layerType]-row-[oldCoordinate]-row-[axisIndex]-row-[scope(radioHeight)]-checkRow-[currentMasterOnly]-inset-[runButton]-inset-|",
 			sameAttribute("width", "replaceText", "descriptionText"),
 			sameAttribute("width", "axisText", "descriptionText"),
@@ -112,6 +121,7 @@ class BraceLayerManager(mekkaObject):
 			sameAttribute("centerY", "newCoordinate", "oldCoordinate"),
 			sameAttribute("centerY", "axisText", "axisIndex"),
 			sameAttribute("centerY", "axisTextAfter", "axisIndex"),
+			sameAttribute("centerY", "status", "runButton"),
 		]
 		self.w.addAutoPosSizeRules(
 			rules,
@@ -165,6 +175,7 @@ class BraceLayerManager(mekkaObject):
 		return allCoordinates
 
 	def BraceLayerManagerMain(self, sender=None):
+		self.setStatus("🛠️ Preparing…")
 		# clear macro window log:
 		Glyphs.clearLog()
 
@@ -179,9 +190,11 @@ class BraceLayerManager(mekkaObject):
 			fonts = Glyphs.fonts
 
 		count = 0
+		failed = False
 
 		for thisFont in fonts:
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(
 					title="No Font Open",
 					message="The script requires a font. Open a font and run the script again.",
@@ -195,6 +208,8 @@ class BraceLayerManager(mekkaObject):
 				except Exception as e:
 					# brings macro window to front and reports error:
 					Glyphs.showMacroWindow()
+					self.setStatus("❌ " + self.w.status.get())
+					failed = True
 					print(f"💔 Brace and Bracket Manager Error\nFont: {thisFont.familyName}\n{e}")
 					import traceback
 					print(traceback.format_exc())
@@ -218,6 +233,8 @@ class BraceLayerManager(mekkaObject):
 			"Brace & Bracket Layer Update Done",
 			"%s. Details in Macro Window" % reportMsg,
 		)
+		if not failed:
+			self.setStatus(f"✅ {reportMsg}.")
 		print("%s.\nDone." % reportMsg)
 
 	def processFont(self, thisFont, isBraceLayer, scope, count):
@@ -252,7 +269,7 @@ class BraceLayerManager(mekkaObject):
 			glyphs = thisFont.glyphs
 
 		for glyph in glyphs:
-			# print(f"  Processing {glyph.name}...")
+			self.setStatus(f"🔠 {glyph.name}")
 			for layer in glyph.layers:
 				if currentMasterOnly and layer.associatedMasterId != currentMasterID:
 					continue

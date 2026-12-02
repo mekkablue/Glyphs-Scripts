@@ -7,7 +7,7 @@ from math import sqrt
 
 import objc
 import vanilla
-from AppKit import NSTextAlignmentRight, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSTextAlignmentRight, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 from Foundation import NSPoint
 from GlyphsApp import Glyphs, GSControlLayer, GSOFFCURVE, GSSMOOTH, GSSHARP, Message
 from mekkablue import mekkaObject, reportFontName, SteppingEditText, decimalFormatter, UpdateButton, makeWindowResizable
@@ -171,13 +171,19 @@ class GreenBlueManager(mekkaObject):
 		self.w.progress.set(0)  # set progress indicator to zero
 		self.w.progress.setToolTip("Progress of the run.")
 
-		self.w.processingText = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle='small', selectable=True)
-		self.w.processingText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle='small', selectable=True)
+		self.w.status.setToolTip("Shows the layer being processed and the result of the last run.")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Treat Nodes", callback=self.GreenBlueManagerMain)
 		self.w.runButton.setToolTip("Runs the enabled treatments on the chosen layers. Without any treatment enabled, opens a tab with the affected layers.")
 		self.w.setDefaultButton(self.w.runButton)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# checkboxes stretch vertically by default; with everything hugging, the window
 		# ends up exactly as tall as the content
@@ -204,7 +210,7 @@ class GreenBlueManager(mekkaObject):
 			"H:|-inset-[openTab]-gap-[reuseTab]-gap-[shouldMark]-(>=inset)-|",
 			"H:|-inset-[reportInMacroWindow]-gap-[reportInMacroWindowVerbose]-(>=inset)-|",
 			"H:|-inset-[progress]-inset-|",
-			"H:|-inset-[processingText]-(>=gap)-[runButton(>=100)]-inset-|",
+			"H:|-inset-[status]-gap-[runButton(>=100)]-inset-|",
 			{"view1": self.w.thresholdAngle, "attribute1": "centerY", "view2": self.w.fixGreenBlue, "attribute2": "centerY"},
 			{"view1": self.w.thresholdDegreeText, "attribute1": "centerY", "view2": self.w.fixGreenBlue, "attribute2": "centerY"},
 			{"view1": self.w.thresholdWarningText, "attribute1": "centerY", "view2": self.w.fixGreenBlue, "attribute2": "centerY"},
@@ -216,7 +222,7 @@ class GreenBlueManager(mekkaObject):
 			{"view1": self.w.shouldMark, "attribute1": "centerY", "view2": self.w.openTab, "attribute2": "centerY"},
 			{"view1": self.w.reportInMacroWindow, "attribute1": "width", "view2": self.w.openTab, "attribute2": "width"},
 			{"view1": self.w.scopeText, "attribute1": "width", "view2": self.w.excludeText, "attribute2": "width"},
-			{"view1": self.w.processingText, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
+			{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 		]
 		verticalRule = "V:|-inset-[descriptionText(42)]-row-[fixGreenBlue]-stackRow-[realignHandles]"
 
@@ -438,12 +444,14 @@ class GreenBlueManager(mekkaObject):
 
 	def GreenBlueManagerMain(self, sender):
 		try:
+			self.setStatus("🛠️ Collecting layers…")
 			shouldReport = self.pref("reportInMacroWindow")
 			if shouldReport:
 				Glyphs.clearLog()
 
 			scope = self.pref("layerScope")
 			if not Glyphs.font:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
 			elif scope == 4:  # all glyphs in all open fonts
@@ -489,6 +497,7 @@ class GreenBlueManager(mekkaObject):
 					layersToBeProcessed = thisFont.selectedLayers
 
 				if not layersToBeProcessed:
+					self.setStatus("⚠️ No glyphs selected.")
 					print(
 						"❌ Green Blue Manager Error: No Selection",
 						"\n⚠️ No glyphs selected for processing. Either select some glyphs or choose one of the ‘all glyphs’ options in ‘Process’.",
@@ -508,7 +517,7 @@ class GreenBlueManager(mekkaObject):
 						statusMessage = f"🔠 {thisGlyph.name}"
 						if shouldReport and shouldVerbose:
 							print(statusMessage)
-						self.w.processingText.set(statusMessage)
+						self.setStatus(statusMessage)
 						self.w.progress.set(100.0 / numberOfLayers * i)
 
 						numberOfFixes = self.fixConnectionsOnLayer(thisLayer, shouldFix=shouldFix, shouldReport=shouldReport, shouldVerbose=shouldVerbose)
@@ -533,7 +542,7 @@ class GreenBlueManager(mekkaObject):
 						numberOfLayers,
 						"" if numberOfLayers == 1 else "s",
 					)
-					self.w.processingText.set(statusMessage)
+					self.setStatus(statusMessage)
 
 					titles = []
 					if shouldFix:
@@ -590,7 +599,8 @@ class GreenBlueManager(mekkaObject):
 					continue
 
 		except Exception as e:
-			# brings macro window to front and reports error:
+			# keeps the last item in the status line and brings macro window to front:
+			self.setStatus(f"❌ {self.w.status.get()}")
 			Glyphs.showMacroWindow()
 			print(f"\nGreen Blue Manager Error: {e}")
 			import traceback

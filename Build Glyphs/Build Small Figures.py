@@ -22,6 +22,9 @@ FRACTION_MIN_WIDTH = 40  # minimum advance width
 FRACTION_FALLBACK_THICKNESS = 50  # if there is neither a slash nor a one.numr to measure
 FRACTION_DIAMETER_HEIGHT = 0.45  # relative height in one.numr at which its stem is measured
 
+# the scope popup: the entries are in the order of the pref value
+SCOPE_CHOICES = ("Current master of frontmost font", "All masters of frontmost font", "All masters of all open fonts")
+
 # reset: the values the Reset button puts into the fields
 RESET_DEFAULT_SUFFIX = ".dnom"  # denominators sit on the baseline, so they are the natural default
 RESET_REFERENCE_FIGURES = {"one": "1", "four": "4", "five": "5", "seven": "7"}  # the figures with flat tops and flat bottoms, i.e. without overshoot; the digits are for reporting
@@ -83,7 +86,7 @@ class smallFigureBuilder(mekkaObject):
 	prefDict = {
 		"default": ".dnom",
 		"derive": ".numr:250, superior:350, inferior:-125",
-		"currentMasterOnly": 0,
+		"scope": 0,
 		"decomposeDefaultFigures": 0,
 		"addFraction": 0,
 		"composeVulgarFractions": 0,
@@ -93,7 +96,7 @@ class smallFigureBuilder(mekkaObject):
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 420  # wide enough for the status line next to both buttons
+		windowWidth = 420
 		windowHeight = 230  # Auto Layout grows the window if the content needs more
 		# no minSize/maxSize: that keeps the window unresizable, and keeps the size limits
 		# out of Auto Layout's way
@@ -118,8 +121,11 @@ class smallFigureBuilder(mekkaObject):
 		self.w.derive = vanilla.EditText("auto", "", sizeStyle='small', callback=self.SavePreferences)
 		self.w.derive.setToolTip("Add suffix:offset pairs (with a colon in between), separated by commas, e.g., ‘.numr:250, superior:350, inferior:-125’. Include the dot if the suffix is a dot suffix. The script will create the figure glyphs or overwrite existing ones.")
 
-		self.w.currentMasterOnly = vanilla.CheckBox("auto", "Only apply to current master (uncheck for all masters)", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.currentMasterOnly.setToolTip("If checked, will only process the currently selected master in the frontmost font. Useful if you want to use different values for different masters.")
+		scopeTooltip = "Which masters get the derivatives. The current master of the frontmost font is useful if you want different values for different masters."
+		self.w.text_3 = vanilla.TextBox("auto", "Scope:", sizeStyle='small')
+		self.w.text_3.setToolTip(scopeTooltip)
+		self.w.scope = vanilla.PopUpButton("auto", SCOPE_CHOICES, callback=self.SavePreferences, sizeStyle='small')
+		self.w.scope.setToolTip(scopeTooltip)
 
 		self.w.decomposeDefaultFigures = vanilla.CheckBox("auto", "Decompose small figures with Default Suffix", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.decomposeDefaultFigures.setToolTip("If checked, will decompose the small figures with the suffix entered in ‘Default Suffix’, before placing them as components in the derivatives. Useful if the current defaults are e.g. numr, and you want to reset it to dnom, and keep all others (numr, superior, inferior) as compounds.")
@@ -161,8 +167,8 @@ class smallFigureBuilder(mekkaObject):
 		# rules below, this makes it take the width it is given instead of demanding one long line
 		self.w.text_0.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
-		# the status line shares the bottom row with the buttons: it takes the leftover width,
-		# the buttons stay as wide as their titles need
+		# Reset changes many settings and is hard to undo, so it sits far left, away from Build;
+		# the status line therefore gets its own row above the buttons
 		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 		for button in (self.w.resetButton, self.w.runButton):
@@ -170,7 +176,7 @@ class smallFigureBuilder(mekkaObject):
 			button.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# the two field labels hug their text and share a width, so the fields line up:
-		for label in (self.w.text_1, self.w.text_2):
+		for label in (self.w.text_1, self.w.text_2, self.w.text_3):
 			nsLabel = label.getNSTextField()
 			nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
 			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
@@ -187,19 +193,21 @@ class smallFigureBuilder(mekkaObject):
 				"H:|-inset-[text_0]-inset-|",
 				"H:|-inset-[text_1]-gap-[default]-inset-|",
 				"H:|-inset-[text_2]-gap-[derive]-inset-|",
-				"H:|-inset-[currentMasterOnly]-(>=inset)-|",
+				"H:|-inset-[text_3]-gap-[scope]-inset-|",
 				"H:|-inset-[decomposeDefaultFigures]-(>=inset)-|",
 				"H:|-inset-[addFraction]-gap-[composeVulgarFractions]-(>=inset)-|",
 				"H:|-inset-[openTab]-gap-[reuseTab]-(>=inset)-|",
-				"H:|-inset-[status]-gap-[resetButton(>=70)]-gap-[runButton(>=70)]-inset-|",
-				"V:|-gap-[text_0(42)]-row-[default]-row-[derive]-row-[currentMasterOnly]-row-[decomposeDefaultFigures]-row-[addFraction]-row-[openTab]-inset-[runButton]-inset-|",
+				"H:|-inset-[status]-inset-|",
+				"H:|-inset-[resetButton(>=70)]-(>=gap)-[runButton(>=70)]-inset-|",
+				"V:|-gap-[text_0(42)]-row-[default]-row-[derive]-row-[scope]-row-[decomposeDefaultFigures]-row-[addFraction]-row-[openTab]-inset-[status]-gap-[runButton]-inset-|",
 				"V:[resetButton]-inset-|",
 				{"view1": self.w.text_2, "attribute1": "width", "view2": self.w.text_1, "attribute2": "width"},
+				{"view1": self.w.text_3, "attribute1": "width", "view2": self.w.text_1, "attribute2": "width"},
+				{"view1": self.w.text_3, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
 				{"view1": self.w.text_1, "attribute1": "centerY", "view2": self.w.default, "attribute2": "centerY"},
 				{"view1": self.w.text_2, "attribute1": "centerY", "view2": self.w.derive, "attribute2": "centerY"},
 				{"view1": self.w.composeVulgarFractions, "attribute1": "centerY", "view2": self.w.addFraction, "attribute2": "centerY"},
 				{"view1": self.w.reuseTab, "attribute1": "centerY", "view2": self.w.openTab, "attribute2": "centerY"},
-				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": 15, "gap": 8, "row": 8},
 		)
@@ -476,6 +484,142 @@ class smallFigureBuilder(mekkaObject):
 			)
 		return result
 
+	def buildInFont(self, thisFont, moveOnly, currentMasterOnly):
+		"""Builds (or moves) the derivatives in one font. Returns the numbers of created, updated and moved glyphs."""
+		print("\n📄 %s" % (thisFont.filepath.lastPathComponent() if thisFont.filepath else f"{thisFont.familyName} (unsaved)"))
+		# parse user entries and preferences:
+		default = self.pref("default").strip()
+		derive = self.pref("derive")
+		decomposeDefaultFigures = self.pref("decomposeDefaultFigures")
+		figures = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+		offsets = {}
+		for suffixPair in [pair.split(":") for pair in derive.split(",") if pair.strip()]:
+			suffix = suffixPair[0].strip()
+			value = float(suffixPair[1].strip())
+			offsets[suffix] = value
+
+		createdGlyphCount = 0
+		updatedGlyphCount = 0
+		movedGlyphCount = 0
+
+		# go through 1, 2, 3, 4, 5...
+		for i, fig in enumerate(figures):
+			# determine default glyph:
+			defaultGlyphName = "%s%s" % (fig, default)
+			defaultGlyph = thisFont.glyphs[defaultGlyphName]
+
+			if not defaultGlyph:
+				print("\nNot found: %s" % defaultGlyphName)
+			else:
+				print("\n%s Deriving from %s:" % (
+					"0️⃣1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣8️⃣9️⃣"[i * 3:i * 3 + 3],  # it is actually three unicodes
+					defaultGlyphName,
+				))
+
+				# decompose if necessary:
+				if decomposeDefaultFigures and not moveOnly:
+					print(" - decomposing %s" % defaultGlyphName)
+					if currentMasterOnly:
+						mID = thisFont.selectedFontMaster.id
+					else:
+						mID = None
+					self.decomposeComponents(defaultGlyph, mID)
+
+				# step through derivative suffixes:
+				for deriveSuffix in offsets:
+
+					# create or overwrite derived glyph:
+					deriveGlyphName = "%s%s" % (fig, deriveSuffix)
+					deriveGlyph = thisFont.glyphs[deriveGlyphName]
+					self.setStatus("🔠 %s" % deriveGlyphName)
+					if not deriveGlyph:
+						if moveOnly:
+							print(" - ⚠️ %s does not exist yet, nothing to move" % deriveGlyphName)
+							continue
+						deriveGlyph = newGlyphWithName(deriveGlyphName)
+						thisFont.glyphs.append(deriveGlyph)
+						print(" - creating new glyph %s" % deriveGlyphName)
+						createdGlyphCount += 1
+					elif moveOnly:
+						print(" - moving components in %s" % deriveGlyphName)
+					else:
+						print(" - overwriting glyph %s" % deriveGlyphName)
+						updatedGlyphCount += 1
+
+					if not moveOnly:
+						# copy glyph attributes:
+						deriveGlyph.leftKerningGroup = defaultGlyph.leftKerningGroup
+						deriveGlyph.rightKerningGroup = defaultGlyph.rightKerningGroup
+
+						# reset category & subcategory:
+						deriveGlyph.updateGlyphInfo()
+
+					# add or move component on each master layer:
+					movedOnAnyLayer = False
+					for thisMaster in thisFont.masters:
+						isCurrentMaster = thisMaster.id == thisFont.selectedFontMaster.id
+						if isCurrentMaster or not currentMasterOnly:
+							mID = thisMaster.id
+							offset = offsets[deriveSuffix]
+							offsetPos = NSPoint(0, offset)
+							if thisMaster.italicAngle != 0.0:
+								offsetPos = italicize(offsetPos, italicAngle=thisMaster.italicAngle)
+							deriveLayer = deriveGlyph.layers[mID]
+							if moveOnly:
+								# only reposition the components that are already there:
+								existingComponents = [component for component in deriveLayer.components if component.componentName == defaultGlyphName]
+								if not existingComponents:
+									print("   - ⚠️ no %s component on layer ‘%s’, skipping" % (defaultGlyphName, deriveLayer.name))
+									continue
+								for existingComponent in existingComponents:
+									existingComponent.position = offsetPos
+								movedOnAnyLayer = True
+							else:
+								defaultComponent = GSComponent(defaultGlyphName, offsetPos)
+								deriveLayer.clear()
+								deriveLayer.shapes.append(defaultComponent)
+					if movedOnAnyLayer:
+						movedGlyphCount += 1
+
+		# draw the fraction, after the figures it is measured on exist:
+		fractionResult = None
+		if self.pref("addFraction"):
+			fractionMasters = [thisFont.selectedFontMaster] if currentMasterOnly else list(thisFont.masters)
+			fractionResult = self.buildFraction(thisFont, fractionMasters, existingOnly=moveOnly)
+			if fractionResult == "created":
+				createdGlyphCount += 1
+			elif fractionResult == "updated":
+				updatedGlyphCount += 1
+
+		# compose ¼ ½ ¾, after the fraction they contain exists;
+		# skipped in Move mode: their components are automatically aligned, so there is nothing to move:
+		if self.pref("composeVulgarFractions") and moveOnly:
+			print("\n¼ Not composing vulgar fractions: their components are automatically aligned, nothing to move.")
+		vulgarCreated, vulgarUpdated = self.composeVulgarFractions(thisFont) if self.pref("composeVulgarFractions") and not moveOnly else (0, 0)
+		createdGlyphCount += vulgarCreated
+		updatedGlyphCount += vulgarUpdated
+
+		# open a new tab if requested
+		if self.pref("openTab"):
+			tabText = ""
+			for suffix in [default] + sorted(offsets.keys()):
+				escapedFigureNames = ["/%s%s" % (fig, suffix) for fig in figures]
+				tabText += "".join(escapedFigureNames)
+				tabText += "\n"
+			if fractionResult:
+				tabText += "/zero.numr/zero.numr/fraction/zero.dnom/zero.dnom"
+			if vulgarCreated + vulgarUpdated:
+				tabText += "\n/onequarter/onehalf/threequarters"
+			tabText = tabText.strip()
+			if thisFont.currentTab and self.pref("reuseTab"):
+				# reuses current tab:
+				thisFont.currentTab.text = tabText
+			else:
+				# opens new Edit tab:
+				thisFont.newTab(tabText)
+
+		return createdGlyphCount, updatedGlyphCount, movedGlyphCount
+
 	def smallFigureBuilderMain(self, sender):
 		# Option key held down: move the existing derivatives instead of building them
 		moveOnly = self.optionKeyPressed()
@@ -484,152 +628,26 @@ class smallFigureBuilder(mekkaObject):
 			self.SavePreferences()
 			self.setStatus("🛠️ %s…" % ("Moving" if moveOnly else "Building"))
 
-			thisFont = Glyphs.font  # frontmost font
-			if thisFont is None:
+			fonts = Glyphs.fonts if self.prefInt("scope") == 2 else ([Glyphs.font] if Glyphs.font else [])
+			if not fonts:
 				self.setStatus("❌ No font open.")
 				Message(title="No Font Open", message="This script requires a font. Open a font source and try again.", OKButton=None)
 				return
+			currentMasterOnly = self.prefInt("scope") == 0
 
 			# report in macro window:
 			Glyphs.clearLog()
-			print("Build Small Figures, report for: %s" % thisFont.familyName)
-			if thisFont.filepath:
-				print(thisFont.filepath)
+			print("Build Small Figures, report for: %s" % ", ".join(font.familyName for font in fonts))
 			if moveOnly:
 				print("⌥ Option key: moving existing derivatives only, creating and overwriting nothing.")
-			print()
 
-			# parse user entries and preferences:
-			default = self.pref("default").strip()
-			derive = self.pref("derive")
-			currentMasterOnly = self.pref("currentMasterOnly")
-			decomposeDefaultFigures = self.pref("decomposeDefaultFigures")
-			figures = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
-			offsets = {}
-			for suffixPair in [pair.split(":") for pair in derive.split(",") if pair.strip()]:
-				suffix = suffixPair[0].strip()
-				value = float(suffixPair[1].strip())
-				offsets[suffix] = value
-
-			createdGlyphCount = 0
-			updatedGlyphCount = 0
-			movedGlyphCount = 0
-
-			# go through 1, 2, 3, 4, 5...
-			for i, fig in enumerate(figures):
-				# determine default glyph:
-				defaultGlyphName = "%s%s" % (fig, default)
-				defaultGlyph = thisFont.glyphs[defaultGlyphName]
-
-				if not defaultGlyph:
-					print("\nNot found: %s" % defaultGlyphName)
-				else:
-					print("\n%s Deriving from %s:" % (
-						"0️⃣1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣8️⃣9️⃣"[i * 3:i * 3 + 3],  # it is actually three unicodes
-						defaultGlyphName,
-					))
-
-					# decompose if necessary:
-					if decomposeDefaultFigures and not moveOnly:
-						print(" - decomposing %s" % defaultGlyphName)
-						if currentMasterOnly:
-							mID = thisFont.selectedFontMaster.id
-						else:
-							mID = None
-						self.decomposeComponents(defaultGlyph, mID)
-
-					# step through derivative suffixes:
-					for deriveSuffix in offsets:
-
-						# create or overwrite derived glyph:
-						deriveGlyphName = "%s%s" % (fig, deriveSuffix)
-						deriveGlyph = thisFont.glyphs[deriveGlyphName]
-						self.setStatus("🔠 %s" % deriveGlyphName)
-						if not deriveGlyph:
-							if moveOnly:
-								print(" - ⚠️ %s does not exist yet, nothing to move" % deriveGlyphName)
-								continue
-							deriveGlyph = newGlyphWithName(deriveGlyphName)
-							thisFont.glyphs.append(deriveGlyph)
-							print(" - creating new glyph %s" % deriveGlyphName)
-							createdGlyphCount += 1
-						elif moveOnly:
-							print(" - moving components in %s" % deriveGlyphName)
-						else:
-							print(" - overwriting glyph %s" % deriveGlyphName)
-							updatedGlyphCount += 1
-
-						if not moveOnly:
-							# copy glyph attributes:
-							deriveGlyph.leftKerningGroup = defaultGlyph.leftKerningGroup
-							deriveGlyph.rightKerningGroup = defaultGlyph.rightKerningGroup
-
-							# reset category & subcategory:
-							deriveGlyph.updateGlyphInfo()
-
-						# add or move component on each master layer:
-						movedOnAnyLayer = False
-						for thisMaster in thisFont.masters:
-							isCurrentMaster = thisMaster.id == thisFont.selectedFontMaster.id
-							if isCurrentMaster or not currentMasterOnly:
-								mID = thisMaster.id
-								offset = offsets[deriveSuffix]
-								offsetPos = NSPoint(0, offset)
-								if thisMaster.italicAngle != 0.0:
-									offsetPos = italicize(offsetPos, italicAngle=thisMaster.italicAngle)
-								deriveLayer = deriveGlyph.layers[mID]
-								if moveOnly:
-									# only reposition the components that are already there:
-									existingComponents = [component for component in deriveLayer.components if component.componentName == defaultGlyphName]
-									if not existingComponents:
-										print("   - ⚠️ no %s component on layer ‘%s’, skipping" % (defaultGlyphName, deriveLayer.name))
-										continue
-									for existingComponent in existingComponents:
-										existingComponent.position = offsetPos
-									movedOnAnyLayer = True
-								else:
-									defaultComponent = GSComponent(defaultGlyphName, offsetPos)
-									deriveLayer.clear()
-									deriveLayer.shapes.append(defaultComponent)
-						if movedOnAnyLayer:
-							movedGlyphCount += 1
-
-			# draw the fraction, after the figures it is measured on exist:
-			fractionResult = None
-			if self.pref("addFraction"):
-				fractionMasters = [thisFont.selectedFontMaster] if currentMasterOnly else list(thisFont.masters)
-				fractionResult = self.buildFraction(thisFont, fractionMasters, existingOnly=moveOnly)
-				if fractionResult == "created":
-					createdGlyphCount += 1
-				elif fractionResult == "updated":
-					updatedGlyphCount += 1
-
-			# compose ¼ ½ ¾, after the fraction they contain exists;
-			# skipped in Move mode: their components are automatically aligned, so there is nothing to move:
-			if self.pref("composeVulgarFractions") and moveOnly:
-				print("\n¼ Not composing vulgar fractions: their components are automatically aligned, nothing to move.")
-			vulgarCreated, vulgarUpdated = self.composeVulgarFractions(thisFont) if self.pref("composeVulgarFractions") and not moveOnly else (0, 0)
-			createdGlyphCount += vulgarCreated
-			updatedGlyphCount += vulgarUpdated
-
-			# open a new tab if requested
-			if self.pref("openTab"):
-				tabText = ""
-				for suffix in [default] + sorted(offsets.keys()):
-					escapedFigureNames = ["/%s%s" % (fig, suffix) for fig in figures]
-					tabText += "".join(escapedFigureNames)
-					tabText += "\n"
-				if fractionResult:
-					tabText += "/zero.numr/zero.numr/fraction/zero.dnom/zero.dnom"
-				if vulgarCreated + vulgarUpdated:
-					tabText += "\n/onequarter/onehalf/threequarters"
-				tabText = tabText.strip()
-				if thisFont.currentTab and self.pref("reuseTab"):
-					# reuses current tab:
-					thisFont.currentTab.text = tabText
-				else:
-					# opens new Edit tab:
-					thisFont.newTab(tabText)
+			createdGlyphCount = updatedGlyphCount = movedGlyphCount = 0
+			for thisFont in fonts:
+				created, updated, moved = self.buildInFont(thisFont, moveOnly, currentMasterOnly)
+				createdGlyphCount += created
+				updatedGlyphCount += updated
+				movedGlyphCount += moved
+			thisFont = fonts[0]  # frontmost font, for the notification
 
 			# Status line and floating notification:
 			if moveOnly:

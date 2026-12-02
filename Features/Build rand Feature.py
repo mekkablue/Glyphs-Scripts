@@ -4,7 +4,7 @@ Build rand (random) feature from .cvXX or another (numbered) suffix.
 """
 
 import vanilla
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 from GlyphsApp import Glyphs, GSFeature, Message
 from mekkablue import mekkaObject, UpdateButton, fontFileName, makeWindowResizable
 
@@ -58,6 +58,10 @@ class BuildRandFeature(mekkaObject):
 		self.w.overwrite = vanilla.CheckBox("auto", "Overwrite existing rand feature", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.overwrite.setToolTip("If enabled, will recreate the existing randomisation feature from scratch. If disabled, will append the new code instead. Usually, you will want to keep this on.")
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows what the script is doing: the glyph or root glyph it is working on, and the result.")
+
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Add Feature", callback=self.BuildRandFeatureMain)
 		self.w.runButton.setToolTip("Builds the rand feature in the frontmost font.")
@@ -66,6 +70,12 @@ class BuildRandFeature(mekkaObject):
 		# checkboxes stretch vertically by default; with everything hugging, the window ends up exactly as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
+
+		# the status line takes the leftover width and truncates instead of widening the window, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# the label hugs its text, so the combo box takes the leftover width:
 		nsLabel = self.w.suffixText.getNSTextField()
@@ -83,8 +93,9 @@ class BuildRandFeature(mekkaObject):
 				"H:|-inset-[exclude]-gap-[excludeList(>=60)]-inset-|",
 				"H:|-inset-[includeDefault]-(>=inset)-|",
 				"H:|-inset-[overwrite]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
 				"V:|-inset-[descriptionText]-row-[suffix]-row-[exclude]-stackRow-[includeDefault]-stackRow-[overwrite]-inset-[runButton]-inset-|",
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				{"view1": self.w.suffixText, "attribute1": "centerY", "view2": self.w.suffix, "attribute2": "centerY"},
 				{"view1": self.w.suffixReset, "attribute1": "centerY", "view2": self.w.suffix, "attribute2": "centerY"},
 				{"view1": self.w.excludeList, "attribute1": "centerY", "view2": self.w.exclude, "attribute2": "centerY"},
@@ -132,6 +143,7 @@ class BuildRandFeature(mekkaObject):
 		return (".cv", ".ss", ".rand", ".random")
 
 	def BuildRandFeatureMain(self, sender=None):
+		lastItem = ""
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -141,6 +153,7 @@ class BuildRandFeature(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 			else:
 				print("Build rand Feature Report for %s" % thisFont.familyName)
@@ -158,8 +171,11 @@ class BuildRandFeature(mekkaObject):
 					excludeList = ()
 
 				print("Scanning the glyph set...")
+				self.setStatus("🛠️ Scanning glyphs…")
 				variantDict = {}
 				for thisGlyph in thisFont.glyphs:
+					lastItem = thisGlyph.name
+					self.setStatus(f"🔠 {thisGlyph.name}")
 
 					# see if glyph is excluded:
 					excluded = False
@@ -179,11 +195,14 @@ class BuildRandFeature(mekkaObject):
 
 				if not variantDict.keys():
 					msg = "Could not find any dot-suffixed glyphs for building the rand feature. Aborting."
+					self.setStatus(f"⚠️ No glyphs with suffix ‘{suffix}’ found.")
 					print(msg)
 					Message(title="No Glyph Variants", message=msg, OKButton=None)
 				else:
 					otFeatureLines = []
 					for rootName in sorted(variantDict.keys()):
+						lastItem = rootName
+						self.setStatus(f"🔠 {rootName}")
 						altNames = sorted(variantDict[rootName])
 
 						# if desired, add default glyph (root name) to randomisation pool
@@ -200,12 +219,14 @@ class BuildRandFeature(mekkaObject):
 
 					if not otFeatureLines:
 						msg = "❌ Error. No OT feature code could be generated."
+						self.setStatus("❌ No OT feature code could be generated.")
 						print(msg)
 						Message(title="Build rand Feature Error", message=msg, OKButton=None)
 					else:
 						otFeatureCode = "\n".join(otFeatureLines)
 						feature = thisFont.features["rand"]
 						if not feature:
+							verb = "Built"
 							print("Building rand feature...")
 							feature = GSFeature()
 							feature.name = "rand"
@@ -213,14 +234,17 @@ class BuildRandFeature(mekkaObject):
 							thisFont.features.append(feature)
 						else:
 							if overwrite:
+								verb = "Overwrote"
 								print("Overwriting existing rand feature...")
 								feature.code = otFeatureCode
 							else:
+								verb = "Appended"
 								print("Appending to existing rand feature...")
 								feature.code += "\n\n# Automatic Feature Code:\n"
 								feature.code += otFeatureCode
 
 						print("Added %i lines of code." % len(otFeatureLines))
+						self.setStatus(f"✅ {verb} rand feature with {len(otFeatureLines)} lines of code.")
 
 						if thisFont.currentTab:  # update the Edit view, which draws the changed content live
 							thisFont.currentTab.redraw()
@@ -234,6 +258,7 @@ class BuildRandFeature(mekkaObject):
 						print("\n✅ Done.")
 
 		except Exception as e:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}" if lastItem else "❌ Error.")
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print("Build rand Feature Error: %s" % e)

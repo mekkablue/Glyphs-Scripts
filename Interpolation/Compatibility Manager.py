@@ -11,11 +11,13 @@ from mekkablue import mekkaObject, newAnchorWithName, reportFontName, makeWindow
 from GlyphsApp import Glyphs, GSPath, GSComponent, OFFCURVE, GSOFFCURVE, GSSMOOTH, Message, distance
 from AppKit import (
 	NSAffineTransform,
+	NSColor,
 	NSLayoutAttributeCenterY,
 	NSLayoutConstraint,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
 	NSLayoutPriorityDefaultHigh,
+	NSLayoutPriorityDefaultLow,
 	NSLayoutPriorityRequired,
 	NSLayoutPriorityWindowSizeStayPut,
 	NSLayoutRelationEqual,
@@ -434,6 +436,14 @@ class CompatibilityManager(mekkaObject):
 			nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
 			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
+		# status line: the last line of the form, since the buttons sit inline in the rows
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Reports the glyph being processed and what was changed. After a crash, it shows the last glyph the script worked on.")
+		# it takes the width it is given and never demands more:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		# checkboxes and square buttons stretch vertically by default; hug so the window is as tall as its content
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
@@ -454,6 +464,7 @@ class CompatibilityManager(mekkaObject):
 			"H:|-inset-[startPointOptions]-gap-[shapeOrderOptions]-inset-|",
 			"H:|-inset-[resetStartPoints]-gap-[reorderShapes]-inset-|",
 			"H:|-inset-[extraTitle]-(>=inset)-|",
+			"H:|-inset-[status]-inset-|",
 		]
 		# the label ends a fixed gap before its button, so it sits close to it
 		rules += [f"H:|-inset-[{name}Text]-gap-[{name}Button(>=80)]-inset-|" for name in rowNames]
@@ -473,7 +484,7 @@ class CompatibilityManager(mekkaObject):
 		# The vertical chain comes in two variants, so the lower part can be collapsed.
 		# Built with AppKit constraints directly, because they get switched on and off:
 		self.extraRowNames = rowNames
-		viewNames = ["startPointTitle", "startPointOptions", "resetStartPoints", "extraTitle"] + [f"{name}Button" for name in rowNames]
+		viewNames = ["startPointTitle", "startPointOptions", "resetStartPoints", "extraTitle", "status"] + [f"{name}Button" for name in rowNames]
 		nsViewGetters = {
 			vanilla.TextBox: "getNSTextField",
 			vanilla.PopUpButton: "getNSPopUpButton",
@@ -486,14 +497,14 @@ class CompatibilityManager(mekkaObject):
 		upperChain = "V:|-gap-[startPointTitle]-titleGap-[startPointOptions]-row-[resetStartPoints]-inset-[extraTitle]"
 		buttonChain = "-row-".join(f"[{name}Button]" for name in rowNames)
 		self.expandedConstraints = NSLayoutConstraint.constraintsWithVisualFormat_options_metrics_views_(
-			f"{upperChain}-row-{buttonChain}-inset-|",
+			f"{upperChain}-row-{buttonChain}-row-[status]-inset-|",
 			0,
 			metrics,
 			views,
 		)
 		# collapsed: the (hidden) buttons are parked on the title, so they take no space
 		self.collapsedConstraints = list(NSLayoutConstraint.constraintsWithVisualFormat_options_metrics_views_(
-			f"{upperChain}-inset-|",
+			f"{upperChain}-row-[status]-inset-|",
 			0,
 			metrics,
 			views,
@@ -549,19 +560,25 @@ class CompatibilityManager(mekkaObject):
 		font = Glyphs.font
 		if font is None or not font.selectedLayers:
 			Message(title=title, message="Select at least one glyph in a font and try again.", OKButton=None)
+			self.setStatus("⚠️ Select at least one glyph.")
 			return
 
 		Glyphs.clearLog()
+		self.setStatus(f"🛠️ {title}…")
 		print(f"{title}, Report for {reportFontName(font)}\n")
 
 		totalCount = 0
+		failed = False
 		font.disableUpdateInterface()  # suppresses UI updates in Font View
 		try:
 			for sourceLayer in selectedSourceLayers(font):
 				glyph = sourceLayer.parent
+				self.setStatus(f"🔠 {glyph.name}")
 				print(f"🔤 {glyph.name}")
 				totalCount += function(glyph, sourceLayer)
 		except Exception as e:
+			failed = True
+			self.setStatus(f"❌ {self.w.status.get()}")  # keeps the last glyph visible
 			Glyphs.showMacroWindow()
 			print(f"\n❌ Error: {e}\n")
 			import traceback
@@ -573,6 +590,8 @@ class CompatibilityManager(mekkaObject):
 		if font.currentTab:
 			font.currentTab.reflow()
 		print(f"\n✅ Done: {totalCount} {unit}.")
+		if not failed:
+			self.setStatus(f"✅ {title}: {totalCount} {unit}.")
 		Glyphs.showNotification(title, f"{totalCount} {unit}. Details in Macro Window.")
 
 	def syncNodeTypes(self, sender=None):
@@ -620,6 +639,7 @@ class CompatibilityManager(mekkaObject):
 		if font is None or not font.selectedLayers:
 			return
 		glyph = font.selectedLayers[0].parent
+		self.setStatus(f"🔠 {glyph.name}")
 		layers = [layer for layer in glyph.layers if layer.isMasterLayer or layer.isSpecialLayer]
 
 		startPointOption = self.w.startPointOptions.get()
@@ -630,6 +650,7 @@ class CompatibilityManager(mekkaObject):
 				firstLayer = layers[0]
 				if len(layer.paths) != len(firstLayer.paths):
 					print(f"❌ {glyph.name}: different number of paths in layer ‘{layer.name}’")
+					self.setStatus(f"⚠️ {glyph.name}: different number of paths in ‘{layer.name}’.")
 					return
 
 				for i in range(len(layer.paths)):
@@ -656,6 +677,7 @@ class CompatibilityManager(mekkaObject):
 		self.updateViews()
 		if font.currentTab:
 			font.currentTab.reflow()
+		self.setStatus(f"✅ Reset start points in {glyph.name}.")
 
 	def findOptimalStartPoint(self, layer, pathIndex, startPointOption):
 		path = layer.shapes[pathIndex]
@@ -719,6 +741,7 @@ class CompatibilityManager(mekkaObject):
 		if font is None or not font.selectedLayers:
 			return
 		glyph = font.selectedLayers[0].parent
+		self.setStatus(f"🔠 {glyph.name}")
 		option = self.w.shapeOrderOptions.get()
 
 		if option == 1:
@@ -731,6 +754,7 @@ class CompatibilityManager(mekkaObject):
 		self.updateCompatibility(glyph)
 		if font.currentTab:
 			font.currentTab.reflow()
+		self.setStatus(f"✅ Reordered shapes in {glyph.name}.")
 
 	def reorderShapesBySize(self, glyph):
 		layers = [layer for layer in glyph.layers if layer.isMasterLayer or layer.isSpecialLayer]

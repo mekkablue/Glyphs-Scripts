@@ -9,7 +9,7 @@ import datetime
 from copy import copy
 import vanilla
 from Foundation import NSPoint, NSAutoreleasePool
-from AppKit import NSFont, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
+from AppKit import NSColor, NSFont, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
 from GlyphsApp import Glyphs, GSLayer, GSAxis, GSInstance, GSCustomParameter, GSSMOOTH, GSOFFCURVE, Message
 from mekkablue import mekkaObject, UpdateButton, reportFontName, SteppingEditText, integerFormatter, makeWindowResizable
 
@@ -232,7 +232,7 @@ class BatchGrader(mekkaObject):
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 480
+		windowWidth = 540
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
@@ -315,9 +315,20 @@ class BatchGrader(mekkaObject):
 		self.w.resetButton.setToolTip("Rebuilds the recipe from the current masters and settings. Existing active lines are deactivated (prefixed with #) and moved to the bottom so you can refer back to them. Duplicate commented lines are not added again.")
 		self.w.helpButton = vanilla.HelpButton("auto", callback=self.openURL)
 		self.w.helpButton.setToolTip("Opens a Loom video explaining the script. Requires an internet connection.")
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Reports the master and glyph being graded. After a crash, it shows the last item the script worked on.")
 		self.w.runButton = vanilla.Button("auto", "Add Grades", callback=self.BatchGraderMain)
 		self.w.runButton.setToolTip("Runs the recipe: adds graded masters and interpolates the grade shapes into them according to the recipe above.")
 		self.w.setDefaultButton(self.w.runButton)
+
+		# the status line takes the leftover width, the buttons stay as wide as their titles need:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		for buttonName in ("resetButton", "runButton"):
+			nsButton = getattr(self.w, buttonName).getNSButton()
+			nsButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			nsButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# labels: right-aligned, one shared width per column
 		for labelName in ("gradeText", "searchForText", "excludeFromInterpolationText", "gradeAxisTagText", "replaceWithText"):
@@ -344,9 +355,11 @@ class BatchGrader(mekkaObject):
 			"H:|-inset-[onlyCurrentGlyph]-(>=inset)-|",
 			"H:|-inset-[descriptionText]-inset-|",
 			"H:|-inset-[graderCode]-inset-|",
+			"H:|-inset-[status]-inset-|",
 			"H:|-inset-[resetButton(>=70)]-gap-[helpButton]-(>=gap)-[runButton(>=70)]-inset-|",
-			"V:|-inset-[grade]-row-[searchFor]-row-[excludeFromInterpolation]-row-[addGradedBraceLayers]-checkRow-[addSyncMetricCustomParameter]-checkRow-[keepCenteredThreshold]-checkRow-[onlyCurrentGlyph]-section-[descriptionText]-gap-[graderCode(>=140)]-inset-[runButton]-inset-|",
+			"V:|-inset-[grade]-row-[searchFor]-row-[excludeFromInterpolation]-row-[addGradedBraceLayers]-checkRow-[addSyncMetricCustomParameter]-checkRow-[keepCenteredThreshold]-checkRow-[onlyCurrentGlyph]-section-[descriptionText]-gap-[graderCode(>=140)]-inset-[status]-row-[runButton]-inset-|",
 			"V:[resetButton]-inset-|",
+			"V:[helpButton]-inset-|",
 			sameAttribute("width", "searchFor", "grade"),
 			sameAttribute("width", "searchForText", "gradeText"),
 			sameAttribute("width", "excludeFromInterpolationText", "gradeText"),
@@ -686,6 +699,7 @@ class BatchGrader(mekkaObject):
 
 		gradeCount += 1
 		print(f"{gradeCount}. {codeLine}")
+		self.setStatus(f"🛠️ Grading master ‘{masterName}’…")
 		axesWithInfluence = []
 		for axisCode in axisCodes:
 			if "+=" in axisCode:
@@ -728,9 +742,11 @@ class BatchGrader(mekkaObject):
 		# add interpolated content to new (graded) layer of each glyph:
 		if onlyGlyphName:
 			baseGlyph = thisFont.glyphs[onlyGlyphName]
+			self.setStatus(f"🔠 {master.name}: {baseGlyph.name}")
 			self.addGradeLayers(master, weightedFont, gradeMaster, baseGlyph)
 		else:
 			for baseGlyph in thisFont.glyphs:
+				self.setStatus(f"🔠 {master.name}: {baseGlyph.name}")
 				self.addGradeLayers(master, weightedFont, gradeMaster, baseGlyph)
 
 		# recenter centered glyphs
@@ -740,6 +756,7 @@ class BatchGrader(mekkaObject):
 			for baseGlyph in thisFont.glyphs:
 				if onlyGlyphName and baseGlyph.name != onlyGlyphName:
 					continue
+				self.setStatus(f"🔠 {master.name}: {baseGlyph.name} (recentering)")
 				baseLayer = baseGlyph.layers[master.id]
 				if abs(baseLayer.LSB - baseLayer.RSB) <= keepCenteredThreshold:
 					gradeLayer = baseGlyph.layers[gradeMaster.id]
@@ -768,6 +785,7 @@ class BatchGrader(mekkaObject):
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
+			self.setStatus("🛠️ Preparing…")
 			start = time.time()
 			# update settings to the latest user input:
 			self.SavePreferences()
@@ -779,6 +797,7 @@ class BatchGrader(mekkaObject):
 					message="The script requires a font. Open a font and run the script again.",
 					OKButton=None,
 				)
+				self.setStatus("⚠️ No font open.")
 				return
 
 			reportName = reportFontName(thisFont)
@@ -861,11 +880,13 @@ class BatchGrader(mekkaObject):
 				thisFont.currentTab.reflow()
 			self.w.close()  # delete if you want window to stay open
 			timeStr = str(datetime.timedelta(seconds=round(time.time() - start)))
+			self.setStatus(f"✅ Graded {gradeCount} master{'' if gradeCount == 1 else 's'} in {timeStr} s.")
 			print(f"\n✅ Done in {timeStr} s.\n")
 
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
+			self.setStatus(f"❌ {self.w.status.get()}")  # keeps the last item visible
 			print(f"Batch Grader Error: {e}")
 			import traceback
 

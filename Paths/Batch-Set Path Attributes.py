@@ -7,9 +7,11 @@ import vanilla
 from mekkablue import mekkaObject, SteppingEditText, integerFormatter, makeWindowResizable
 from GlyphsApp import Glyphs, Message
 from AppKit import (
+	NSColor,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
 	NSLayoutPriorityDefaultHigh,
+	NSLayoutPriorityDefaultLow,
 	NSLayoutPriorityRequired,
 	NSLayoutPriorityWindowSizeStayPut,
 	NSTextAlignmentRight,
@@ -90,7 +92,7 @@ class BatchSetPathAttributes(mekkaObject):
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 300
+		windowWidth = 340
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
@@ -143,6 +145,13 @@ class BatchSetPathAttributes(mekkaObject):
 		self.w.lineJoin = vanilla.PopUpButton("auto", lineJoinNames, sizeStyle="small", callback=self.SavePreferences)
 		self.w.lineJoin.setToolTip(tooltip)
 
+		# Status line (on its own line, because Extract and Remove occupy the left of the button row):
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Reports what the script is doing: the glyph it is working on, and a summary when it is done.")
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		# Buttons at the bottom:
 		self.w.extractButton = vanilla.Button("auto", "Extract", callback=self.extractAttributes)
 		self.w.extractButton.setToolTip("Extract attributes from currently selected path, or (if none are selected) from the first path in the current glyph.")
@@ -177,8 +186,9 @@ class BatchSetPathAttributes(mekkaObject):
 			"H:|-inset-[strokePosCheck]-gap-[strokePos]-inset-|",
 			"H:|-inset-[lineCapsCheck]-gap-[lineCaps]-inset-|",
 			"H:|-inset-[lineJoinCheck]-gap-[lineJoin]-inset-|",
+			"H:|-inset-[status]-inset-|",
 			"H:|-inset-[extractButton(>=70)]-gap-[removeButton(>=70)]-(>=gap)-[runButton(>=70)]-inset-|",
-			"V:|-inset-[scopeGlyphs]-row-[scopeMaster]-section-[strokeWidth]-row-[strokeHeight]-row-[strokePos]-row-[lineCaps]-row-[lineJoin]-inset-[runButton]-inset-|",
+			"V:|-inset-[scopeGlyphs]-row-[scopeMaster]-section-[strokeWidth]-row-[strokeHeight]-row-[strokePos]-row-[lineCaps]-row-[lineJoin]-inset-[status]-row-[runButton]-inset-|",
 			"V:[extractButton]-inset-|",
 			"V:[removeButton]-inset-|",
 		]
@@ -287,6 +297,7 @@ class BatchSetPathAttributes(mekkaObject):
 
 		thisFont = Glyphs.font  # frontmost font
 		if thisFont is None:
+			self.setStatus("⚠️ No font open.")
 			self.noFontOpenErrorMsg()
 			return
 
@@ -307,9 +318,15 @@ class BatchSetPathAttributes(mekkaObject):
 		))
 
 		if not glyphs:
+			self.setStatus("⚠️ No applicable glyphs.")
 			self.glyphScopeErrorMsg()
-		else:
+			return
+
+		thisGlyph = None
+		try:
+			self.setStatus("🛠️ Clearing attributes in %i glyph%s…" % (len(glyphs), "" if len(glyphs) == 1 else "s"))
 			for thisGlyph in glyphs:
+				self.setStatus("🔠 %s" % thisGlyph.name)
 				print("🙅‍♂️ Deleting attributes for: %s" % thisGlyph.name)
 				for thisLayer in thisGlyph.layers:
 					# scopeMaster: 0 = current master, 1 = all masters
@@ -318,8 +335,15 @@ class BatchSetPathAttributes(mekkaObject):
 							for thisPath in thisLayer.paths:
 								for attribute in allAttributeNames:
 									thisPath.removeAttributeForKey_(attribute)
+		except Exception:
+			self.setStatus("❌ Error at %s. See Macro Window." % (thisGlyph.name if thisGlyph else "start"))
+			Glyphs.showMacroWindow()
+			import traceback
+			print(traceback.format_exc())
+			return
 
 		# Final report:
+		self.setStatus("✅ Cleared attributes in %i glyph%s." % (len(glyphs), "" if len(glyphs) == 1 else "s"))
 		Glyphs.showNotification(
 			"%s: Done" % (thisFont.familyName),
 			"Finished removing path attributes. Details in Macro Window",
@@ -327,6 +351,7 @@ class BatchSetPathAttributes(mekkaObject):
 		print("\nDone.")
 
 	def BatchSetPathAttributesMain(self, sender=None):
+		thisGlyph = None
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -336,6 +361,7 @@ class BatchSetPathAttributes(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				self.noFontOpenErrorMsg()
 				return
 
@@ -372,9 +398,12 @@ class BatchSetPathAttributes(mekkaObject):
 			))
 
 			if not glyphs:
+				self.setStatus("⚠️ No applicable glyphs.")
 				self.glyphScopeErrorMsg()
 				return
+			self.setStatus("🛠️ Setting attributes in %i glyph%s…" % (len(glyphs), "" if len(glyphs) == 1 else "s"))
 			for thisGlyph in glyphs:
+				self.setStatus("🔠 %s" % thisGlyph.name)
 				print("💁‍♀️ Setting attributes for: %s" % thisGlyph.name)
 				for thisLayer in thisGlyph.layers:
 					# scopeMaster: 0 = current master, 1 = all masters
@@ -406,6 +435,7 @@ class BatchSetPathAttributes(mekkaObject):
 										thisPath.setAttribute_forKey_(strokePos, "strokePos")
 
 			# Final report:
+			self.setStatus("✅ Set attributes in %i glyph%s." % (len(glyphs), "" if len(glyphs) == 1 else "s"))
 			Glyphs.showNotification(
 				"%s: Done" % (thisFont.familyName),
 				"Batch-Set Path Attributes is finished. Details in Macro Window",
@@ -414,6 +444,7 @@ class BatchSetPathAttributes(mekkaObject):
 
 		except Exception as e:
 			# brings macro window to front and reports error:
+			self.setStatus("❌ Error at %s. See Macro Window." % (thisGlyph.name if thisGlyph else "start"))
 			Glyphs.showMacroWindow()
 			print("Batch-Set Path Attributes Error: %s" % e)
 			import traceback

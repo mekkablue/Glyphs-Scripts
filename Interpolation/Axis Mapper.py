@@ -9,7 +9,7 @@ import vanilla
 from axisMethods import extremeMasterValuesNative, coefficient, valueForCoefficient, masterValueForAxisTag, extremeStyleValuesNative, styleValueForAxisTag
 from mekkablue import mekkaObject, getLegibleFont, UpdateButton, SteppingEditText, makeWindowResizable
 from GlyphsApp import Glyphs, Message
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 from Foundation import NSMutableDictionary, NSNumberFormatter
 
 fallbackText = """
@@ -169,7 +169,13 @@ class AxisMapper(mekkaObject):
 		textView = self.w.mappingRecipe.getNSTextView()
 		textView.setFont_(legibleFont)
 
-		# Buttons:
+		# Status line (above the buttons, because the buttons take the whole row) and buttons:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Reports what the script is doing: the axis it is mapping, and the result.")
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		self.w.recipeButton = vanilla.Button("auto", "Reset Recipe", callback=self.ResetRecipe)
 		self.w.recipeButton.setToolTip("Construct a fallback axis mapping recipe for axis and the min/max values above, based on the existing active instances. Can be a good start for creating new mappings. Respects the weightClass settings for the 'wght' axis.")
 
@@ -200,8 +206,9 @@ class AxisMapper(mekkaObject):
 				"H:|-inset-[descriptionText]-inset-|",
 				"H:|-inset-[axisPicker(70)]-4-[axisReset]-sectionGap-[minText]-gap-[minValue(50)]-4-[minValueReset]-sectionGap-[maxText]-gap-[maxValue(50)]-4-[maxValueReset]-sectionGap-[mappingLevel(>=110)]-inset-|",
 				"H:|[mappingRecipe]|",
+				"H:|-inset-[status]-inset-|",
 				"H:|-inset-[recipeButton(>=70)]-gap-[extractButton(>=70)]-(>=gap)-[runButton(>=70)]-inset-|",
-				"V:|-gap-[descriptionText]-gap-[axisPicker]-gap-[mappingRecipe(>=120)]-inset-[runButton]-inset-|",
+				"V:|-gap-[descriptionText]-gap-[axisPicker]-gap-[mappingRecipe(>=120)]-gap-[status]-gap-[runButton]-inset-|",
 				"V:[recipeButton]-inset-|",
 				"V:[extractButton]-inset-|",
 			] + [
@@ -386,6 +393,7 @@ class AxisMapper(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("❌ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 			else:
 				print("Axis Mapper Report for %s" % thisFont.familyName)
@@ -401,6 +409,8 @@ class AxisMapper(mekkaObject):
 				axisTag = self.pref("axisPicker")
 
 				print("🔠 Building Mapping for: %s" % axisTag)
+				self.setStatus("🛠️ Building mapping…")
+				self.setStatus("🔠 %s" % axisTag)
 				if self.w.mappingLevel.get() == 0:
 					entriesNumber = addAxisMappingGlyphsInstanceLevel(thisFont, minValue, maxValue, mappingRecipe, axisTag)
 				else:
@@ -412,11 +422,13 @@ class AxisMapper(mekkaObject):
 					"Inserted ‘%s’ mapping with %i entries. Details in Macro Window" % (axisTag, entriesNumber),
 				)
 				print("\nDone.")
+				self.setStatus("✅ Inserted ‘%s’ mapping with %i entries." % (axisTag, entriesNumber))
 
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print("Axis Mapper Error: %s" % e)
+			self.setStatus("❌ %s" % e)
 			import traceback
 			print(traceback.format_exc())
 

@@ -4,7 +4,7 @@ Takes existing .tf figures and spaces them tabularly, or creates them from exist
 """
 
 import vanilla
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSLineBreakByTruncatingTail, NSTextAlignmentRight
 from GlyphsApp import Glyphs, GSComponent, Message
 from mekkablue import mekkaObject, newGlyphWithName, UpdateButton, reportFontName, makeWindowResizable
 
@@ -53,6 +53,19 @@ class TabularFigureSpacer(mekkaObject):
 		self.w.runButton.setToolTip("Spaces the tabular figures, or creates them from the default figures.")
 		self.w.setDefaultButton(self.w.runButton)
 
+		# Status line, left of the run button:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.setToolTip("Shows what the script is doing, and the result when it is done.")
+		nsStatus = self.w.status.getNSTextField()
+		nsStatus.setTextColor_(NSColor.tertiaryLabelColor())
+		nsStatus.setLineBreakMode_(NSLineBreakByTruncatingTail)
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		nsStatus.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsStatus.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsButton = self.w.runButton.getNSButton()
+		nsButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		nsButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		# checkboxes stretch vertically by default; with everything hugging,
 		# the window ends up exactly as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
@@ -77,8 +90,9 @@ class TabularFigureSpacer(mekkaObject):
 				"H:|-inset-[targetText]-gap-[target]-gap-[updateButton]-inset-|",
 				"H:|-inset-[suffixText]-gap-[suffix]-inset-|",
 				"H:|-inset-[createFromDefaultFigs]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
 				"V:|-gap-[descriptionText]-headlineGap-[target]-row-[suffix]-headlineGap-[createFromDefaultFigs]-inset-[runButton]-inset-|",
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				{"view1": self.w.targetText, "attribute1": "centerY", "view2": self.w.target, "attribute2": "centerY"},
 				{"view1": self.w.updateButton, "attribute1": "centerY", "view2": self.w.target, "attribute2": "centerY"},
 				{"view1": self.w.suffixText, "attribute1": "centerY", "view2": self.w.suffix, "attribute2": "centerY"},
@@ -102,7 +116,9 @@ class TabularFigureSpacer(mekkaObject):
 
 
 	def TabularFigureSpacerMain(self, sender=None):
+		glyphName = None
 		try:
+			self.setStatus("🛠️ Preparing…")
 			# clear macro window log:
 			Glyphs.clearLog()
 
@@ -111,6 +127,7 @@ class TabularFigureSpacer(mekkaObject):
 
 			font = Glyphs.font  # frontmost font
 			if font is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 			else:
 				reportName = reportFontName(font)
@@ -122,6 +139,8 @@ class TabularFigureSpacer(mekkaObject):
 					for fig in figs:
 						niceName = Glyphs.niceGlyphName(fig)
 						figName = f"{niceName}.{self.pref('suffix').lstrip('.')}"
+						glyphName = figName
+						self.setStatus(f"🔠 {figName}")
 						if not font.glyphs[figName]:
 							newGlyph = newGlyphWithName(figName)
 							font.glyphs.append(newGlyph)
@@ -132,6 +151,8 @@ class TabularFigureSpacer(mekkaObject):
 				tabFigs = [g for g in font.glyphs if g.name.endswith(self.pref("suffix"))]
 				if targetGlyph:
 					for thisGlyph in tabFigs:
+						glyphName = thisGlyph.name
+						self.setStatus(f"🔠 {glyphName}")
 						for master in font.masters:
 							mID = master.id
 							targetLayer = targetGlyph.layers[mID]
@@ -149,6 +170,9 @@ class TabularFigureSpacer(mekkaObject):
 							layer.width = targetLayer.width
 						if thisGlyph != targetGlyph:  # a glyph must not refer to itself
 							thisGlyph.widthMetricsKey = f"={self.pref('target')}"
+					self.setStatus(f"✅ Spaced {len(tabFigs)} tabular glyphs.")
+				else:
+					self.setStatus(f"⚠️ Reference glyph {self.pref('target')} not found.")
 
 				names = [g.name for g in tabFigs]
 				font.newTab("/" + "/".join(names))
@@ -160,6 +184,7 @@ class TabularFigureSpacer(mekkaObject):
 
 		except Exception as e:
 			# brings macro window to front and reports error:
+			self.setStatus(f"❌ Error at 🔠 {glyphName}" if glyphName else "❌ Error, see Macro Window.")
 			Glyphs.showMacroWindow()
 			print(f"Tabular Figure Spacer Error: {e}")
 			import traceback

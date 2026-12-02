@@ -7,7 +7,7 @@ import vanilla
 from Foundation import NSPoint
 from GlyphsApp import Glyphs, GSComponent, GSPath, GSNode, LINE, GSMetricsTypeCapHeight, Message
 from mekkablue import mekkaObject, newAnchorWithName, newGlyphWithName, makeWindowResizable
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutConstraintOrientationVertical, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutConstraintOrientationVertical, NSLayoutPriorityWindowSizeStayPut
 
 # Maps single quote → double quote
 SINGLE_TO_DOUBLE = {
@@ -151,6 +151,16 @@ class QuoteManager(mekkaObject):
 		)
 		self.w.setDefaultButton(self.w.buildButton)
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small", selectable=True)
+		self.w.status.setToolTip("Reports what Quote Manager is working on and how it ended.")
+		nsStatus = self.w.status.getNSTextField()
+		nsStatus.setTextColor_(NSColor.tertiaryLabelColor())
+		nsStatus.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsStatus.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		for button in (self.w.editSinglesButton, self.w.updateButton, self.w.buildButton):
+			button.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			button.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		# the two checkbox labels in front of the popups hug their text and share a width:
 		for label in (self.w.useQuoteDefault, self.w.useGuillemetsDefault):
 			label.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
@@ -188,12 +198,13 @@ class QuoteManager(mekkaObject):
 				"H:|-inset-[preserveExisting]-(>=inset)-|",
 				"H:|-inset-[backupInBackground]-(>=inset)-|",
 				"H:|-inset-[openTab]-gap-[reuseTab]-(>=inset)-|",
-				"H:|-inset-[editSinglesButton(>=70)]-(>=gap)-[updateButton(>=70)]-gap-[buildButton(>=70)]-inset-|",
+				"H:|-inset-[status]-inset-|",
+				"H:|-inset-[editSinglesButton(>=70)]-gap-[updateButton(>=70)]-(>=gap)-[buildButton(>=70)]-inset-|",
 				# one vertical chain per column; equal row heights keep the rows aligned
-				"V:|-gap-[titleText]-row-[doLeftGuillemets]-row-[doRightGuillemets]-row-[doDumbQuotes]-row-[doBaseQuotes]-gap-[divider1(1)]-gap-[defaultQuote]-row-[defaultGuillemet]-row-[preserveExisting]-row-[backupInBackground]-row-[openTab]-inset-[buildButton]-inset-|",
+				"V:|-gap-[titleText]-row-[doLeftGuillemets]-row-[doRightGuillemets]-row-[doDumbQuotes]-row-[doBaseQuotes]-gap-[divider1(1)]-gap-[defaultQuote]-row-[defaultGuillemet]-row-[preserveExisting]-row-[backupInBackground]-row-[openTab]-inset-[status]-row-[buildButton]-inset-|",
 				"V:[titleText]-row-[doLeftQuotes]-row-[doRightQuotes]-row-[doApostrophes]-row-[doReversedQuotes]",
-				"V:[editSinglesButton]-inset-|",
-				"V:[updateButton]-inset-|",
+				{"view1": self.w.editSinglesButton, "attribute1": "centerY", "view2": self.w.buildButton, "attribute2": "centerY"},
+				{"view1": self.w.updateButton, "attribute1": "centerY", "view2": self.w.buildButton, "attribute2": "centerY"},
 				{"view1": self.w.useQuoteDefault, "attribute1": "centerY", "view2": self.w.defaultQuote, "attribute2": "centerY"},
 				{"view1": self.w.useGuillemetsDefault, "attribute1": "centerY", "view2": self.w.defaultGuillemet, "attribute2": "centerY"},
 				{"view1": self.w.reuseTab, "attribute1": "centerY", "view2": self.w.openTab, "attribute2": "centerY"},
@@ -797,12 +808,14 @@ class QuoteManager(mekkaObject):
 				Message(title="No Font Open", message="Quote Manager needs a font. Please open one and try again.", OKButton=None)
 				return
 			Glyphs.clearLog()
+			self.setStatus("🛠️ Preparing singles…")
 			print("Quote Manager — Edit Singles\n")
 			print(f"Font: {font.familyName}\n")
 
 			glyphsToOpen = []
 
 			for defaultName in filter(None, [self.getDefaultQuoteName(), self.getDefaultGuillemetsName()]):
+				self.setStatus(f"🔠 {defaultName}")
 				self.ensureGlyphExists(font, defaultName)
 				glyphsToOpen.append(defaultName)
 				self.ensureDefaultAnchors(font, defaultName)
@@ -813,7 +826,9 @@ class QuoteManager(mekkaObject):
 
 			self.openTabIfRequested(font, glyphsToOpen)
 			print("\nDone.")
+			self.setStatus(f"✅ Opened {len(glyphsToOpen)} glyphs for editing.")
 		except Exception as e:
+			self.setStatus("❌ Error, see Macro Window.")
 			Glyphs.showMacroWindow()
 			print(f"Quote Manager Error: {e}")
 			import traceback
@@ -834,6 +849,7 @@ class QuoteManager(mekkaObject):
 				return
 			print("Quote Manager — Update\n")
 			print(f"Font: {font.familyName}\n")
+			self.setStatus("🛠️ Updating quote glyphs…")
 
 			groups = self.getSelectedGroups()
 			singles = self.getSinglesForGroups(groups)
@@ -862,21 +878,25 @@ class QuoteManager(mekkaObject):
 			)
 			self.syncComponentAlignment(font, compositeGlyphs)
 
-			for name in self.getAllAffectedNames(groups):
+			affectedNames = self.getAllAffectedNames(groups)
+			for name in affectedNames:
+				self.setStatus(f"🔠 {name}")
 				g = font.glyphs[name]
 				if g:
 					for layer in g.layers:
 						layer.updateMetrics()
 						layer.syncMetrics()
 
-			self.openTabIfRequested(font, self.getAllAffectedNames(groups))
+			self.openTabIfRequested(font, affectedNames)
 			print("\nDone.")
 			if font.currentTab:  # update the Edit view, which draws the changed content live
 				font.currentTab.redraw()
 				font.currentTab.reflow()
 
+			self.setStatus(f"✅ Updated {len(affectedNames)} glyphs.")
 			Glyphs.showNotification("Quote Manager", "Updated metrics keys, anchors, and kern groups.")
 		except Exception as e:
+			self.setStatus("❌ Error, see Macro Window.")
 			Glyphs.showMacroWindow()
 			print(f"Quote Manager Error: {e}")
 			import traceback
@@ -897,6 +917,7 @@ class QuoteManager(mekkaObject):
 				return
 			print("Quote Manager — Build\n")
 			print(f"Font: {font.familyName}\n")
+			self.setStatus("🛠️ Building quote glyphs…")
 
 			groups = self.getSelectedGroups()
 			defaultQuote = self.getDefaultQuoteName()
@@ -904,6 +925,7 @@ class QuoteManager(mekkaObject):
 
 			# 1. Validate defaults
 			if defaultQuote and not self.validateDefault(font, defaultQuote):
+				self.setStatus("⚠️ Default quote has issues, see Macro Window.")
 				Glyphs.showNotification("Quote Manager", "Default quote has issues — see Macro Window.")
 				Glyphs.showMacroWindow()
 				return
@@ -913,6 +935,7 @@ class QuoteManager(mekkaObject):
 
 			# 2. Ensure all single and double glyphs exist
 			for singleName in singles:
+				self.setStatus(f"🔠 {singleName}")
 				self.ensureGlyphExists(font, singleName)
 				doubleName = SINGLE_TO_DOUBLE.get(singleName)
 				if doubleName:
@@ -978,21 +1001,25 @@ class QuoteManager(mekkaObject):
 			self.syncComponentAlignment(font, compositeGlyphs)
 
 			# 11. Refresh metrics
-			for name in self.getAllAffectedNames(groups):
+			affectedNames = self.getAllAffectedNames(groups)
+			for name in affectedNames:
+				self.setStatus(f"🔠 {name}")
 				g = font.glyphs[name]
 				if g:
 					for layer in g.layers:
 						layer.updateMetrics()
 						layer.syncMetrics()
 
-			self.openTabIfRequested(font, self.getAllAffectedNames(groups))
+			self.openTabIfRequested(font, affectedNames)
 			print("\nDone.")
 			if font.currentTab:  # update the Edit view, which draws the changed content live
 				font.currentTab.redraw()
 				font.currentTab.reflow()
 
+			self.setStatus(f"✅ Built {len(affectedNames)} glyphs.")
 			Glyphs.showNotification("Quote Manager", "Build complete. Details in Macro Window.")
 		except Exception as e:
+			self.setStatus("❌ Error, see Macro Window.")
 			Glyphs.showMacroWindow()
 			print(f"Quote Manager Error: {e}")
 			import traceback

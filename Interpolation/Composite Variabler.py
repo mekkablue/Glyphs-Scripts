@@ -6,7 +6,7 @@ Reduplicates Brace and Bracket layers of components in the composites in which t
 import vanilla
 from mekkablue import mekkaObject
 from GlyphsApp import Glyphs, Message, GSLayer
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultLow, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 
 
 class CompositeVariabler(mekkaObject):
@@ -64,13 +64,19 @@ class CompositeVariabler(mekkaObject):
 		self.w.progress = vanilla.ProgressBar("auto")
 		self.w.progress.set(0)  # set progress indicator to zero
 
-		self.w.processedGlyph = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle='small', selectable=True)
-		self.w.processedGlyph.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle='small', selectable=True)
+		self.w.status.setToolTip("Shows the glyph being processed, and the result when done.")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Run", callback=self.CompositeVariablerMain)
 		self.w.runButton.setToolTip("Adds the special layers of the components to the composite glyphs.")
 		self.w.setDefaultButton(self.w.runButton)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# checkboxes stretch vertically by default; with everything hugging, the window
 		# ends up exactly as tall as the content
@@ -88,10 +94,10 @@ class CompositeVariabler(mekkaObject):
 				"H:|-inset-[openTab]-(>=inset)-|",
 				"H:|-inset-[catchNestedComponents]-(>=inset)-|",
 				"H:|-inset-[progress]-inset-|",
-				"H:|-inset-[processedGlyph]-(>=gap)-[runButton(>=80)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=80)]-inset-|",
 				"V:|-inset-[descriptionText(28)]-headlineGap-[processBracketLayers]-checkRow-[allGlyphs]-checkRow-[decomposeBrackets]-checkRow-[deleteExistingSpecialLayers]-checkRow-[justBackupInstead]-checkRow-[openTab]-checkRow-[catchNestedComponents]-barGap-[progress(16)]-inset-[runButton]-inset-|",
 				{"view1": self.w.processBraceLayers, "attribute1": "centerY", "view2": self.w.processBracketLayers, "attribute2": "centerY"},
-				{"view1": self.w.processedGlyph, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "indent": inset * 2 + 3, "gap": 8, "checkRow": 5, "headlineGap": 10, "barGap": 12},
 		)
@@ -153,6 +159,7 @@ class CompositeVariabler(mekkaObject):
 			return layer.isSpecialLayer and "{" in layer.name and "}" in layer.name
 
 	def CompositeVariablerMain(self, sender):
+		self.setStatus("🛠️ Preparing…")
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -171,6 +178,7 @@ class CompositeVariabler(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
 			else:
@@ -209,7 +217,7 @@ class CompositeVariabler(mekkaObject):
 					# status update
 					self.w.progress.set(i * 100.0 / glyphCount)
 					processMessage = "🔠 %s%s" % (depthStatusAddition, currentGlyph.name)
-					self.w.processedGlyph.set(processMessage)
+					self.setStatus(processMessage)
 					# print processMessage
 
 					# process layers
@@ -293,7 +301,7 @@ class CompositeVariabler(mekkaObject):
 			# status update
 			self.w.progress.set(100)
 			numOfGlyphs = len(set(affectedGlyphs))
-			self.w.processedGlyph.set("✅ Added layers to %i composite glyph%s." % (numOfGlyphs, "" if numOfGlyphs == 1 else "s"))
+			self.setStatus("✅ Added layers to %i composite glyph%s." % (numOfGlyphs, "" if numOfGlyphs == 1 else "s"))
 			print("Done.")
 
 			if affectedGlyphs:
@@ -326,6 +334,7 @@ class CompositeVariabler(mekkaObject):
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
+			self.setStatus("❌ " + self.w.status.get())
 			print("Composite Variabler Error: %s" % e)
 			import traceback
 			print(traceback.format_exc())

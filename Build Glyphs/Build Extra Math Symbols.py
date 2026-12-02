@@ -8,7 +8,15 @@ import vanilla
 from GlyphsApp import Glyphs, GSComponent, Message
 from mekkablue import mekkaObject, newGlyphWithName, fontFileName
 from mekkablue.geometry import transform, centerOfRect
-from AppKit import NSLayoutConstraintOrientationVertical, NSLayoutPriorityWindowSizeStayPut
+from AppKit import (
+	NSColor,
+	NSLayoutConstraintOrientationHorizontal,
+	NSLayoutConstraintOrientationVertical,
+	NSLayoutPriorityDefaultHigh,
+	NSLayoutPriorityDefaultLow,
+	NSLayoutPriorityRequired,
+	NSLayoutPriorityWindowSizeStayPut,
+)
 
 
 def getZeroGlyph(thisFont):
@@ -285,7 +293,7 @@ class BuildExtraMathSymbols(mekkaObject):
 	}
 
 	def __init__(self):
-		windowWidth = 420
+		windowWidth = 480  # wide enough for the status line next to the three buttons
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),
@@ -320,6 +328,10 @@ class BuildExtraMathSymbols(mekkaObject):
 		self.w.control = vanilla.CheckBox("auto", "Control and Down Arrowhead", value=True, callback=self.SavePreferences, sizeStyle="small")
 		self.w.control.setToolTip("Will create control (butted to the top of zero) and downArrowHead (its rotated copy).")
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows the glyph the script is working on, and how many glyphs it built.")
+
 		self.w.runButton = vanilla.Button("auto", "Build", callback=self.BuildMain)
 		self.w.runButton.setToolTip("Builds the checked glyphs in the frontmost font.")
 		self.w.setDefaultButton(self.w.runButton)
@@ -335,6 +347,13 @@ class BuildExtraMathSymbols(mekkaObject):
 			for cell in gridCheckBoxes[1:]
 		]
 
+		# the status line takes the leftover width; the buttons keep the width of their titles:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		for button in (self.w.runButton, self.w.checkAllButton, self.w.uncheckAllButton):
+			button.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			button.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		# checkboxes and square buttons stretch vertically by default; with everything
 		# hugging, the window ends up exactly as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
@@ -349,11 +368,12 @@ class BuildExtraMathSymbols(mekkaObject):
 				"H:|-inset-[righttriangle]-gap-[viewdataSquare]-(>=inset)-|",
 				"H:|-inset-[sphericalangle]-gap-[control]-(>=inset)-|",
 				"H:|-inset-[measuredangle]-(>=inset)-|",
-				"H:|-(>=inset)-[uncheckAllButton(>=70)]-gap-[checkAllButton(>=70)]-gap-[runButton(>=70)]-inset-|",
+				"H:|-inset-[status]-gap-[uncheckAllButton(>=70)]-gap-[checkAllButton(>=70)]-gap-[runButton(>=70)]-inset-|",
 				"V:|-gap-[descriptionText]-row-[overEqual]-row-[bulletoperator]-row-[rightanglearc]-row-[righttriangle]-row-[sphericalangle]-row-[measuredangle]-inset-[runButton]-inset-|",
 				"V:[descriptionText]-row-[sunWithRays]-row-[positionIndicator]-row-[diameterSign]-row-[viewdataSquare]-row-[control]",
 				"V:[uncheckAllButton]-inset-|",
 				"V:[checkAllButton]-inset-|",
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			] + columnRules,
 			metrics={"inset": inset, "gap": 8, "row": 8},
 		)
@@ -376,6 +396,7 @@ class BuildExtraMathSymbols(mekkaObject):
 		Glyphs.clearLog()
 		thisFont = Glyphs.font  # frontmost font
 		if thisFont is None:
+			self.setStatus("⚠️ No font open.")
 			Message(title="No font open", message="This script requires a font open in Glyphs.", OKButton=None)
 			return
 
@@ -384,10 +405,14 @@ class BuildExtraMathSymbols(mekkaObject):
 		print(fontFileName(thisFont, fullPath=True))
 		print()
 
+		lastItem = ""
+		self.setStatus("🛠️ Building extra math symbols…")
 		thisFont.disableUpdateInterface()  # suppresses UI updates in Font View
 		try:
 			if "overEqual" in selected:
 				for glyphName in ("lessoverequal", "greateroverequal"):
+					lastItem = glyphName
+					self.setStatus(f"🔠 {glyphName}")
 					thisGlyph = getGlyphWithName(glyphName, thisFont)
 					for thisMaster in thisFont.masters:
 						masterID = thisMaster.id
@@ -395,6 +420,8 @@ class BuildExtraMathSymbols(mekkaObject):
 						overequal(thisLayer)
 
 			if "bulletoperator" in selected:
+				lastItem = "bulletoperator"
+				self.setStatus("🔠 bulletoperator")
 				thisGlyph = getGlyphWithName("bulletoperator", thisFont)
 				thisGlyph.leftMetricsKey = "=plus"
 				thisGlyph.rightMetricsKey = "=plus"
@@ -428,6 +455,8 @@ class BuildExtraMathSymbols(mekkaObject):
 				if masterIndex >= len(thisFont.masters):  # font has fewer masters than this drawing needs
 					continue
 				thisMaster = thisFont.masters[masterIndex]
+				lastItem = penDrawing
+				self.setStatus(f"🔠 {penDrawing}")
 				thisGlyph = getGlyphWithName(penDrawing, thisFont)
 				thisGlyph.rightMetricsKey = "=|"
 				thisLayer = thisGlyph.layers[thisMaster.id]
@@ -508,11 +537,15 @@ class BuildExtraMathSymbols(mekkaObject):
 				glyphNames.append("emptyset")
 			glyphNames.extend(fullName.split(":")[0] for fullName in penDrawings if fullName.split(":")[0] in selectedDrawings)
 			for glyphName in dict.fromkeys(glyphNames):  # unique, in order
+				lastItem = glyphName
+				self.setStatus(f"🔠 {glyphName}")
 				thisGlyph = thisFont.glyphs[glyphName]
 				if thisGlyph:
 					enforceMinimumSidebearings(thisGlyph)
+			self.setStatus(f"✅ Built {len(selected)} symbol group(s).")
 			Glyphs.showNotification("Build Extra Math Symbols", f"Built {len(selected)} symbol group(s). Details in Macro Window.")
 		except Exception:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}" if lastItem else "❌ Error.")
 			Glyphs.showMacroWindow()
 			print("\n⚠️ Script Error:\n")
 			print(traceback.format_exc())

@@ -7,9 +7,11 @@ import vanilla
 from mekkablue import mekkaObject, SteppingEditText, decimalFormatter, makeWindowResizable
 from GlyphsApp import Glyphs, Message
 from AppKit import (
+	NSColor,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
 	NSLayoutPriorityDefaultHigh,
+	NSLayoutPriorityDefaultLow,
 	NSLayoutPriorityRequired,
 	NSLayoutPriorityWindowSizeStayPut,
 	NSTextAlignmentRight,
@@ -188,6 +190,16 @@ class CopyKerningFromCapsToSmallcaps(mekkaObject):
 		self.w.runButton.setToolTip("Copies the kerning of cap pairs to the corresponding smallcap pairs, overwriting existing smallcap kerning.")
 		self.w.setDefaultButton(self.w.runButton)
 
+		# Status line, left of the run button:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.setToolTip("Shows what the script is doing and how it ended.")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		# checkboxes stretch vertically by default; with everything hugging, the window
 		# ends up exactly as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
@@ -215,13 +227,14 @@ class CopyKerningFromCapsToSmallcaps(mekkaObject):
 				"H:|-inset-[figureSuffixText]-gap-[figureSuffix]-inset-|",
 				"H:|-inset-[factorText]-gap-[factor(60)]-(>=inset)-|",
 				"H:|-inset-[roundByText]-gap-[roundBy(60)]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
 				"V:|-inset-[smallcapSuffix]-row-[namingScheme]-row-[includeAllMasters]-checkRow-[includeNonLetters]-row-[figureSuffix]-row-[factor]-row-[roundBy]-inset-[runButton]-inset-|",
 				{"view1": self.w.smallcapSuffixText, "attribute1": "centerY", "view2": self.w.smallcapSuffix, "attribute2": "centerY"},
 				{"view1": self.w.namingSchemeText, "attribute1": "centerY", "view2": self.w.namingScheme, "attribute2": "centerY"},
 				{"view1": self.w.figureSuffixText, "attribute1": "centerY", "view2": self.w.figureSuffix, "attribute2": "centerY"},
 				{"view1": self.w.factorText, "attribute1": "centerY", "view2": self.w.factor, "attribute2": "centerY"},
 				{"view1": self.w.roundByText, "attribute1": "centerY", "view2": self.w.roundBy, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			] + widthRules,
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5},
 		)
@@ -242,6 +255,8 @@ class CopyKerningFromCapsToSmallcaps(mekkaObject):
 		self.w.figureSuffix.enable(isEnabled)
 
 	def CopyKerningFromCapsToSmallcapsMain(self, sender=None):
+		lastItem = ""
+		pairCount = 0
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -251,8 +266,10 @@ class CopyKerningFromCapsToSmallcaps(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 			else:
+				self.setStatus("🛠️ Syncing kerning groups…")
 				print("Copy Kerning from Caps to Smallcaps Report for %s" % thisFont.familyName)
 				if thisFont.filepath:
 					print(thisFont.filepath)
@@ -286,6 +303,8 @@ class CopyKerningFromCapsToSmallcaps(mekkaObject):
 				for g in thisFont.glyphs:
 					if glyphNameIsSCconvertible(g.name, thisFont, includeNonLetters=includeNonLetters, suffix=smallcapSuffix, figureSuffix=figureSuffix):
 						ucGlyphName = g.name
+						lastItem = ucGlyphName
+						self.setStatus(f"🔠 {ucGlyphName}")
 						scGlyphName = smallcapName(
 							ucGlyphName, suffix=smallcapSuffix, lowercase=areSmallcapsNamedLowercase, includeNonLetters=includeNonLetters, figureSuffix=figureSuffix
 						)
@@ -328,6 +347,8 @@ class CopyKerningFromCapsToSmallcaps(mekkaObject):
 				for selectedFontMaster in masters:
 					fontMasterID = selectedFontMaster.id
 					fontMasterName = selectedFontMaster.name
+					lastItem = fontMasterName
+					self.setStatus(f"🔠 {fontMasterName}")
 					masterKernDict = thisFont.kerning[fontMasterID]
 					# scKerningList = []
 					# Report in the Macro Window:
@@ -411,6 +432,7 @@ class CopyKerningFromCapsToSmallcaps(mekkaObject):
 							scRightKey = thisKernInfo[2]
 							scKernValue = thisKernInfo[3]
 							thisFont.setKerningForPair(fontMasterID, scLeftKey, scRightKey, scKernValue)
+							pairCount += 1
 
 					except Exception as e:
 						Glyphs.showMacroWindow()
@@ -428,7 +450,7 @@ class CopyKerningFromCapsToSmallcaps(mekkaObject):
 
 				print("  Done.")
 
-				self.w.close()  # delete if you want window to stay open
+				self.setStatus(f"✅ Set {pairCount} smallcap kerning pairs in {len(masters)} master{'' if len(masters) == 1 else 's'}.")
 
 				# Final report:
 				Glyphs.showNotification(
@@ -438,6 +460,7 @@ class CopyKerningFromCapsToSmallcaps(mekkaObject):
 				print("\nDone.")
 
 		except Exception as e:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}" if lastItem else "❌ Error. See Macro Window.")
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print("Copy Kerning from Caps to Smallcaps Error: %s" % e)

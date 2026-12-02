@@ -4,7 +4,7 @@ Interpolates each layer x times with its background and creates glyph variations
 """
 
 import vanilla
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
 from Foundation import NSPoint
 from GlyphsApp import Glyphs, Message
 from mekkablue import mekkaObject, setMacroDivider, makeWindowResizable
@@ -139,7 +139,7 @@ class VariationInterpolator(mekkaObject):
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 320
+		windowWidth = 400
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
@@ -185,6 +185,11 @@ class VariationInterpolator(mekkaObject):
 		self.w.glyphName.setToolTip(tooltip)
 		self.w.glyphNameText.setToolTip(tooltip)
 
+		# Status line, bottom left of the button row:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows what the script is doing: the glyph it is working on, and the result.")
+
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Interpolate", callback=self.VariationInterpolatorMain)
 		self.w.runButton.setToolTip("Creates the interpolated glyph variations.")
@@ -203,6 +208,12 @@ class VariationInterpolator(mekkaObject):
 			nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
 			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		widthRules = [{"view1": getattr(self.w, labelName), "attribute1": "width", "view2": self.w.glyphNameText, "attribute2": "width"} for labelName in labelNames if labelName != "glyphNameText"]
 
 		self.w.addAutoPosSizeRules(
@@ -211,8 +222,9 @@ class VariationInterpolator(mekkaObject):
 				"H:|-inset-[choice]-gap-[text_21]-inset-|",
 				"H:|-inset-[suffixText]-gap-[suffix]-gap-[postSuffixText]-inset-|",
 				"H:|-inset-[glyphNameText]-gap-[glyphName]-inset-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
 				"V:|-inset-[numberOfInterpolations]-row-[choice]-row-[suffix]-inset-[runButton]-inset-|",
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				# one baseline per row:
 				{"view1": self.w.text_1, "attribute1": "centerY", "view2": self.w.numberOfInterpolations, "attribute2": "centerY"},
 				{"view1": self.w.text_2, "attribute1": "centerY", "view2": self.w.numberOfInterpolations, "attribute2": "centerY"},
@@ -360,6 +372,7 @@ class VariationInterpolator(mekkaObject):
 
 	def VariationInterpolatorMain(self, sender):
 		try:
+			self.setStatus("🛠️ Interpolating…")
 			thisFont = Glyphs.font  # frontmost font
 			if not thisFont:
 				Message(
@@ -367,6 +380,7 @@ class VariationInterpolator(mekkaObject):
 					message="Please open a font and select a glyph to interpolate.",
 					OKButton=None,
 				)
+				self.setStatus("⚠️ No font open.")
 				return
 
 			selectedLayers = thisFont.selectedLayers
@@ -376,6 +390,7 @@ class VariationInterpolator(mekkaObject):
 					message="Please select one or two glyphs to interpolate.",
 					OKButton=None,
 				)
+				self.setStatus("⚠️ Nothing selected.")
 				return
 
 			thisFont.disableUpdateInterface()  # suppresses UI updates in Font View
@@ -400,6 +415,7 @@ class VariationInterpolator(mekkaObject):
 							newGlyph = self.createGlyphCopy(thisGlyph, newSuffix)
 							thisFont.glyphs.append(newGlyph)
 							interpolatedGlyphNames.append(newGlyph.name)
+							self.setStatus(f"🔠 {newGlyph.name}")
 
 							for masterIndex, thisMaster in enumerate(thisFont.masters):
 								layerA = thisGlyph.layers[thisMaster.id].copy()
@@ -430,6 +446,7 @@ class VariationInterpolator(mekkaObject):
 							message="Please select exactly two glyphs to interpolate.",
 							OKButton=None,
 						)
+						self.setStatus("⚠️ Select exactly two glyphs.")
 						return
 
 					glyphA, glyphB = selectedGlyphs
@@ -441,6 +458,7 @@ class VariationInterpolator(mekkaObject):
 						newGlyph = self.createGlyphCopy(glyphA, newName=newName)
 						thisFont.glyphs.append(newGlyph)
 						interpolatedGlyphNames.append(newName)
+						self.setStatus(f"🔠 {newName}")
 
 						for masterIndex, thisMaster in enumerate(thisFont.masters):
 							layerA = glyphA.layers[thisMaster.id].copy()
@@ -476,12 +494,15 @@ class VariationInterpolator(mekkaObject):
 						message=f"Could not interpolate:\n{', '.join(incompatible)}\nDetails in Macro Window.",
 						OKButton=None,
 					)
+					self.setStatus(f"⚠️ {len(incompatible)} incompatible. Details in Macro Window.")
 				else:
 					tab = thisFont.currentTab or thisFont.newTab()
 					tab.text = "/" + "/".join([g.name for g in selectedGlyphs]) + "\n/" + "/".join(interpolatedGlyphNames)
+					self.setStatus(f"✅ Created {len(interpolatedGlyphNames)} glyphs.")
 
 			except Exception as e:
 				Glyphs.showMacroWindow()
+				self.setStatus("❌ Error. Details in Macro Window.")
 				print("\n⚠️ Script Error:\n")
 				import traceback
 				print(traceback.format_exc())
@@ -495,8 +516,6 @@ class VariationInterpolator(mekkaObject):
 					thisFont.currentTab.reflow()
 
 			self.SavePreferences()
-
-			self.w.close()  # delete if you want window to stay open
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
