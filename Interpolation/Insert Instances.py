@@ -7,7 +7,7 @@ In Glyphs 4+, presents a redesigned UI for inserting axis particles.
 import vanilla
 from mekkablue import mekkaObject, UpdateButton, SteppingEditText, decimalFormatter, makeWindowResizable
 from GlyphsApp import Glyphs, GSInstance, INSTANCETYPESINGLE
-from AppKit import NSFont, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
+from AppKit import NSColor, NSFont, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
 from Foundation import NSDictionary, NSMutableArray, NSMutableDictionary
 
 if Glyphs.versionNumber >= 4:
@@ -188,7 +188,7 @@ class InstanceMaker(mekkaObject):
 	def __init__(self):
 
 		# Window 'self.w':
-		windowWidth = 400
+		windowWidth = 420
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
@@ -268,6 +268,11 @@ class InstanceMaker(mekkaObject):
 		self.w.sample.setToolTip("Preview of the instances that will be inserted. Read-only.")
 		self.w.sample.getNSTextView().setFont_(NSFont.systemFontOfSize_(NSFont.smallSystemFontSize()))
 
+		# status line, bottom left of the button row:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows what the script is doing: the instance it is working on, and the result.")
+
 		# buttons:
 		self.w.createButton = vanilla.Button("auto", "Insert", callback=self.CreateInstances)
 		self.w.createButton.setToolTip("Inserts the instances into the frontmost font.")
@@ -278,6 +283,12 @@ class InstanceMaker(mekkaObject):
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 		self.w.sample.getNSScrollView().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationVertical)
+
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.createButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.createButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# the explanation wraps, so it must not demand one long line:
 		self.w.text_maciej_2.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
@@ -306,7 +317,8 @@ class InstanceMaker(mekkaObject):
 			"H:|-indent-[text_maciej_2]-gap-[help_maciej]-inset-|",
 			"H:|-inset-[shouldRound]-gap-[keepWindowOpen]-(>=inset)-|",
 			"H:|-inset-[sample]-inset-|",
-			"H:|-(>=inset)-[createButton(>=70)]-inset-|",
+			"H:|-inset-[status]-gap-[createButton(>=70)]-inset-|",
+			{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.createButton, "attribute2": "centerY"},
 			# one baseline per row:
 			{"view1": self.w.text_1, "attribute1": "centerY", "view2": self.w.prefix, "attribute2": "centerY"},
 			{"view1": self.w.numberOfInstances, "attribute1": "centerY", "view2": self.w.prefix, "attribute2": "centerY"},
@@ -576,10 +588,13 @@ class InstanceMaker(mekkaObject):
 
 	def CreateInstances(self, sender):
 		try:
+			self.setStatus("🛠️ Inserting instances…")
 			theFont = Glyphs.font
 			if theFont is None:
 				print("❌ Insert Instances: no font open.")
+				self.setStatus("⚠️ No font open.")
 				return
+			insertedCount = 0
 			paramName = "Axis Location"
 
 			if self.DealWithExistingInstances():
@@ -607,6 +622,7 @@ class InstanceMaker(mekkaObject):
 						thisWeight = round(thisWeight)
 
 					# create new instance:
+					self.setStatus(f"🛠️ Instance {i + 1} of {len(distributedValues)}: weight {round(thisWeight)}")
 					newInstance = GSInstance()
 					newInstance.active = True
 					weightClassValue = None
@@ -693,6 +709,8 @@ class InstanceMaker(mekkaObject):
 						# add the created instance:
 						theFont.instances.append(newInstance)
 						newInstance.updateInterpolationValues()
+						insertedCount += 1
+						self.setStatus(f"🛠️ Inserted {newInstance.name}")
 					else:
 						print("Error: No current font.")
 
@@ -708,10 +726,13 @@ class InstanceMaker(mekkaObject):
 									break
 
 			self.SavePreferences()
+			self.setStatus(f"✅ Inserted {insertedCount} instance{'' if insertedCount == 1 else 's'}.")
 
 			if not self.pref("keepWindowOpen"):
 				self.w.close()
 		except Exception as e:
+			self.setStatus("❌ Error. Details in Macro Window.")
+			Glyphs.showMacroWindow()
 			print(e)
 			import traceback
 			print(traceback.format_exc())
@@ -820,7 +841,7 @@ def buildNameParticle(name, internalValue, externalValue):
 	return particle
 
 
-def insertParticlesIntoFont(font, particlesDict):
+def insertParticlesIntoFont(font, particlesDict, reportStatus=None):
 	"""
 	Insert axis particles into the font using GSNameParticle (Glyphs 4+).
 	particlesDict structure:
@@ -837,6 +858,7 @@ def insertParticlesIntoFont(font, particlesDict):
 	        },
 	    },
 	}
+	reportStatus is an optional function that takes a status line text.
 	"""
 	print("Report for Insert Instances (particles)\n")
 	print(f"\t📄 Font: {font.familyName}")
@@ -884,6 +906,8 @@ def insertParticlesIntoFont(font, particlesDict):
 
 		particles = axisData.get("particles", ())
 		print(f"\n\t↔️ Axis: {axisTag}")
+		if reportStatus:
+			reportStatus(f"🛠️ Axis {axisTag}: {len(particles)} particles")
 		if not particles:
 			print("\t\t⚠️ No particles defined, skipping.")
 			continue
@@ -966,7 +990,7 @@ class InstanceMakerV4(mekkaObject):
 				self.prefDict[f"{safeTag}_range"] = "min:max"
 
 		inset = 15
-		windowWidth = 390
+		windowWidth = 440
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 
 		self.w = vanilla.FloatingWindow(
@@ -1093,7 +1117,12 @@ class InstanceMakerV4(mekkaObject):
 		# Divider above button bar
 		self.w.dividerBottom = vanilla.HorizontalLine("auto")
 
-		# Reset at bottom-left, Insert at bottom-right
+		# status line, bottom left of the button row:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows what the script is doing: the axis it is working on, and the result.")
+
+		# Reset and Insert at bottom-right
 		self.w.resetButton = vanilla.Button("auto", "Reset", callback=self.resetAction)
 		self.w.resetButton.setToolTip("Reset all form fields to their defaults.")
 		self.w.insertButton = vanilla.Button("auto", "Insert", callback=self.insertAction)
@@ -1103,15 +1132,23 @@ class InstanceMakerV4(mekkaObject):
 		verticalChain += "-sectionGap-[dividerBottom(1)]-inset-[insertButton]-inset-|"
 		rules += [
 			"H:|-inset-[dividerBottom]-inset-|",
-			"H:|-inset-[resetButton(>=70)]-(>=gap)-[insertButton(>=70)]-inset-|",
+			"H:|-inset-[status]-gap-[resetButton(>=70)]-gap-[insertButton(>=70)]-inset-|",
 			verticalChain,
 			"V:[resetButton]-inset-|",
+			{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.insertButton, "attribute2": "centerY"},
 		]
 
 		# checkboxes stretch vertically by default; with everything hugging, the window
 		# ends up exactly as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
+
+		# the status line takes the leftover width, the buttons stay as wide as their titles need:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		for button in (self.w.resetButton, self.w.insertButton):
+			button.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			button.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# labels are right-aligned and share one width, so the fields line up:
 		for labelName in labelNames:
@@ -1166,6 +1203,7 @@ class InstanceMakerV4(mekkaObject):
 				getattr(self.w, f"{safeTag}_values").set(defaultNamesForAxis(tag))
 				getattr(self.w, f"{safeTag}_range").set("min:max")
 		self.SavePreferences()
+		self.setStatus("↩️ Reset to defaults.")
 
 	def _axisRange(self, axisInfo, thisFont):
 		"""Return (min, max) of an axis, i.e., the spread of the master coordinates on that axis."""
@@ -1265,13 +1303,22 @@ class InstanceMakerV4(mekkaObject):
 		thisFont = Glyphs.font
 		if not thisFont:
 			print("❌ Insert Instances: no font open.")
+			self.setStatus("⚠️ No font open.")
 			return
-		particlesDict = self.buildParticlesDict()
-		if particlesDict is None:
-			return
-		self.SavePreferences()
-		Glyphs.clearLog()
-		insertParticlesIntoFont(thisFont, particlesDict)
+		try:
+			self.setStatus("🛠️ Inserting particles…")
+			particlesDict = self.buildParticlesDict()
+			if particlesDict is None:
+				self.setStatus("⚠️ No font open.")
+				return
+			self.SavePreferences()
+			Glyphs.clearLog()
+			insertParticlesIntoFont(thisFont, particlesDict, reportStatus=self.setStatus)
+			particleCount = sum(len(axisData.get("particles", ())) for axisData in particlesDict["axes"].values())
+		except Exception:
+			self.setStatus("❌ Error. Details in Macro Window.")
+			Glyphs.showMacroWindow()
+			raise
 
 		# bring up Font Info → Exports so the user can see the new particles:
 		try:
@@ -1279,6 +1326,7 @@ class InstanceMakerV4(mekkaObject):
 		except Exception as e:
 			print(f"\n\t⚠️ Could not open Font Info → Exports: {e}")
 
+		self.setStatus(f"✅ Inserted {particleCount} particle{'' if particleCount == 1 else 's'}.")
 		Glyphs.showNotification("Insert Instances", "Done. Details in Macro Window.")
 
 

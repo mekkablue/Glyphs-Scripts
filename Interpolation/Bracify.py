@@ -5,7 +5,7 @@ Turn font masters into brace layers of certain glyphs. A.k.a. Sparsify.
 
 from copy import copy as copy
 import vanilla
-from AppKit import NSFont, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
+from AppKit import NSColor, NSFont, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
 from GlyphsApp import Glyphs, Message
 from mekkablue import mekkaObject, reportFontName, UpdateButton, SteppingEditText, integerFormatter, makeWindowResizable
 
@@ -69,9 +69,11 @@ def layerIsSuperfluous(layer, threshold=2):
 		restoreLayer(layer, originalLayer)
 
 
-def nonSuperfluousLayersInMaster(font, master, threshold):
+def nonSuperfluousLayersInMaster(font, master, threshold, statusCallback=None):
 	glyphNameList = []
 	for glyph in font.glyphs:
+		if statusCallback:
+			statusCallback(f"🔠 {glyph.name}")
 		layer = glyph.layers[master.id]
 		if layer.paths and not layerIsSuperfluous(layer, threshold):
 			glyphNameList.append(glyph.name)
@@ -153,7 +155,14 @@ class Bracify(mekkaObject):
 		self.w.openTabButton = vanilla.Button("auto", "Open Tab", callback=self.OpenTab)
 		self.w.openTabButton.setToolTip("Opens a new tab with the glyphs of the list.")
 
-		# Run Button:
+		# Status line and Run Button:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.setToolTip("Shows the glyph being processed, and the result when done.")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		# the status line takes the leftover width:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		self.w.runButton = vanilla.Button("auto", "Remove Master", callback=self.BracifyMain)
 		self.w.runButton.setToolTip("Adds brace layers to the listed glyphs and removes the master from the font.")
 		self.w.setDefaultButton(self.w.runButton)
@@ -182,7 +191,8 @@ class Bracify(mekkaObject):
 			"H:|-inset-[braceGlyphsText]-inset-|",
 			"H:|-inset-[braceGlyphs]-inset-|",
 			"H:|-inset-[guessButton(>=70)]-gap-[openTabButton(>=70)]-(>=gap)-[runButton(>=70)]-inset-|",
-			"V:|-inset-[masterToRemove]-row-[associateMaster]-row-[threshold]-section-[braceGlyphsText]-gap-[braceGlyphs(>=140)]-inset-[runButton]-inset-|",
+			"H:|-inset-[status]-inset-|",
+			"V:|-inset-[masterToRemove]-row-[associateMaster]-row-[threshold]-section-[braceGlyphsText]-gap-[braceGlyphs(>=140)]-gap-[status]-gap-[runButton]-inset-|",
 			"V:[guessButton]-inset-|",
 			"V:[openTabButton]-inset-|",
 			sameAttribute("centerY", "masterToRemoveText", "masterToRemove"),
@@ -245,12 +255,15 @@ class Bracify(mekkaObject):
 		masterIndex = self.prefInt("masterToRemove")
 		master = font.masters[masterIndex]
 		threshold = self.prefInt("threshold")
-		glyphNameList = nonSuperfluousLayersInMaster(font, master, threshold=threshold)
+		self.setStatus("🛠️ Guessing…")
+		glyphNameList = nonSuperfluousLayersInMaster(font, master, threshold=threshold, statusCallback=self.setStatus)
 		glyphNameText = ", ".join(glyphNameList)
 		self.w.braceGlyphs.set(glyphNameText)
 		self.SavePreferences()
+		self.setStatus(f"✅ Found {len(glyphNameList)} glyph{'' if len(glyphNameList) == 1 else 's'} that need a brace layer.")
 
 	def BracifyMain(self, sender=None):
+		self.setStatus("🛠️ Preparing…")
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -260,6 +273,7 @@ class Bracify(mekkaObject):
 
 			font = Glyphs.font  # frontmost font
 			if font is None:
+				self.setStatus("⚠️ No font open.")
 				Message(
 					title="No Font Open",
 					message="The script requires a font with at least three masters. Open a font and run the script again.",
@@ -268,6 +282,7 @@ class Bracify(mekkaObject):
 				return
 
 			if len(font.masters) < 3:
+				self.setStatus("⚠️ Needs at least three masters.")
 				Message(
 					title="Not Enough Masters",
 					message="This script does not make sense for fonts with less than three masters.",
@@ -290,6 +305,7 @@ class Bracify(mekkaObject):
 
 			for glyphName in glyphNameList:
 				glyphName = glyphName.strip()
+				self.setStatus(f"🔠 {glyphName}")
 				glyph = font.glyphs[glyphName]
 				if not glyph:
 					print(f"⚠️ No glyph with name ‘{glyphName}’, skipping.")
@@ -309,12 +325,15 @@ class Bracify(mekkaObject):
 				font.currentTab.redraw()
 				font.currentTab.reflow()
 			print("✅ Done.")
+			self.setStatus(f"✅ Added {len(glyphNameList)} brace layer{'' if len(glyphNameList) == 1 else 's'}, removed {masterName}.")
+			Glyphs.showNotification("Bracify", f"Removed master {masterName}. Details in Macro Window.")
 
 			self.w.close()  # delete if you want window to stay open
 
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
+			self.setStatus("❌ " + self.w.status.get())
 			print(f"Bracify Error: {e}")
 			import traceback
 			print(traceback.format_exc())
