@@ -10,7 +10,16 @@ The ‘other’ handle used for the G2 ratio comes from the medial reference gly
 
 from math import sqrt
 import vanilla
-from AppKit import NSFont, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
+from AppKit import (
+	NSColor,
+	NSFont,
+	NSLayoutConstraintOrientationHorizontal,
+	NSLayoutConstraintOrientationVertical,
+	NSLayoutPriorityDefaultHigh,
+	NSLayoutPriorityDefaultLow,
+	NSLayoutPriorityRequired,
+	NSLayoutPriorityWindowSizeStayPut,
+)
 from Foundation import NSPoint
 from GlyphsApp import Glyphs, OFFCURVE, Message
 from mekkablue import mekkaObject, UpdateButton, fontFileName, makeWindowResizable
@@ -333,7 +342,7 @@ class PositionalHarmonize(mekkaObject):
 	}
 
 	def __init__(self):
-		windowWidth = 360
+		windowWidth = 400
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),
@@ -358,6 +367,15 @@ class PositionalHarmonize(mekkaObject):
 		self.w.runButton.setToolTip("Harmonizes the connection handles of the selected glyphs with the reference glyph.")
 		self.w.setDefaultButton(self.w.runButton)
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Reports what the script is doing: the glyph it is working on, and a summary when it is done.")
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		# checkboxes and square buttons stretch vertically by default; with everything
 		# hugging, the window ends up exactly as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
@@ -372,10 +390,11 @@ class PositionalHarmonize(mekkaObject):
 			[
 				"H:|-inset-[descriptionText]-inset-|",
 				"H:|-inset-[referenceText]-gap-[referenceGlyphName(>=140)]-gap-[updateButton]-inset-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
 				"V:|-inset-[descriptionText]-row-[referenceGlyphName]-inset-[runButton]-inset-|",
 				{"view1": self.w.referenceText, "attribute1": "centerY", "view2": self.w.referenceGlyphName, "attribute2": "centerY"},
 				{"view1": self.w.updateButton, "attribute1": "centerY", "view2": self.w.referenceGlyphName, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "gap": 8, "row": 10},
 		)
@@ -407,12 +426,14 @@ class PositionalHarmonize(mekkaObject):
 		return glyphNames
 
 	def PositionalHarmonizeMain(self, sender=None):
+		thisGlyph = None
 		try:
 			Glyphs.clearLog()
 			self.SavePreferences()
 
 			thisFont = Glyphs.font
 			if not thisFont:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
 
@@ -422,10 +443,16 @@ class PositionalHarmonize(mekkaObject):
 			fileName = fontFileName(thisFont)
 			print(f"📄 {fileName}\n")
 
+			layerCount = len(thisFont.selectedLayers)
+			if layerCount == 0:
+				self.setStatus("⚠️ No glyphs selected.")
+				return
+			self.setStatus("🛠️ Harmonizing %i glyph%s…" % (layerCount, "" if layerCount == 1 else "s"))
 			thisFont.disableUpdateInterface()
 			try:
 				for layer in thisFont.selectedLayers:
 					thisGlyph = layer.parent
+					self.setStatus("🔠 %s" % thisGlyph.name)
 					thisGlyph.beginUndo()
 					positionalHarmonize(layer, harmonizeWith=referenceGlyphName)
 					thisGlyph.endUndo()
@@ -435,10 +462,12 @@ class PositionalHarmonize(mekkaObject):
 					thisFont.currentTab.redraw()
 					thisFont.currentTab.reflow()
 
+			self.setStatus("✅ Harmonized %i glyph%s." % (layerCount, "" if layerCount == 1 else "s"))
 			print("\n✅ Done.")
 			Glyphs.showNotification("Positional Harmonize", "Done. Details in Macro Window.")
 
 		except Exception as e:
+			self.setStatus("❌ Error at %s. See Macro Window." % (thisGlyph.name if thisGlyph else "start"))
 			Glyphs.showMacroWindow()
 			print("\n⚠️ Error in Positional Harmonize\n")
 			import traceback

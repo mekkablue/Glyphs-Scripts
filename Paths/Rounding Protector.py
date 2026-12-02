@@ -9,6 +9,7 @@ import vanilla
 from mekkablue import mekkaObject, layerGroupsOf, makeWindowResizable
 from GlyphsApp import Glyphs, GSNode, Message
 from AppKit import (
+	NSColor,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
 	NSLayoutPriorityDefaultHigh,
@@ -279,7 +280,7 @@ class RoundingProtector(mekkaObject):
 	}
 
 	def __init__(self):
-		windowWidth = 360
+		windowWidth = 400
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),
@@ -327,6 +328,13 @@ class RoundingProtector(mekkaObject):
 		self.w.syncButton.setToolTip("Makes the protection in all layers compatible with the source master identical to the source master.")
 		self.w.setDefaultButton(self.w.syncButton)
 
+		# status line: the buttons sit in a grid in the form, so it is the last line of the form
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Reports what the script is doing: the glyph it is working on, and a summary when it is done.")
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		# the description wraps, so it takes the width it is given
 		self.w.descriptionText.getNSTextField().setContentCompressionResistancePriority_forOrientation_(
 			NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal
@@ -347,9 +355,10 @@ class RoundingProtector(mekkaObject):
 				"H:|-inset-[scopeLabel]-gap-[scope]-inset-|",
 				"H:|-inset-[overwriteNames]-(>=inset)-|",
 				"H:|-inset-[syncAfter]-(>=inset)-|",
+				"H:|-inset-[status]-inset-|",
 				"H:|-inset-[protectSelectedButton]-gap-[unprotectSelectedButton(==protectSelectedButton)]-inset-|",
 				"H:|-inset-[protectOverlapsButton]-gap-[syncButton(==protectOverlapsButton)]-inset-|",
-				"V:|-gap-[descriptionText(42)]-row-[master]-row-[scope]-row-[overwriteNames]-row-[syncAfter]-inset-[protectSelectedButton]-row-[protectOverlapsButton]-inset-|",
+				"V:|-gap-[descriptionText(42)]-row-[master]-row-[scope]-row-[overwriteNames]-row-[syncAfter]-inset-[protectSelectedButton]-row-[protectOverlapsButton]-inset-[status]-inset-|",
 				{"view1": self.w.masterLabel, "attribute1": "centerY", "view2": self.w.master, "attribute2": "centerY"},
 				{"view1": self.w.scopeLabel, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
 				{"view1": self.w.scopeLabel, "attribute1": "width", "view2": self.w.masterLabel, "attribute2": "width"},
@@ -393,17 +402,26 @@ class RoundingProtector(mekkaObject):
 				glyphs.append(glyph)
 		return glyphs
 
-	def finish(self, font, title, summary):
+	def reportItem(self, itemName):
+		"""Shows the glyph being worked on, and remembers it for the error report."""
+		self.lastItem = itemName
+		self.setStatus("🔠 %s" % itemName)
+
+	def finish(self, font, title, summary, warning=False):
+		self.setStatus("%s %s" % ("⚠️" if warning else "✅", summary))
 		print("\n%s" % summary)
 		Glyphs.showNotification("Rounding Protector: %s" % title, "%s Details in Macro Window." % summary)
 
 	def runSafely(self, action):
+		self.lastItem = None
 		try:
 			Glyphs.clearLog()
 			self.SavePreferences()
 			font = self.currentFont()
 			if font is None:
+				self.setStatus("⚠️ No font open.")
 				return
+			self.setStatus("🛠️ Working…")
 			print("Rounding Protector Report for %s" % font.familyName)
 			if font.filepath:
 				print(font.filepath)
@@ -414,6 +432,7 @@ class RoundingProtector(mekkaObject):
 			finally:
 				font.enableUpdateInterface()
 		except Exception as e:
+			self.setStatus("❌ Error at %s. See Macro Window." % (self.lastItem or "start"))
 			Glyphs.showMacroWindow()
 			print("Rounding Protector Error: %s" % e)
 			import traceback
@@ -428,6 +447,7 @@ class RoundingProtector(mekkaObject):
 			sync = self.prefBool("syncAfter")
 			nodeCount, keptCount = 0, 0
 			for layer in font.selectedLayers:
+				self.reportItem(layer.parent.name)
 				nodes = [node for node in layer.selection if isinstance(node, GSNode) and node.type != OFFCURVE]
 				for node in nodes:
 					if setProtection(node, protect, overwrite):
@@ -442,7 +462,12 @@ class RoundingProtector(mekkaObject):
 				print("⚠️ %i node%s with another name left alone." % (keptCount, "" if keptCount == 1 else "s"))
 			if nodeCount == 0 and keptCount == 0:
 				print("⚠️ No on-curve nodes selected.")
-			self.finish(font, "Done", "%s %i selected node%s." % ("Protected" if protect else "Unprotected", nodeCount, "" if nodeCount == 1 else "s"))
+			self.finish(
+				font,
+				"Done",
+				"%s %i selected node%s." % ("Protected" if protect else "Unprotected", nodeCount, "" if nodeCount == 1 else "s"),
+				warning=(nodeCount == 0),
+			)
 
 		self.runSafely(action)
 
@@ -463,6 +488,7 @@ class RoundingProtector(mekkaObject):
 			print("Source master: %s, %i glyph%s\n" % (master.name, len(glyphs), "" if len(glyphs) == 1 else "s"))
 			nodeCount, keptCount = 0, 0
 			for glyph in glyphs:
+				self.reportItem(glyph.name)
 				layer = glyph.layers[master.id]
 				if len(layer.paths) < 1:
 					continue
@@ -490,6 +516,7 @@ class RoundingProtector(mekkaObject):
 			glyphs = self.glyphsInScope(font)
 			print("Source master: %s, %i glyph%s\n" % (master.name, len(glyphs), "" if len(glyphs) == 1 else "s"))
 			for glyph in glyphs:
+				self.reportItem(glyph.name)
 				layer = glyph.layers[master.id]
 				if len(layer.paths) < 1:
 					continue
