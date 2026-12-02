@@ -5,7 +5,7 @@ Converts old expert 8-bit encodings into Glyphs nice names.
 
 import codecs
 import vanilla
-from AppKit import NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultLow, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultLow, NSLayoutPriorityWindowSizeStayPut
 from GlyphsApp import Glyphs, GSComponent, Message, GetSaveFile, GetOpenFile
 from mekkablue import mekkaObject, getLegibleFont, newGlyphWithName, fontFileName, makeWindowResizable
 
@@ -405,6 +405,10 @@ class EncodingConverter(mekkaObject):
 		# textView.textContainer().setWidthTracksTextView_(0)
 		# textView.textContainer().setContainerSize_(textSize)
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows which glyph is being renamed or built, and how many glyphs were renamed and built.")
+
 		# Buttons:
 		self.w.openButton = vanilla.Button("auto", "Open Text…", callback=self.importEncoding)
 		self.w.openButton.setToolTip("Loads the conversion text from a text file.")
@@ -421,12 +425,17 @@ class EncodingConverter(mekkaObject):
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 		self.w.recipe.getNSScrollView().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationVertical)
 
+		# the status line takes the leftover width and truncates instead of widening the window:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		self.w.addAutoPosSizeRules(
 			[
 				"H:|-inset-[descriptionText]-inset-|",
 				"H:|-inset-[recipe]-inset-|",
+				"H:|-inset-[status]-inset-|",
 				"H:|-inset-[openButton(>=70)]-gap-[saveButton(>=70)]-gap-[resetButton(>=70)]-(>=gap)-[runButton(>=70)]-inset-|",
-				"V:|-inset-[descriptionText]-row-[recipe(>=150)]-inset-[runButton]-inset-|",
+				"V:|-inset-[descriptionText]-row-[recipe(>=150)]-inset-[status]-row-[runButton]-inset-|",
 				"V:[openButton]-inset-|",
 				"V:[saveButton]-inset-|",
 				"V:[resetButton]-inset-|",
@@ -450,6 +459,7 @@ class EncodingConverter(mekkaObject):
 		if filePath:
 			fileContent = self.pref("recipe")
 			saveFileInLocation(content=fileContent, filePath=filePath)
+			self.setStatus("✅ Saved conversion text.")
 
 	def importEncoding(self, sender=None):
 		filePath = GetOpenFile(message="Open Renaming Scheme", allowsMultipleSelection=False, filetypes=["txt"])
@@ -458,12 +468,15 @@ class EncodingConverter(mekkaObject):
 			if fileContent:
 				self.setPref("recipe", fileContent)
 				self.LoadPreferences()
+				self.setStatus("✅ Loaded conversion text.")
 			else:
+				self.setStatus("⚠️ File could not be read.")
 				Message(title="File Error", message="File could not be read. Perhaps empty?", OKButton=None)
 
 	def resetEncoding(self, sender=None):
 		self.setPref("recipe", AXtDefault.strip())
 		self.LoadPreferences()
+		self.setStatus("↩️ Conversion text reset.")
 
 	def freeGlyphName(self, glyphName, glyphNameList):
 		"""
@@ -513,6 +526,7 @@ class EncodingConverter(mekkaObject):
 	def convertEncoding(self, thisFont, nameChangeString):
 		countRenames = 0
 		countRecipes = 0
+		self.lastItem = ""
 
 		# parse lines of nameChangeString:
 		for line in nameChangeString.splitlines():
@@ -523,12 +537,16 @@ class EncodingConverter(mekkaObject):
 				nameList = line.split("->")
 				sourceName = nameList[0].strip()
 				targetName = nameList[1].strip()
+				self.lastItem = sourceName
+				self.setStatus(f"🔠 {sourceName} → {targetName}")
 				if sourceName != targetName:
 					countRenames += self.glyphRename(sourceName, targetName, thisFont)
 
 			# GLYPH RECIPE:
 			elif "=" in line and " " not in line:
 				sourceRecipe, targetGlyph = line.strip().split("=")
+				self.lastItem = targetGlyph
+				self.setStatus(f"🔠 {targetGlyph}")
 				if not self.isValidGlyphName(targetGlyph):
 					print("⚠️ invalid glyph name: %s. Skipping." % targetGlyph)
 					continue
@@ -564,6 +582,7 @@ class EncodingConverter(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 			else:
 				print("Encoding Converter Report for %s" % thisFont.familyName)
@@ -571,6 +590,7 @@ class EncodingConverter(mekkaObject):
 				print(f"📄 {fileName}")
 				print()
 
+				self.setStatus("🛠️ Converting…")
 				thisFont.disableUpdateInterface()
 				try:
 					thisFont.setDisablesNiceNames_(1)
@@ -591,7 +611,7 @@ class EncodingConverter(mekkaObject):
 						thisFont.currentTab.redraw()
 						thisFont.currentTab.reflow()
 
-				self.w.close()  # delete if you want window to stay open
+				self.setStatus(f"✅ Renamed {countRenames} glyph{'' if countRenames == 1 else 's'}, built {countRecipes} recipe{'' if countRecipes == 1 else 's'}.")
 
 				# Final report:
 				Glyphs.showNotification(
@@ -606,6 +626,7 @@ class EncodingConverter(mekkaObject):
 				print("\n✅ Done.")
 
 		except Exception as e:
+			self.setStatus(f"❌ Error at 🔠 {getattr(self, 'lastItem', '')}")
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print("Encoding Converter Error: %s" % e)
