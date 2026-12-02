@@ -1,17 +1,22 @@
 # MenuTitle: Snap Anchors to Nearest Metric
 __doc__ = """
-Moves specified anchors to the nearest metric (e.g. x-height, ascender, etc.), within a specified threshold.
+Moves specified anchors to the nearest metric (e.g. x-height, ascender, etc.), within a specified threshold. Works on the selected glyphs, all glyphs of the frontmost font, or all glyphs of all open fonts (see Scope).
 """
 
 import vanilla
 from Foundation import NSPoint
 from AppKit import (
 	NSAffineTransform,
+	NSColor,
+	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
+	NSLayoutPriorityDefaultHigh,
+	NSLayoutPriorityDefaultLow,
+	NSLayoutPriorityRequired,
 	NSLayoutPriorityWindowSizeStayPut,
 )
 from GlyphsApp import Glyphs, Message, addPoints
-from mekkablue import mekkaObject, match, UpdateButton, reportFontName, SteppingEditText, integerFormatter, makeWindowResizable
+from mekkablue import mekkaObject, match, UpdateButton, fontFileName, SteppingEditText, integerFormatter, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 from mekkablue.geometry import italicize
 
 
@@ -33,13 +38,13 @@ class SnapAnchorsToNearestMetric(mekkaObject):
 		"threshold": 30,
 		"respectItalic": True,
 		"focusOnMarkAnchorsInMarks": True,
-		"allFonts": False,
+		"scope": 1,
 		"verbose": False,
 	}
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 330
+		windowWidth = 400
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
@@ -69,15 +74,34 @@ class SnapAnchorsToNearestMetric(mekkaObject):
 		self.w.respectItalic.setToolTip("If off, anchors move strictly vertically.")
 		self.w.focusOnMarkAnchorsInMarks = vanilla.CheckBox("auto", "In marks, ignore non-underscore anchors", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.focusOnMarkAnchorsInMarks.setToolTip("Will look only for _xxx anchors in marks (i.e., with an underscore), and ignore those not starting with an underscore.")
-		self.w.allFonts = vanilla.CheckBox("auto", "Apply to ⚠️ ALL fonts", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.allFonts.setToolTip("Process all open fonts, not only the frontmost.")
+		tooltipText = "Which glyphs to process: the glyphs currently selected in the frontmost font, all glyphs of the frontmost font, or all glyphs of all open fonts."
+		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle="small", selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=False, warn=(2, )), callback=self.SavePreferences, sizeStyle="small")
+		self.w.textScope.setToolTip(tooltipText)
+		self.w.scope.setToolTip(tooltipText)
 		self.w.verbose = vanilla.CheckBox("auto", "Verbose reporting", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.verbose.setToolTip("Report details in the Macro Window.")
+
+		# Status line:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.setToolTip("Shows the progress and the result of the run.")
+		nsStatus = self.w.status.getNSTextField()
+		nsStatus.setTextColor_(NSColor.tertiaryLabelColor())
+		nsStatus.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsStatus.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Snap", callback=self.SnapAnchorsToNearestMetricMain)
 		self.w.runButton.setToolTip("Snap the anchors to the nearest metric line.")
 		self.w.setDefaultButton(self.w.runButton)
+		nsRunButton = self.w.runButton.getNSButton()
+		nsRunButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		nsRunButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
+		# the label hugs its text, so the popup takes the leftover width:
+		nsScopeLabel = self.w.textScope.getNSTextField()
+		nsScopeLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		nsScopeLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# checkboxes stretch vertically by default; hug so the window is as tall as its content
 		for view in self.w.getNSWindow().contentView().subviews():
@@ -91,12 +115,14 @@ class SnapAnchorsToNearestMetric(mekkaObject):
 				"H:|-inset-[thresholdText]-gap-[threshold(50)]-(>=inset)-|",
 				"H:|-inset-[respectItalic]-(>=inset)-|",
 				"H:|-inset-[focusOnMarkAnchorsInMarks]-(>=inset)-|",
-				"H:|-inset-[allFonts]-gap-[verbose]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
-				"V:|-gap-[descriptionText]-row-[anchorNames]-row-[anchorNamesDescription]-row-[threshold]-row-[respectItalic]-checkRow-[focusOnMarkAnchorsInMarks]-checkRow-[allFonts]-inset-[runButton]-inset-|",
+				"H:|-inset-[textScope]-gap-[scope]-inset-|",
+				"H:|-inset-[verbose]-(>=inset)-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
+				"V:|-gap-[descriptionText]-row-[anchorNames]-row-[anchorNamesDescription]-row-[threshold]-row-[respectItalic]-checkRow-[focusOnMarkAnchorsInMarks]-row-[scope]-row-[verbose]-inset-[runButton]-inset-|",
 				{"view1": self.w.anchorNamesUpdate, "attribute1": "centerY", "view2": self.w.anchorNames, "attribute2": "centerY"},
 				{"view1": self.w.thresholdText, "attribute1": "centerY", "view2": self.w.threshold, "attribute2": "centerY"},
-				{"view1": self.w.verbose, "attribute1": "centerY", "view2": self.w.allFonts, "attribute2": "centerY"},
+				{"view1": self.w.textScope, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			],
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5},
 		)
@@ -122,10 +148,8 @@ class SnapAnchorsToNearestMetric(mekkaObject):
 						anchors.append(a.name)
 		return sorted(anchors)
 
-
 	def updateUI(self, sender=None):
 		self.w.anchorNames.setItems(self.allAnchorNamesInFrontmostFont())
-
 
 	def moveAnchorsToNearestMetricsOnLayer(self, layer, anchorNames=("_top", "_bottom", "top", "bottom"), respectItalic=True, threshold=30, verbose=False, underscoreOnlyInMarks=True):
 		didMove = False
@@ -178,7 +202,6 @@ class SnapAnchorsToNearestMetric(mekkaObject):
 
 		return didMove, reports, beyondThreshold
 
-
 	def SnapAnchorsToNearestMetricMain(self, sender=None):
 		try:
 			# clear macro window log:
@@ -187,15 +210,12 @@ class SnapAnchorsToNearestMetric(mekkaObject):
 			# update settings to the latest user input:
 			self.SavePreferences()
 
-			if Glyphs.font is None:
+			allFonts, allGlyphs, _ = scopeFlags(self.prefInt("scope"))
+			theseFonts = fontsInScope(allFonts)
+			if not theseFonts:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
-
-			allFonts = self.prefBool("allFonts")
-			if allFonts:
-				theseFonts = Glyphs.fonts
-			else:
-				theseFonts = (Glyphs.font, )
 
 			# read prefs:
 			threshold = self.prefInt("threshold")
@@ -204,19 +224,18 @@ class SnapAnchorsToNearestMetric(mekkaObject):
 			anchorNamesList = sorted(set([a.strip() for a in self.pref("anchorNames").strip().split(",")]))
 			focusOnMarkAnchorsInMarks = self.prefBool("focusOnMarkAnchorsInMarks")
 
+			self.setStatus("🛠️ Processing…")
+			print("Snap Anchors to Nearest Metric Report\n")
+			glyphCount = 0
+			snappedCount = 0
 			for thisFont in theseFonts:
-				reportName = reportFontName(thisFont)
-				print(f"Snap Anchors to Nearest Metric Report for {reportName}")
-				print()
-
-				if thisFont.filepath:
-					fontName = thisFont.filepath.lastPathComponent().stringByDeletingLastDotSuffix()
-				else:
-					fontName = thisFont.familyName
-				print(f"Moving Anchors in {fontName}:\n")
+				print(f"📄 {fontFileName(thisFont)}")
+				print("Moving Anchors:\n")
 				tabText = ""
 				glyphsBeyondThreshold = []
-				for g in thisFont.glyphs:
+				for g in glyphsInScope(thisFont, allGlyphs):
+					self.setStatus(f"🔠 {g.name}")
+					glyphCount += 1
 					movedAnchorsInGlyph = False
 					glyphReports = []
 					beyondThreshold = False
@@ -240,6 +259,7 @@ class SnapAnchorsToNearestMetric(mekkaObject):
 
 					if movedAnchorsInGlyph:
 						tabText += f"/{g.name}"
+						snappedCount += 1
 
 					if beyondThreshold:
 						glyphsBeyondThreshold.append(g.name)
@@ -249,14 +269,23 @@ class SnapAnchorsToNearestMetric(mekkaObject):
 						tabText += f"\n\nBeyond threshold:\n/{'/'.join(glyphsBeyondThreshold)}"
 					thisFont.newTab(f"Snapped anchors:\n{tabText}")
 
-			print("\n✅ Done.")
-			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
-				thisFont.currentTab.redraw()
-				thisFont.currentTab.reflow()
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
+
+			if glyphCount == 0:
+				self.setStatus("⚠️ No glyphs in scope. Select glyphs or change the scope.")
+				print("\n⚠️ No glyphs in scope.")
+			else:
+				summary = f"Snapped anchors in {snappedCount} of {glyphCount} glyph{'' if glyphCount == 1 else 's'}."
+				self.setStatus(f"✅ {summary}")
+				print(f"\n✅ {summary}")
+				Glyphs.showNotification("Snap Anchors to Nearest Metric", f"{summary} Details in Macro Window.")
 
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
+			self.setStatus("❌ Error, see Macro Window.")
 			print(f"Snap Anchors to Nearest Metric Error: {e}")
 			import traceback
 			print(traceback.format_exc())
