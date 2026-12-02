@@ -5,7 +5,7 @@ Instead of the tutorial’s @Voc/@Con split, glyphs are grouped by how many alte
 """
 
 import vanilla
-from AppKit import NSTextAlignmentRight, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSTextAlignmentRight, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 from GlyphsApp import Glyphs, Message
 from mekkablue import mekkaObject, UpdateButton, reportFontName, createOTFeature, createOTClass, makeWindowResizable
 
@@ -82,10 +82,20 @@ class ContextualCycler(mekkaObject):
 		self.w.separateFeatureEntry = vanilla.CheckBox("auto", "Separate feature entry (i.e. do not reuse existing feature)", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.separateFeatureEntry.setToolTip("If enabled and the target feature already exists in Font Info → Features, creates a new entry with the same tag rather than appending the code to an existing feature entry.")
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows what the script is doing, and how many classes it built.")
+
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Build", callback=self.ContextualCyclerMain)
 		self.w.runButton.setToolTip("Builds the cycling contextual alternates code in the target feature.")
 		self.w.setDefaultButton(self.w.runButton)
+
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# checkboxes stretch vertically by default; with everything hugging, the window
 		# ends up exactly as tall as the content
@@ -114,8 +124,9 @@ class ContextualCycler(mekkaObject):
 				"H:|-inset-[targetFeatureText]-gap-[targetFeature]-gap-[targetFeatureUpdate(18)]-inset-|",
 				"H:|-inset-[maxInterveningText]-gap-[maxIntervening]-(>=inset)-|",
 				"H:|-inset-[separateFeatureEntry]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
 				"V:|-inset-[descriptionText(28)]-headlineGap-[suffixes]-row-[targetFeature]-row-[maxIntervening]-row-[separateFeatureEntry]-inset-[runButton]-inset-|",
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				# one baseline per row:
 				{"view1": self.w.suffixesText, "attribute1": "centerY", "view2": self.w.suffixes, "attribute2": "centerY"},
 				{"view1": self.w.suffixesUpdate, "attribute1": "centerY", "view2": self.w.suffixes, "attribute2": "centerY"},
@@ -284,6 +295,7 @@ class ContextualCycler(mekkaObject):
 		return featureCode.strip()
 
 	def ContextualCyclerMain(self, sender=None):
+		lastItem = ""
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -293,6 +305,7 @@ class ContextualCycler(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(
 					title="No Font Open",
 					message="The script requires a font. Open a font and run the script again.",
@@ -301,6 +314,7 @@ class ContextualCycler(mekkaObject):
 				return
 
 			print("Contextual Cycler Report for %s\n" % reportFontName(thisFont))
+			self.setStatus("🛠️ Collecting numbered alternates…")
 
 			# read and sanitize user settings:
 			targetFeature = self.pref("targetFeature").strip()
@@ -321,6 +335,7 @@ class ContextualCycler(mekkaObject):
 			# collect base glyphs and their alternates:
 			groups, usedNames = self.cycleSequences(thisFont, stems)
 			if not groups:
+				self.setStatus("⚠️ No glyphs with numbered alternates found.")
 				Message(
 					title="Nothing to Cycle",
 					message="Could not find any glyphs with numbered alternates for the suffixes: %s. Check your suffixes and try again." % ", ".join(stems),
@@ -330,6 +345,8 @@ class ContextualCycler(mekkaObject):
 				return
 
 			for count in sorted(groups):
+				lastItem = "@%s" % numberWord(count)
+				self.setStatus("🔠 %s" % lastItem)
 				print("🔠 %s: %i glyph%s with %i alternate%s." % (
 					numberWord(count),
 					len(groups[count]),
@@ -340,11 +357,14 @@ class ContextualCycler(mekkaObject):
 			print()
 
 			# build classes:
+			self.setStatus("🛠️ Building classes…")
 			classCount, etcExists = self.buildClasses(thisFont, groups, usedNames)
 
 			# build cycling feature code:
 			maxIntervening = self.prefInt("maxIntervening")
 			featureCode = self.buildFeatureCode(groups, etcExists, maxIntervening)
+			lastItem = targetFeature
+			self.setStatus("🔠 %s" % targetFeature)
 			print()
 			print("\t%s" % createOTFeature(
 				featureName=targetFeature,
@@ -355,7 +375,7 @@ class ContextualCycler(mekkaObject):
 			))
 
 			# createOTFeature() has recompiled the features, so the changes take effect
-			self.w.close()
+			self.setStatus("✅ Built cycling code in ‘%s’, %i classes." % (targetFeature, classCount))
 
 			# show the result in Font Info > Features:
 			thisFont.parent.windowController().showFontInfoWindowWithTabSelected_(3)
@@ -371,6 +391,7 @@ class ContextualCycler(mekkaObject):
 			print("\nDone.")
 
 		except Exception as e:
+			self.setStatus("❌ Error at 🔠 %s" % lastItem if lastItem else "❌ Error.")
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print("Contextual Cycler Error: %s" % e)
