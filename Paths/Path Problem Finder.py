@@ -7,13 +7,13 @@ import math
 from timeit import default_timer as timer
 
 import vanilla
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSTextAlignmentRight, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 from Foundation import NSPoint
 from GlyphsApp import Glyphs, GSPath, GSShapeTypePath, GSLINE, GSCURVE, CURVE, GSOFFCURVE, QCURVE, Message, distance
 import importlib
 import mekkablue
 importlib.reload(mekkablue)
-from mekkablue import mekkaObject, newLineControlLayer, reportTimeInNaturalLanguage, SteppingEditText, decimalFormatter, makeWindowResizable
+from mekkablue import mekkaObject, newLineControlLayer, reportTimeInNaturalLanguage, SteppingEditText, decimalFormatter, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 
 
 canHaveOpenOutlines = (
@@ -504,8 +504,7 @@ class PathProblemFinder(mekkaObject):
 		"decimalCoordinates": 0,
 		"greenDiscontinuity": 0,
 		"greenDiscontinuityTolerance": 11,
-		"includeAllGlyphs": 1,
-		"includeAllFonts": 0,
+		"scope": 1,
 		"includeNonExporting": 0,
 		"reuseTab": 1,
 		"verbose": 0,
@@ -628,15 +627,16 @@ class PathProblemFinder(mekkaObject):
 		self.w.line = vanilla.HorizontalLine("auto")
 
 		# Script Options:
-		self.w.includeAllGlyphs = vanilla.CheckBox("auto", "Check ALL glyphs", value=True, callback=self.SavePreferences, sizeStyle='small')
-		self.w.includeAllGlyphs.setToolTip("If enabled, will ignore your current (glyph) selection, and simply go through the complete font. Recommended. May still ignore non-exporting glyphs or explicitly excluded glyph names, see following options.")
-		self.w.includeAllFonts = vanilla.CheckBox("auto", "⚠️ in ALL fonts", value=True, callback=self.SavePreferences, sizeStyle='small')
-		self.w.includeAllFonts.setToolTip("If enabled, will go through ALL open fonts. Attention: can take quite some time.")
+		tooltipText = "Which glyphs to check: the glyphs currently selected in the frontmost font, all glyphs of the frontmost font (recommended), or all glyphs of all open fonts (can take quite some time). Non-exporting and excluded glyphs can be skipped when checking all glyphs, see following options."
+		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle='small', selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=False, warn=(2, )), callback=self.SavePreferences, sizeStyle='small')
+		self.w.textScope.setToolTip(tooltipText)
+		self.w.scope.setToolTip(tooltipText)
 
 		self.w.includeNonExporting = vanilla.CheckBox("auto", "Include non-exporting glyphs", value=True, callback=self.SavePreferences, sizeStyle='small')
-		self.w.includeNonExporting.setToolTip("If disabled, will ignore glyphs that are set to not export.")
+		self.w.includeNonExporting.setToolTip("If disabled, will ignore glyphs that are set to not export. Only applies to the ‘all glyphs’ scopes.")
 
-		tooltipText = "Glyphs containing any of these (comma-separated) name particles will be skipped."
+		tooltipText = "Glyphs containing any of these (comma-separated) name particles will be skipped. Only applies to the ‘all glyphs’ scopes."
 		self.w.excludeText = vanilla.TextBox("auto", "Exclude glyphs", sizeStyle="small", selectable=True)
 		self.w.excludeText.setToolTip(tooltipText)
 		self.w.exclude = vanilla.EditText("auto", "notdef, apple, .ornm", callback=self.SavePreferences, sizeStyle="small")
@@ -654,7 +654,7 @@ class PathProblemFinder(mekkaObject):
 
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Report", callback=self.PathProblemFinderMain)
-		self.w.runButton.setToolTip("Run the selected checks and open a new tab with all affected layers.")
+		self.w.runButton.setToolTip("Run the selected checks on the glyphs in the scope and open a new tab with all affected layers.")
 		self.w.setDefaultButton(self.w.runButton)
 
 		# checkboxes and square buttons stretch vertically by default; with everything hugging,
@@ -665,18 +665,20 @@ class PathProblemFinder(mekkaObject):
 		# checkboxes hug their titles, the label behind exclude hugs its text:
 		firstColumnNames = (
 			"zeroHandles", "offcurveAsStartPoint", "shortHandles", "angledHandles", "shallowCurveBBox", "shallowCurve", "shortSegment", "greenDiscontinuity",
-			"almostOrthogonalLines", "badOutlineOrder", "openPaths", "strayPoints", "quadraticCurves", "includeAllGlyphs", "reuseTab"
+			"almostOrthogonalLines", "badOutlineOrder", "openPaths", "strayPoints", "quadraticCurves", "reuseTab"
 		)
 		secondColumnNames = (
-			"outwardHandles", "cuspingHandles", "badPathDirections", "emptyPaths", "twoPointOutlines", "decimalCoordinates", "includeAllFonts", "verbose"
+			"outwardHandles", "cuspingHandles", "badPathDirections", "emptyPaths", "twoPointOutlines", "decimalCoordinates", "verbose"
 		)
 		for checkBoxName in firstColumnNames + secondColumnNames + ("largeHandles", "includeNonExporting"):
 			nsButton = getattr(self.w, checkBoxName).getNSButton()
 			nsButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
 			nsButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
-		nsLabel = self.w.excludeText.getNSTextField()
-		nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
-		nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+		for label in (self.w.excludeText, self.w.textScope):
+			nsLabel = label.getNSTextField()
+			nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+		self.w.textScope.getNSTextField().setAlignment_(NSTextAlignmentRight)
 
 		# all checkboxes of the first column share one width, so the second column and the fields line up:
 		columnRules = [
@@ -709,7 +711,6 @@ class PathProblemFinder(mekkaObject):
 				("openPaths", "emptyPaths"),
 				("strayPoints", "twoPointOutlines"),
 				("quadraticCurves", "decimalCoordinates"),
-				("includeAllGlyphs", "includeAllFonts"),
 				("reuseTab", "verbose"),
 			)
 		]
@@ -734,9 +735,9 @@ class PathProblemFinder(mekkaObject):
 				"H:|-inset-[quadraticCurves]-gap-[decimalCoordinates]-(>=inset)-|",
 				"H:|-inset-[checkCheckBoxes]-gap-[checkALL(>=50)]-gap-[checkNONE(>=50)]-gap-[checkDEFAULT(>=70)]-(>=inset)-|",
 				"H:|-inset-[line]-inset-|",
-				"H:|-inset-[includeAllGlyphs]-gap-[includeAllFonts]-(>=inset)-|",
-				"H:|-inset-[includeNonExporting]-(>=inset)-|",
-				"H:|-inset-[excludeText]-gap-[exclude]-inset-|",
+				"H:|-inset-[textScope]-gap-[scope]-inset-|",
+				"H:[includeNonExporting]-(>=inset)-|",
+				"H:[excludeText]-gap-[exclude]-inset-|",
 				"H:|-inset-[reuseTab]-gap-[verbose]-(>=inset)-|",
 				"H:|-inset-[progress]-inset-|",
 				"H:|-inset-[status]-(>=gap)-[runButton(>=70)]-inset-|",
@@ -744,12 +745,15 @@ class PathProblemFinder(mekkaObject):
 					"V:|-inset-[descriptionText]-row-[zeroHandles]-stackRow-[largeHandles]-stackRow-[offcurveAsStartPoint]-stackRow-[shortHandles]-stackRow-[angledHandles]"
 					"-stackRow-[shallowCurveBBox]-stackRow-[shallowCurve]-stackRow-[shortSegment]-stackRow-[greenDiscontinuity]-stackRow-[almostOrthogonalLines]"
 					"-stackRow-[almostOrthogonalLinesMinLengthCheck]-stackRow-[badOutlineOrder]-stackRow-[openPaths]-stackRow-[strayPoints]-stackRow-[quadraticCurves]"
-					"-section-[checkALL]-section-[line(1)]-section-[includeAllGlyphs]-stackRow-[includeNonExporting]-stackRow-[exclude]-stackRow-[reuseTab]"
+					"-section-[checkALL]-section-[line(1)]-section-[scope]-stackRow-[includeNonExporting]-stackRow-[exclude]-stackRow-[reuseTab]"
 					"-barGap-[progress(16)]-inset-[runButton]-inset-|"
 				),
 				{"view1": self.w.checkCheckBoxes, "attribute1": "centerY", "view2": self.w.checkALL, "attribute2": "centerY"},
 				{"view1": self.w.checkNONE, "attribute1": "centerY", "view2": self.w.checkALL, "attribute2": "centerY"},
 				{"view1": self.w.checkDEFAULT, "attribute1": "centerY", "view2": self.w.checkALL, "attribute2": "centerY"},
+				{"view1": self.w.textScope, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+				{"view1": self.w.includeNonExporting, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
+				{"view1": self.w.excludeText, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
 				{"view1": self.w.excludeText, "attribute1": "centerY", "view2": self.w.exclude, "attribute2": "centerY"},
 				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			] + columnRules + followerRules + partnerRules,
@@ -767,7 +771,7 @@ class PathProblemFinder(mekkaObject):
 
 	def updateUI(self, sender=None):
 		if sender in (self.w.checkALL, self.w.checkNONE, self.w.checkDEFAULT):
-			excludedCheckSettings = ("includeAllGlyphs", "includeAllFonts", "includeNonExporting", "reuseTab", "verbose", "exclude")
+			excludedCheckSettings = ("scope", "includeNonExporting", "reuseTab", "verbose", "exclude")
 			checkSettings = [
 				k for k in self.prefDict.keys() if k not in excludedCheckSettings and (
 					not k.endswith("Threshold") and not k.endswith("Angle") and not k.endswith("Tolerance") and not k.endswith("MinLength")
@@ -786,9 +790,10 @@ class PathProblemFinder(mekkaObject):
 		self.w.almostOrthogonalLinesMinLengthCheck.enable(self.w.almostOrthogonalLines.get())
 		self.w.almostOrthogonalLinesMinLength.enable(self.w.almostOrthogonalLines.get() and self.w.almostOrthogonalLinesMinLengthCheck.get())
 
-		self.w.exclude.enable(self.w.includeAllGlyphs.get())
-		self.w.includeNonExporting.enable(self.w.includeAllGlyphs.get())
-		self.w.includeAllFonts.enable(self.w.includeAllGlyphs.get())
+		allGlyphsInScope = self.w.scope.get() >= 1
+		self.w.excludeText.enable(allGlyphsInScope)
+		self.w.exclude.enable(allGlyphsInScope)
+		self.w.includeNonExporting.enable(allGlyphsInScope)
 
 		self.w.shallowCurveThreshold.enable(self.w.shallowCurve.get())
 		self.w.shallowCurveBBoxThreshold.enable(self.w.shallowCurveBBox.get())
@@ -846,8 +851,7 @@ class PathProblemFinder(mekkaObject):
 		decimalCoordinates = self.pref("decimalCoordinates")
 		greenDiscontinuity = self.pref("greenDiscontinuity")
 		greenDiscontinuityTolerance = float(self.pref("greenDiscontinuityTolerance")) / 100.0
-		includeAllGlyphs = self.pref("includeAllGlyphs")
-		includeAllFonts = self.pref("includeAllFonts")
+		allFonts, allGlyphs, _ = scopeFlags(self.prefInt("scope"))
 		includeNonExporting = self.pref("includeNonExporting")
 		reuseTab = self.pref("reuseTab")
 		verbose = self.pref("verbose")
@@ -866,7 +870,7 @@ class PathProblemFinder(mekkaObject):
 					return True
 			return False
 
-		theseFonts = Glyphs.fonts  # frontmost font
+		theseFonts = fontsInScope(allFonts)
 		countOfFontsWithIssues = 0
 		totalLayerCount = 0
 		totalGlyphCount = 0
@@ -877,9 +881,6 @@ class PathProblemFinder(mekkaObject):
 				OKButton=None,
 			)
 			return
-
-		if not includeAllFonts:
-			theseFonts = (Glyphs.font, )
 
 		for fontIndex, thisFont in enumerate(theseFonts):
 			try:
@@ -893,10 +894,10 @@ class PathProblemFinder(mekkaObject):
 				print()
 
 				# determine the glyphs to work through:
-				if includeAllGlyphs or includeAllFonts:
-					glyphs = [g for g in thisFont.glyphs if (includeNonExporting or g.export) and not nameIsExcluded(g.name)]
+				if allGlyphs:
+					glyphs = [g for g in glyphsInScope(thisFont, True) if (includeNonExporting or g.export) and not nameIsExcluded(g.name)]
 				else:
-					glyphs = [layer.parent for layer in thisFont.selectedLayers]
+					glyphs = glyphsInScope(thisFont, False)
 
 				glyphCount = len(glyphs)
 				print(f"Processing {glyphCount} glyphs:")
