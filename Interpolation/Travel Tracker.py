@@ -6,7 +6,7 @@ Finds interpolations in which points travel more than they should, i.e., can fin
 import vanilla
 from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
 from GlyphsApp import Glyphs, GSOFFCURVE, Message, distance
-from mekkablue import mekkaObject, previewPanel, SteppingEditText, decimalFormatter
+from mekkablue import mekkaObject, previewPanel, SteppingEditText, decimalFormatter, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 from mekkablue.geometry import angle
 
 
@@ -45,7 +45,7 @@ class TravelTracker(mekkaObject):
 		"ignoreShortSegments": 1,
 		"ignoreShortSegmentsThreshold": 10,
 		"verbose": 0,
-		"allFonts": 0,
+		"scope": 1,
 	}
 
 	def __init__(self):
@@ -55,7 +55,7 @@ class TravelTracker(mekkaObject):
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
 			"Travel Tracker",  # window title
-			autosaveName=self.domain("mainwindow")  # stores last window position
+			autosaveName=self.domain("mainwindow")  # stores last window position and width
 		)
 
 		# UI elements:
@@ -106,11 +106,15 @@ class TravelTracker(mekkaObject):
 
 		self.w.separator2 = vanilla.HorizontalLine("auto")
 
+		tooltip = "Which glyphs to examine: the glyphs currently selected in the frontmost font, all glyphs of the frontmost font, or all glyphs of all open fonts (may take a while). Each font is reported separately."
+		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle='small', selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=False, warn=(2, )), callback=self.SavePreferences, sizeStyle='small')
+		self.w.textScope.setToolTip(tooltip)
+		self.w.scope.setToolTip(tooltip)
+
 		self.w.includeNonExporting = vanilla.CheckBox("auto", "Include non-exporting glyphs (recommended)", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.includeNonExporting.setToolTip("Important if you are using non-exporting glyphs as components inside others, e.g., the slashlongcomb in the oslash.")
 
-		self.w.allFonts = vanilla.CheckBox("auto", "⚠️ Apply to ALL fonts", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.allFonts.setToolTip("If checked, will go through all currently opened fonts. May take a while.")
 		self.w.verbose = vanilla.CheckBox("auto", "Verbose reporting", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.verbose.setToolTip("Reports all glyphs in Macro Window, otherwise only a sorted list of affected glyphs.")
 
@@ -140,6 +144,12 @@ class TravelTracker(mekkaObject):
 		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
+		# the scope label hugs its text, so the popup takes the leftover width:
+		nsScopeLabel = self.w.textScope.getNSTextField()
+		nsScopeLabel.setAlignment_(NSTextAlignmentRight)
+		nsScopeLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		nsScopeLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+
 		# the label is right-aligned and as wide as the checkboxes with a field behind them, so the fields line up:
 		nsLabel = self.w.travelPercentageText.getNSTextField()
 		nsLabel.setAlignment_(NSTextAlignmentRight)
@@ -161,11 +171,12 @@ class TravelTracker(mekkaObject):
 				"H:|-inset-[orthogonalToNonOrthogonal]-(>=inset)-|",
 				"H:|-inset-[ignoreShortSegments]-gap-[ignoreShortSegmentsThreshold(60)]-gap-[ignoreShortSegmentsText]-(>=inset)-|",
 				"H:|-inset-[separator2]-inset-|",
-				"H:|-inset-[includeNonExporting]-(>=inset)-|",
-				"H:|-inset-[allFonts]-gap-[verbose]-(>=inset)-|",
+				"H:|-inset-[textScope]-gap-[scope]-inset-|",
+				"H:[includeNonExporting]-(>=inset)-|",
+				"H:|-inset-[verbose]-(>=inset)-|",
 				"H:|-inset-[progress]-inset-|",
 				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
-				"V:|-inset-[descriptionText(42)]-headlineGap-[travelPercentage]-stackRow-[normalizeShape]-sectionGap-[separator1(1)]-sectionGap-[segmentRotationDescription]-row-[segmentRotation]-stackRow-[orthogonalToNonOrthogonal]-stackRow-[ignoreShortSegments]-sectionGap-[separator2(1)]-sectionGap-[includeNonExporting]-stackRow-[allFonts]-barGap-[progress(16)]-inset-[runButton]-inset-|",
+				"V:|-inset-[descriptionText(42)]-headlineGap-[travelPercentage]-stackRow-[normalizeShape]-sectionGap-[separator1(1)]-sectionGap-[segmentRotationDescription]-row-[segmentRotation]-stackRow-[orthogonalToNonOrthogonal]-stackRow-[ignoreShortSegments]-sectionGap-[separator2(1)]-sectionGap-[scope]-stackRow-[includeNonExporting]-stackRow-[verbose]-barGap-[progress(16)]-inset-[runButton]-inset-|",
 				# one baseline per row:
 				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				{"view1": self.w.travelPercentageText, "attribute1": "centerY", "view2": self.w.travelPercentage, "attribute2": "centerY"},
@@ -175,13 +186,16 @@ class TravelTracker(mekkaObject):
 				{"view1": self.w.segmentRotationText, "attribute1": "centerY", "view2": self.w.segmentRotation, "attribute2": "centerY"},
 				{"view1": self.w.ignoreShortSegmentsThreshold, "attribute1": "centerY", "view2": self.w.ignoreShortSegments, "attribute2": "centerY"},
 				{"view1": self.w.ignoreShortSegmentsText, "attribute1": "centerY", "view2": self.w.ignoreShortSegments, "attribute2": "centerY"},
-				{"view1": self.w.verbose, "attribute1": "centerY", "view2": self.w.allFonts, "attribute2": "centerY"},
+				{"view1": self.w.textScope, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+				{"view1": self.w.includeNonExporting, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
 				# the fields line up with the one in the first row:
 				{"view1": self.w.travelPercentageText, "attribute1": "width", "view2": self.w.ignoreShortSegments, "attribute2": "width"},
 				{"view1": self.w.segmentRotation, "attribute1": "width", "view2": self.w.ignoreShortSegments, "attribute2": "width"},
 			],
 			metrics={"inset": inset, "gap": 8, "row": 6, "stackRow": 8, "headlineGap": 10, "sectionGap": 10, "barGap": 12},
 		)
+
+		makeWindowResizable(self.w)  # resizable horizontally only
 
 		# Load Settings:
 		self.LoadPreferences()
@@ -347,7 +361,7 @@ class TravelTracker(mekkaObject):
 			verbose = self.prefBool("verbose")
 			includeNonExporting = self.prefBool("includeNonExporting")
 			travelPercentage = self.prefFloat("travelPercentage")
-			allFonts = self.prefBool("allFonts")
+			allFonts, allGlyphs, _ = scopeFlags(self.prefInt("scope"))
 			acceptableTravelRatio = travelPercentage / 100.0
 			acceptableRotation = abs(self.prefFloat("thresholdAngle"))
 
@@ -359,17 +373,14 @@ class TravelTracker(mekkaObject):
 				Message(title="No Font Error", message="This script requires at least one font open.", OKButton=None)
 				return
 
-			if allFonts:
-				theseFonts = Glyphs.fonts
-			else:
-				theseFonts = (Glyphs.font, )
+			theseFonts = fontsInScope(allFonts)
 
 			totalAffectedGlyphs = 0
 			totalRelevantGlyphs = 0
 			totalAffectedGlyphsNodeTravel = 0
 			totalAffectedGlyphsRotation = 0
 			totalAffectedGlyphsDeorthogonalization = 0
-			
+
 			for j, thisFont in enumerate(theseFonts):
 				if thisFont.filepath:
 					print(f"ℹ️ Travel Tracker Report for {thisFont.filepath.lastPathComponent()}")
@@ -377,9 +388,8 @@ class TravelTracker(mekkaObject):
 				else:
 					print(f"ℹ️ Travel Tracker Report for {thisFont.familyName} (unsaved)")
 
-
 				tabText = ""
-				relevantGlyphs = [g for g in thisFont.glyphs if (g.mastersCompatible and self.hasInterpolatingPaths(g)) and (includeNonExporting or g.export)]
+				relevantGlyphs = [g for g in glyphsInScope(thisFont, allGlyphs) if (g.mastersCompatible and self.hasInterpolatingPaths(g)) and (includeNonExporting or g.export)]
 				numOfGlyphs = float(len(relevantGlyphs))  # float for calculating the progress indicator below
 				totalRelevantGlyphs += numOfGlyphs
 
@@ -506,7 +516,7 @@ class TravelTracker(mekkaObject):
 				if totalAffectedGlyphsDeorthogonalization != 0:
 					issue = f"{totalAffectedGlyphsDeorthogonalization} glyph{'s' if totalAffectedGlyphsDeorthogonalization != 1 else ''} with node pairs going unorthogonal"
 					issues.append(issue)
-				
+
 				Message(
 					title=f"Found {int(totalAffectedGlyphs)} issue{'s' if totalAffectedGlyphs != 1 else ''}",
 					message=f"{', '.join(issues)} in a total of {int(totalRelevantGlyphs)} interpolating glyphs in {len(theseFonts)} font{'s' if len(theseFonts) != 1 else ''} examined.",
