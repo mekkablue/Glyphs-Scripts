@@ -4,7 +4,7 @@ Create or update OpenType feature code for positional forms (isolated, initial, 
 """
 
 import vanilla
-from AppKit import NSTextAlignmentRight, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutPriorityDefaultLow, NSTextAlignmentRight, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 from GlyphsApp import Glyphs, Message
 from mekkablue import mekkaObject, UpdateButton, createOTFeature, createOTClass, fontFileName, makeWindowResizable
 
@@ -74,6 +74,10 @@ class BuildPositionalFeature(mekkaObject):
 		self.w.separateFeatureEntry = vanilla.CheckBox("auto", "Separate feature entry (i.e. do not reuse existing feature)", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.separateFeatureEntry.setToolTip("If this option is enabled and the target feature already exists in Font Info → Features, will create a new entry with the same feature tag, rather than append the code to an existing feature entry.")
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows what the script is doing: the position it is working on, and the result.")
+
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Build", callback=self.BuildPositionalFeatureMain)
 		self.w.runButton.setToolTip("Builds or updates the positional feature code and OpenType classes.")
@@ -82,6 +86,12 @@ class BuildPositionalFeature(mekkaObject):
 		# checkboxes stretch vertically by default; with everything hugging, the window ends up exactly as tall as the content
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
+
+		# the status line takes the leftover width and truncates instead of widening the window, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# labels are right-aligned, hug their text, and share the width of the widest one, so the fields line up:
 		labelNames = ("targetFeatureText", "suffixesText", "sourceSuffixText", "targetSuffixText")
@@ -116,7 +126,8 @@ class BuildPositionalFeature(mekkaObject):
 				"H:|-inset-[targetSuffixText]-gap-[targetSuffix]-gap-[targetSuffixUpdate]-inset-|",
 				"H:|-inset-[automateAllLetters]-(>=inset)-|",
 				"H:|-inset-[separateFeatureEntry]-(>=inset)-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				"V:|-inset-[descriptionText]-headlineGap-[targetFeature]-row-[suffixes]-row-[sourceSuffix]-row-[targetSuffix]-row-[automateAllLetters]-checkRow-[separateFeatureEntry]-inset-[runButton]-inset-|",
 			] + rowRules + widthRules,
 			metrics={"inset": inset, "gap": 8, "row": 6, "headlineGap": 10, "checkRow": 5},
@@ -144,6 +155,7 @@ class BuildPositionalFeature(mekkaObject):
 		self.LoadPreferences()
 
 	def BuildPositionalFeatureMain(self, sender=None):
+		lastItem = ""
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -153,6 +165,7 @@ class BuildPositionalFeature(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(
 					title="No Font Open",
 					message="The script requires a font. Open a font and run the script again.",
@@ -192,7 +205,11 @@ class BuildPositionalFeature(mekkaObject):
 					if userSuppliedSuffix:
 						suffixDict[suffixKey] = userSuppliedSuffix
 
+				self.setStatus("🛠️ Building classes and feature code…")
+
 				# create or update AllLetters class
+				lastItem = "AllLetters"
+				self.setStatus("🔠 AllLetters")
 				anyLetterClassName = "AllLetters"
 				automateAllLetters = self.prefBool("automateAllLetters")
 				allLetterNames = [g.name for g in thisFont.glyphs if g.category == "Letter" and g.export]
@@ -214,6 +231,8 @@ class BuildPositionalFeature(mekkaObject):
 
 				positionalFeatureCode = "\n"
 				for suffixKey in suffixKeys:
+					lastItem = suffixKey
+					self.setStatus(f"🔠 {suffixKey}")
 					thisSuffix = suffixDict[suffixKey]
 					dotSuffix = "." + thisSuffix.strip(".")
 					theseSuffixedGlyphNames = [
@@ -255,6 +274,8 @@ class BuildPositionalFeature(mekkaObject):
 
 				# BUILD FEATURE WITH COLLECTED CODE
 
+				lastItem = positionalFeature
+				self.setStatus(f"🔠 {positionalFeature}")
 				separateFeatureEntry = self.prefBool("separateFeatureEntry")
 				positionalFeatureCode = f"\n{positionalFeatureCode.strip()}\n"
 				print(
@@ -267,8 +288,7 @@ class BuildPositionalFeature(mekkaObject):
 					)
 				)
 
-				# close script window (createOTFeature() has recompiled the features):
-				self.w.close()
+				self.setStatus(f"✅ Built {len(positionalFeatureCode.splitlines())} lines of code in ‘{positionalFeature}’, {classCount} classes added or updated.")
 
 				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
 					thisFont.currentTab.redraw()
@@ -286,6 +306,7 @@ class BuildPositionalFeature(mekkaObject):
 				print("\n✅ Done.")
 
 		except Exception as e:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}" if lastItem else "❌ Error.")
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print(f"‘{self.title}’ Error: {e}")
