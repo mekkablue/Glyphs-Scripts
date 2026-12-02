@@ -83,6 +83,8 @@ class OffsetPixelRows(mekkaObject):
 		# the status line takes the leftover width and truncates instead of widening the window:
 		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# labels in front of fields: right-aligned, one shared width
 		labelNames = ("rhythmText", "pixelNameText", "pixelWidthText")
@@ -109,13 +111,13 @@ class OffsetPixelRows(mekkaObject):
 				"H:|-inset-[allGlyphs]-(>=inset)-|",
 				"H:|-inset-[allMasters]-(>=inset)-|",
 				"H:|-inset-[shouldResetGrid]-(>=inset)-|",
-				"H:|-inset-[status]-inset-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
-				"V:|-inset-[rhythm]-row-[pixelName]-row-[pixelWidth]-inset-[allGlyphs]-checkRow-[allMasters]-checkRow-[shouldResetGrid]-inset-[status]-row-[runButton]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
+				"V:|-inset-[rhythm]-row-[pixelName]-row-[pixelWidth]-inset-[allGlyphs]-checkRow-[allMasters]-checkRow-[shouldResetGrid]-inset-[runButton]-inset-|",
 				{"view1": self.w.rhythmText, "attribute1": "centerY", "view2": self.w.rhythm, "attribute2": "centerY"},
 				{"view1": self.w.pixelNameText, "attribute1": "centerY", "view2": self.w.pixelName, "attribute2": "centerY"},
 				{"view1": self.w.pixelWidthText, "attribute1": "centerY", "view2": self.w.pixelWidth, "attribute2": "centerY"},
 				{"view1": self.w.pixelWidthUpdate, "attribute1": "centerY", "view2": self.w.pixelWidth, "attribute2": "centerY"},
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 			] + widthRules,
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5},
 		)
