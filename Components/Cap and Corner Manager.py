@@ -6,7 +6,7 @@ Batch-edit settings for cap, corner, brush or segment components throughout all 
 import vanilla
 from mekkablue import mekkaObject, UpdateButton, SteppingEditText, decimalFormatter, makeWindowResizable
 from GlyphsApp import Glyphs, Message, CORNER, CAP
-from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultLow, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 
 # alignment constants:
 LEFT = 0  # bit 0
@@ -60,7 +60,7 @@ class CapAndCornerManager(mekkaObject):
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 300
+		windowWidth = 340  # wide enough for the status line next to the button
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
@@ -105,8 +105,10 @@ class CapAndCornerManager(mekkaObject):
 		self.w.runButton = vanilla.Button("auto", "Apply", callback=self.CapAndCornerManagerMain)
 		self.w.runButton.setToolTip("Applies the checked settings to all instances of the component, and opens a tab with the affected glyphs.")
 		self.w.setDefaultButton(self.w.runButton)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
-		# status line on its own row above the button, because the window is narrow; it can never widen the window:
+		# status line on the button row; it takes the leftover width and can never widen the window:
 		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
 		self.w.status.setToolTip("Shows progress (the glyph being checked) and the result.")
 		nsStatus = self.w.status.getNSTextField()
@@ -125,9 +127,9 @@ class CapAndCornerManager(mekkaObject):
 				"H:|-inset-[shouldAlign]-gap-[alignment]-inset-|",
 				"H:|-inset-[shouldFit]-gap-[fit]-inset-|",
 				"H:|-inset-[shouldScale]-gap-[scaleH(50)]-gap-[scaleV(50)]-gap-[resetScale(20)]-(>=inset)-|",
-				"H:|-inset-[status]-inset-|",
-				"H:|-(>=inset)-[runButton(>=70)]-inset-|",
-				"V:|-gap-[descriptionText]-row-[componentName]-row-[alignment]-row-[fit]-row-[scaleH]-inset-[status]-row-[runButton]-inset-|",
+				"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
+				"V:|-gap-[descriptionText]-row-[componentName]-row-[alignment]-row-[fit]-row-[scaleH]-inset-[runButton]-inset-|",
+				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				{"view1": self.w.updateComponentNames, "attribute1": "centerY", "view2": self.w.componentName, "attribute2": "centerY"},
 				{"view1": self.w.shouldAlign, "attribute1": "centerY", "view2": self.w.alignment, "attribute2": "centerY"},
 				{"view1": self.w.shouldFit, "attribute1": "centerY", "view2": self.w.fit, "attribute2": "centerY"},
