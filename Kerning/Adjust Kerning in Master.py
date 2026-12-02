@@ -4,7 +4,7 @@ Adjusts all kerning values by a specified amount.
 """
 
 import vanilla
-from AppKit import NSLayoutConstraintOrientationVertical, NSLayoutPriorityWindowSizeStayPut
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultLow, NSLayoutPriorityWindowSizeStayPut
 from Foundation import NSNumberFormatter
 from GlyphsApp import Glyphs, GSLTR, GSRTL
 from mekkablue import mekkaObject, SteppingEditText, makeWindowResizable
@@ -51,6 +51,10 @@ class AdjustKerning(mekkaObject):
 		self.w.negative = vanilla.CheckBox("auto", "negative pairs", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.negative.setToolTip("Apply operation to negative kerning pairs.")
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Shows what the script is doing, and how many kerning pairs it changed.")
+
 		self.w.nextMasterButton = vanilla.Button("auto", "Next Master", callback=self.nextMaster)
 		self.w.nextMasterButton.setToolTip("Switch to the next font master. Wraps around to the first master after the last.")
 		self.w.runButton = vanilla.Button("auto", "Adjust", callback=self.AdjustKerningMain)
@@ -62,14 +66,19 @@ class AdjustKerning(mekkaObject):
 		for view in self.w.getNSWindow().contentView().subviews():
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 
+		# the status line takes the leftover width and truncates instead of widening the window:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		self.w.addAutoPosSizeRules(
 			[
 				"H:|-inset-[text_1]-inset-|",
 				"H:|-inset-[doWhat(>=100)]-gap-[howMuch]-inset-|",
 				"H:|-inset-[text_2]-inset-|",
 				"H:|-inset-[positive]-gap-[zero]-gap-[negative]-(>=inset)-|",
+				"H:|-inset-[status]-inset-|",
 				"H:|-inset-[nextMasterButton(>=70)]-(>=gap)-[runButton(>=70)]-inset-|",
-				"V:|-inset-[text_1]-row-[doWhat]-row-[text_2]-row-[positive]-inset-[runButton]-inset-|",
+				"V:|-inset-[text_1]-row-[doWhat]-row-[text_2]-row-[positive]-inset-[status]-row-[runButton]-inset-|",
 				"V:[nextMasterButton]-inset-|",
 				{"view1": self.w.howMuch, "attribute1": "centerY", "view2": self.w.doWhat, "attribute2": "centerY"},
 				{"view1": self.w.zero, "attribute1": "centerY", "view2": self.w.positive, "attribute2": "centerY"},
@@ -134,14 +143,20 @@ class AdjustKerning(mekkaObject):
 	def AdjustKerningMain(self, sender):
 		font = Glyphs.font
 		if not font:
+			self.setStatus("⚠️ No font open.")
 			return
 		master = font.selectedFontMaster
 		masterID = master.id
 		doWhat = self.prefInt("doWhat")
 		value = self.prefFloat("howMuch")
 		if doWhat == 3 and value == 0:
+			self.setStatus("⚠️ Cannot round by zero.")
 			Glyphs.showNotification("Adjust Kerning", "Cannot round by zero.")
 			return
+
+		changedCount = 0
+		lastItem = master.name
+		self.setStatus("🛠️ Adjusting kerning…")
 
 		font.disableUpdateInterface()
 		try:
@@ -158,6 +173,8 @@ class AdjustKerning(mekkaObject):
 
 				for leftGlyphID in tuple(masterKernDict.keys()):
 					leftName = self.nameForID(font, leftGlyphID)
+					lastItem = leftName
+					self.setStatus(f"🔠 {leftName}")
 					for rightGlyphID in tuple(masterKernDict[leftGlyphID].keys()):
 						originalKerning = masterKernDict[leftGlyphID][rightGlyphID]
 						if self.userChoosesToProcessKerning(originalKerning):
@@ -165,8 +182,10 @@ class AdjustKerning(mekkaObject):
 							newKerning = self.newKerningValue(doWhat, originalKerning, value)
 							if newKerning != originalKerning:
 								font.setKerningForPair(masterID, leftName, rightName, newKerning, direction=currentDirection)
+								changedCount += 1
 
 		except Exception:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}")
 			Glyphs.showMacroWindow()
 			print("\n⚠️ Script Error:\n")
 			import traceback
@@ -180,6 +199,7 @@ class AdjustKerning(mekkaObject):
 				font.currentTab.redraw()
 				font.currentTab.reflow()
 
+		self.setStatus(f"✅ Adjusted {changedCount} kerning pairs in ‘{master.name}’.")
 		self.SavePreferences()
 
 
