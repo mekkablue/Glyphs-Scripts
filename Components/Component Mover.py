@@ -7,13 +7,16 @@ import vanilla
 from mekkablue import mekkaObject, UpdateButton, match, SteppingEditText, makeWindowResizable
 from GlyphsApp import Glyphs, Message
 from AppKit import (
+	NSColor,
 	NSFont,
 	NSLayoutConstraintOrientationHorizontal,
 	NSLayoutConstraintOrientationVertical,
 	NSLayoutPriorityDefaultHigh,
+	NSLayoutPriorityDefaultLow,
 	NSLayoutPriorityRequired,
 	NSLayoutPriorityWindowSizeStayPut,
 	NSTextAlignmentCenter,
+	NSLineBreakByTruncatingTail,
 	NSTextAlignmentRight,
 )
 from Foundation import NSNumberFormatter, NSPoint
@@ -84,6 +87,15 @@ class ComponentMover(mekkaObject):
 		self.w.allMasters = vanilla.CheckBox("auto", "Apply to all masters", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.allMasters.setToolTip("Also change the components in the other masters (and special layers) of the selected glyphs.")
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.setToolTip("Reports which glyph is being changed, and the result.")
+		nsStatus = self.w.status.getNSTextField()
+		nsStatus.setTextColor_(NSColor.tertiaryLabelColor())
+		nsStatus.setLineBreakMode_(NSLineBreakByTruncatingTail)
+		# the status line takes whatever width is left, and never widens the window:
+		nsStatus.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsStatus.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		# labels: right-aligned, same width
 		labelNames = ("changeAttributeText", "searchStringText")
 		widestLabel = "changeAttributeText"  # the label with the longest text
@@ -120,7 +132,8 @@ class ComponentMover(mekkaObject):
 				"H:|-inset-[searchStringText]-gap-[searchString]-gap-[searchStringUpdate(20)]-inset-|",
 				"H:|-inset-[breakAlignment]-(>=inset)-|",
 				"H:|-inset-[allMasters]-(>=inset)-|",
-				"V:|-gap-[changeAttribute]-row-[searchString]-gridTop-[up]-gridGap-[amount]-gridGap-[down]-gridBottom-[breakAlignment]-checkRow-[allMasters]-inset-|",
+				"H:|-inset-[status]-inset-|",
+				"V:|-gap-[changeAttribute]-row-[searchString]-gridTop-[up]-gridGap-[amount]-gridGap-[down]-gridBottom-[breakAlignment]-checkRow-[allMasters]-row-[status]-inset-|",
 				{"view1": self.w.changeAttributeText, "attribute1": "centerY", "view2": self.w.changeAttribute, "attribute2": "centerY"},
 				{"view1": self.w.changeAttributeUpdate, "attribute1": "centerY", "view2": self.w.changeAttribute, "attribute2": "centerY"},
 				{"view1": self.w.searchStringText, "attribute1": "centerY", "view2": self.w.searchString, "attribute2": "centerY"},
@@ -252,6 +265,7 @@ class ComponentMover(mekkaObject):
 		return None
 
 	def ComponentMoverMain(self, sender=None):
+		lastItem = None
 		try:
 			# clear macro window log:
 			Glyphs.clearLog()
@@ -261,8 +275,10 @@ class ComponentMover(mekkaObject):
 
 			thisFont = Glyphs.font  # frontmost font
 			if thisFont is None:
+				self.setStatus("⚠️ No font open.")
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 			else:
+				self.setStatus("🛠️ Working…")
 				if self.prefBool("allMasters"):
 					allLayers = []
 					for glyph in [layer.parent for layer in thisFont.selectedLayers]:
@@ -301,10 +317,14 @@ class ComponentMover(mekkaObject):
 						factorY = -1
 
 				amount = self.prefFloat("amount")  # don't know why reading of prefs does not work here
+				matchedCount = 0
 				for thisLayer in allLayers:
+					lastItem = thisLayer.parent.name
+					self.setStatus(f"🔠 {lastItem}")
 					for thisComponent in thisLayer.components:
 						searchString = self.pref("searchString")
 						if not searchString or match(searchString, thisComponent.componentName):
+							matchedCount += 1
 							if smartComponent:
 								try:
 									axisID = self.getSmartAxisID(thisComponent, attributeToChange)
@@ -352,8 +372,14 @@ class ComponentMover(mekkaObject):
 				else:
 					thisFont.fontView.redraw()
 					# NSNotificationCenter.defaultCenter().postNotificationName_object_("GSUpdateInterface", thisFont.fontView)
+
+				if allLayers:
+					self.setStatus(f"✅ Changed {matchedCount} component{'' if matchedCount == 1 else 's'} in {len(allLayers)} layer{'' if len(allLayers) == 1 else 's'}.")
+				else:
+					self.setStatus("⚠️ No glyphs selected.")
 		except Exception as e:
 			# brings macro window to front and reports error:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}" if lastItem else "❌ Error.")
 			Glyphs.showMacroWindow()
 			print("Component Mover Error: %s" % e)
 			import traceback

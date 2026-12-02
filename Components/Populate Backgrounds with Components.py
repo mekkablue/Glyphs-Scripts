@@ -4,7 +4,15 @@ Adds a component to all backgrounds of all layers of all selected glyphs. Useful
 """
 
 import vanilla
-from AppKit import NSEvent, NSLayoutConstraintOrientationVertical, NSLayoutPriorityWindowSizeStayPut
+from AppKit import (
+	NSColor,
+	NSEvent,
+	NSLayoutConstraintOrientationHorizontal,
+	NSLayoutConstraintOrientationVertical,
+	NSLayoutPriorityDefaultLow,
+	NSLayoutPriorityWindowSizeStayPut,
+	NSLineBreakByTruncatingTail,
+)
 from GlyphsApp import Glyphs, GSComponent, Message
 from mekkablue import mekkaObject, UpdateButton, makeWindowResizable
 from mekkablue.geometry import transform
@@ -57,6 +65,15 @@ class PopulateAllBackgroundswithComponent(mekkaObject):
 		self.w.nextMasterButton = vanilla.Button("auto", "Next Master", callback=self.NextMasterMain)
 		self.w.nextMasterButton.setToolTip("Switches the current tab to the next master. Useful if you want to align the same nodes in every master.")
 
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.setToolTip("Reports which glyph is being changed, and the result.")
+		nsStatus = self.w.status.getNSTextField()
+		nsStatus.setTextColor_(NSColor.tertiaryLabelColor())
+		nsStatus.setLineBreakMode_(NSLineBreakByTruncatingTail)
+		# the status line takes whatever width is left, and never widens the window:
+		nsStatus.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		nsStatus.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+
 		# checkboxes and square buttons do not resist vertical stretching by default; with
 		# every control hugging vertically and no flexible gap in the chain, the window ends
 		# up exactly as tall as Auto Layout needs. NSLayoutPriorityWindowSizeStayPut (500) is
@@ -70,8 +87,9 @@ class PopulateAllBackgroundswithComponent(mekkaObject):
 				"H:|-inset-[text_1]-gap-[componentName]-gap-[updateButton(18)]-inset-|",
 				"H:|-inset-[alignRight]-inset-|",
 				"H:|-inset-[replaceBackgrounds]-inset-|",
+				"H:|-inset-[status]-inset-|",
 				"H:|-(>=inset)-[nextMasterButton(>=70)]-gap-[alignButton(>=70)]-gap-[runButton(>=70)]-inset-|",
-				"V:|-gap-[descriptionText]-line-[componentName]-line-[alignRight]-line-[replaceBackgrounds]-inset-[runButton]-inset-|",
+				"V:|-gap-[descriptionText]-line-[componentName]-line-[alignRight]-line-[replaceBackgrounds]-inset-[status]-line-[runButton]-inset-|",
 				"V:[updateButton(18)]",
 				"V:[nextMasterButton]-inset-|",
 				"V:[alignButton]-inset-|",
@@ -172,11 +190,13 @@ class PopulateAllBackgroundswithComponent(mekkaObject):
 			print(traceback.format_exc())
 
 	def PopulateAllBackgroundswithComponentMain(self, sender):
+		lastItem = None
 		try:
 
 			# determine component:
 			componentName = self.pref("componentName")
 			if not componentName:
+				self.setStatus("⚠️ No component name.")
 				Message(title="Component Error", message="No component name specified. Please specify a valid glyph name.", OKButton=None)
 			else:
 				# determine frontmost font:
@@ -184,12 +204,14 @@ class PopulateAllBackgroundswithComponent(mekkaObject):
 				if thisFont:
 					# verify user input and selection:
 					if not thisFont.glyphs[componentName]:
+						self.setStatus(f"⚠️ No glyph called {componentName}.")
 						Message(
 							title="Component Name Error",
 							message=u"There is no glyph called ‘%s’ in the frontmost font. Please specify a valid glyph name." % componentName,
 							OKButton=None
 						)
 					elif not thisFont.selectedLayers:
+						self.setStatus("⚠️ No glyphs selected.")
 						Message(title="Selection Error", message="No glyphs are selected. Please select a glyph and try again.", OKButton=None)
 					else:
 						# brings macro window to front and clears its log:
@@ -197,12 +219,17 @@ class PopulateAllBackgroundswithComponent(mekkaObject):
 						# Glyphs.showMacroWindow()
 
 						# go through all selected glyphs:
+						self.setStatus("🛠️ Working…")
+						glyphCount = 0
 						for thisLayer in thisFont.selectedLayers:
 							thisGlyph = thisLayer.parent
 							if thisGlyph:
+								lastItem = thisGlyph.name
+								self.setStatus(f"🔠 {lastItem}")
 								if thisGlyph.name == componentName:
 									print("Skipping %s: cannot insert component of itself." % thisGlyph.name)
 								else:
+									glyphCount += 1
 									numOfLayers = len(thisGlyph.layers)
 									print("%s: adding %s as component in %i layer background%s." % (thisGlyph.name, componentName, numOfLayers, "s" if numOfLayers != 1 else ""))
 
@@ -235,11 +262,13 @@ class PopulateAllBackgroundswithComponent(mekkaObject):
 											hShift = transform(shiftX=hShiftAmount)
 											hShiftMatrix = hShift.transformStruct()
 											newComponent.applyTransform(hShiftMatrix)
+						self.setStatus(f"✅ Added {componentName} to {glyphCount} glyph{'' if glyphCount == 1 else 's'}.")
 
 			self.SavePreferences()
 
 		except Exception as e:
 			# brings macro window to front and reports error:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}" if lastItem else "❌ Error.")
 			Glyphs.showMacroWindow()
 			print("Populate All Backgrounds with Component Error: %s" % e)
 			import traceback
@@ -324,20 +353,35 @@ class PopulateAllBackgroundswithComponent(mekkaObject):
 
 	def AlignNodesMain(self, sender):
 		thisFont = Glyphs.font  # frontmost font
-		selectedLayers = thisFont.selectedLayers  # active layers of selected glyphs
-		# selection = selectedLayers[0].selection  # node selection in edit mode
-		Glyphs.clearLog()  # clears log in Macro window
+		if not thisFont:
+			self.setStatus("⚠️ No font open.")
+			return
+		lastItem = None
+		try:
+			self.setStatus("🛠️ Working…")
+			selectedLayers = thisFont.selectedLayers  # active layers of selected glyphs
+			# selection = selectedLayers[0].selection  # node selection in edit mode
+			Glyphs.clearLog()  # clears log in Macro window
 
-		for thisLayer in selectedLayers:
-			thisGlyph = thisLayer.parent
-			# thisGlyph.beginUndo()  # undo grouping causes crashes
-			selected, aligned, numberOfAnchorsMoved = self.alignNodesOnLayer(thisLayer)
-			print("%s: aligned %i of %i selected nodes" % (thisGlyph.name, aligned, selected))
-			print("%s: aligned %i of %i anchors." % (thisGlyph.name, numberOfAnchorsMoved, len(thisLayer.anchors)))
-			# thisGlyph.endUndo()  # undo grouping causes crashes
-		if thisFont.currentTab:  # update the Edit view, which draws the changed content live
-			thisFont.currentTab.redraw()
-			thisFont.currentTab.reflow()
+			for thisLayer in selectedLayers:
+				thisGlyph = thisLayer.parent
+				lastItem = thisGlyph.name
+				self.setStatus(f"🔠 {lastItem}")
+				# thisGlyph.beginUndo()  # undo grouping causes crashes
+				selected, aligned, numberOfAnchorsMoved = self.alignNodesOnLayer(thisLayer)
+				print("%s: aligned %i of %i selected nodes" % (thisGlyph.name, aligned, selected))
+				print("%s: aligned %i of %i anchors." % (thisGlyph.name, numberOfAnchorsMoved, len(thisLayer.anchors)))
+				# thisGlyph.endUndo()  # undo grouping causes crashes
+			if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+				thisFont.currentTab.redraw()
+				thisFont.currentTab.reflow()
+			self.setStatus(f"✅ Aligned nodes in {len(selectedLayers)} glyph{'' if len(selectedLayers) == 1 else 's'}.")
+		except Exception as e:
+			self.setStatus(f"❌ Error at 🔠 {lastItem}" if lastItem else "❌ Error.")
+			Glyphs.showMacroWindow()
+			print("Align Nodes Error: %s" % e)
+			import traceback
+			print(traceback.format_exc())
 
 
 PopulateAllBackgroundswithComponent()
