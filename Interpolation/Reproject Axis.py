@@ -5,7 +5,7 @@ Rescale (reproject) all design-space values of an axis to a new min/max range. R
 
 import re
 import vanilla
-from AppKit import NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
+from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
 from GlyphsApp import Glyphs, Message
 from mekkablue import mekkaObject, UpdateButton, makeWindowResizable
 
@@ -38,7 +38,7 @@ class ReprojectAxis(mekkaObject):
 
 	def __init__(self):
 		# Window 'self.w':
-		windowWidth = 400
+		windowWidth = 440
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),  # default window size
@@ -76,10 +76,19 @@ class ReprojectAxis(mekkaObject):
 		self.w.roundValues = vanilla.CheckBox("auto", "Round reprojected values to full coordinates", value=True, callback=self.SavePreferences, sizeStyle="small")
 		self.w.roundValues.setToolTip("If enabled, all reprojected values (masters, instances, name particles, brace and bracket layers, Virtual Masters, and feature code) are rounded to whole numbers. Otherwise, fractional values are kept (rounded to 4 decimal places).")
 
-		# Run Button:
+		# Status line and Run Button:
+		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
+		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
+		self.w.status.setToolTip("Reports what the script is doing: the step it is working on, and the result.")
 		self.w.runButton = vanilla.Button("auto", "Reproject", callback=self.ReprojectAxisMain)
 		self.w.runButton.setToolTip("Rescale masters, instances, name particles, brace and bracket layers, Virtual Masters, and condition feature code of the chosen axis from the current onto the new range.")
 		self.w.setDefaultButton(self.w.runButton)
+
+		# the status line takes the leftover width, the button stays as wide as its title needs:
+		self.w.status.getNSTextField().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.runButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# labels: right-aligned, all with the width of the widest one
 		labelNames = ("axisLabel", "minLabel")
@@ -103,7 +112,7 @@ class ReprojectAxis(mekkaObject):
 			"H:|-inset-[axisLabel]-gap-[axisPopup]-gap-[axisReset(24)]-inset-|",
 			"H:|-inset-[minLabel]-gap-[currentMin(44)]-gap-[arrowRight]-gap-[newMin(60)]-gap-[newMax(60)]-gap-[arrowLeft]-gap-[currentMax(44)]-gap-[maxLabel]-(>=inset)-|",
 			"H:|-inset-[roundValues]-(>=inset)-|",
-			"H:|-(>=inset)-[runButton(>=70)]-inset-|",
+			"H:|-inset-[status]-gap-[runButton(>=70)]-inset-|",
 			"V:|-inset-[descriptionText]-row-[axisPopup]-row-[newMin]-row-[roundValues]-inset-[runButton]-inset-|",
 			sameAttribute("centerY", "axisLabel", "axisPopup"),
 			sameAttribute("centerY", "axisReset", "axisPopup"),
@@ -114,6 +123,7 @@ class ReprojectAxis(mekkaObject):
 			sameAttribute("centerY", "arrowLeft", "newMin"),
 			sameAttribute("centerY", "currentMax", "newMin"),
 			sameAttribute("centerY", "maxLabel", "newMin"),
+			sameAttribute("centerY", "status", "runButton"),
 		] + [
 			sameAttribute("width", labelName, widestLabel) for labelName in labelNames if labelName != widestLabel
 		]
@@ -274,21 +284,25 @@ class ReprojectAxis(mekkaObject):
 
 			font = Glyphs.font  # frontmost font
 			if font is None:
+				self.setStatus("⚠️ No Font Open.")
 				Message(title="No Font Open", message="Reproject Axis requires a font. Open a font and run the script again.", OKButton=None)
 				return
 
 			axis = self.selectedAxis()
 			if axis is None:
+				self.setStatus("⚠️ No Axis Found.")
 				Message(title="No Axis Found", message="The frontmost font has no axes to reproject.", OKButton=None)
 				return
 
 			extremes = self.currentExtremes()
 			if extremes is None:
+				self.setStatus("⚠️ No Master Values.")
 				Message(title="No Master Values", message="Could not determine the current range of the axis from the masters.", OKButton=None)
 				return
 			oldMin, oldMax = extremes
 
 			if oldMax == oldMin:
+				self.setStatus("⚠️ Zero-Width Axis.")
 				Message(title="Zero-Width Axis", message="The current axis range is zero (min equals max), so it cannot be reprojected.", OKButton=None)
 				return
 
@@ -296,10 +310,12 @@ class ReprojectAxis(mekkaObject):
 				newMin = float(self.pref("newMin"))
 				newMax = float(self.pref("newMax"))
 			except ValueError:
+				self.setStatus("⚠️ Invalid Values.")
 				Message(title="Invalid Values", message="The new min and max must be numbers.", OKButton=None)
 				return
 
 			if newMax == newMin:
+				self.setStatus("⚠️ Zero-Width Target.")
 				Message(title="Zero-Width Target", message="The new min and max are identical, which would collapse the axis. Enter two different values.", OKButton=None)
 				return
 
@@ -317,6 +333,7 @@ class ReprojectAxis(mekkaObject):
 			else:
 				print("⚠️ The font file has not been saved yet.")
 			print()
+			self.setStatus("🛠️ Reprojecting axis ‘%s’…" % axisName)
 			print("↔️ Reprojecting axis ‘%s’ (%s): %s→%s ⇒ %s→%s\n" % (
 				axisName, axisTag,
 				formatValue(oldMin), formatValue(oldMax),
@@ -328,6 +345,7 @@ class ReprojectAxis(mekkaObject):
 				# masters:
 				masterCount = 0
 				for master in font.masters:
+					self.setStatus("🔠 %s" % master.name)
 					value = master.axisValueValueForId_(axisID)
 					if value is not None:
 						master.setAxisValueValue_forId_(cleanNumber(reproject(value), forceInt=roundValues), axisID)
@@ -337,6 +355,7 @@ class ReprojectAxis(mekkaObject):
 				# instances:
 				instanceCount = 0
 				for instance in font.instances:
+					self.setStatus("🔠 %s" % instance.name)
 					if instance.type == INSTANCETYPEPARTICLE:
 						# particle settings carry no axis coordinates, they are handled separately below
 						continue
@@ -347,6 +366,7 @@ class ReprojectAxis(mekkaObject):
 				print("ℹ️ Reprojected %i instance%s." % (instanceCount, "" if instanceCount == 1 else "s"))
 
 				# name particles (Glyphs 4):
+				self.setStatus("🛠️ Name particles…")
 				particleCount = self.reprojectNameParticles(font, axisID, reproject, roundValues)
 				print("🔠 Reprojected %i name particle%s." % (particleCount, "" if particleCount == 1 else "s"))
 
@@ -354,6 +374,7 @@ class ReprojectAxis(mekkaObject):
 				braceCount = 0
 				bracketCount = 0
 				for glyph in font.glyphs:
+					self.setStatus("🔠 %s" % glyph.name)
 					for layer in glyph.layers:
 						if not (layer.isSpecialLayer and layer.attributes):
 							continue
@@ -378,10 +399,12 @@ class ReprojectAxis(mekkaObject):
 				print("🔳 Reprojected %i bracket layer rule%s." % (bracketCount, "" if bracketCount == 1 else "s"))
 
 				# Virtual Masters:
+				self.setStatus("🛠️ Virtual Masters…")
 				virtualMasterCount = self.reprojectVirtualMasters(font, axisName, reproject, roundValues)
 				print("🧬 Reprojected %i Virtual Master location%s." % (virtualMasterCount, "" if virtualMasterCount == 1 else "s"))
 
 				# condition feature code:
+				self.setStatus("🛠️ Feature conditions…")
 				conditionCount = self.reprojectFeatureConditions(font, axisTag, reproject, roundValues)
 				print("🔤 Reprojected %i condition segment%s in feature code." % (conditionCount, "" if conditionCount == 1 else "s"))
 			except Exception as e:
@@ -399,11 +422,13 @@ class ReprojectAxis(mekkaObject):
 			print("\n%s" % message)
 			Glyphs.showNotification("%s: Reproject Axis Done" % font.familyName, message)
 			print("\n✅ Done.")
+			self.setStatus("✅ Reprojected axis ‘%s’ onto %s–%s." % (axisName, formatValue(newMin), formatValue(newMax)))
 
 		except Exception as e:
 			# brings macro window to front and reports error:
 			Glyphs.showMacroWindow()
 			print("Reproject Axis Error: %s" % e)
+			self.setStatus("❌ %s" % e)
 			import traceback
 			print(traceback.format_exc())
 
@@ -413,4 +438,5 @@ if Glyphs.versionNumber >= 3:
 	ReprojectAxis()
 else:
 	# GLYPHS 2
+	self.setStatus("⚠️ Reproject Axis Error.")
 	Message(title="Reproject Axis Error", message="This script requires Glyphs 3 or later, because it relies on the Glyphs 3 axis API.", OKButton=None)
