@@ -1,12 +1,12 @@
 # MenuTitle: Composite Consistencer
 __doc__ = """
-Goes through all glyphs of the frontmost font (or all open fonts), and checks for composites. If dot-suffixed glyph variants are missing them, they are reported in the Macro Window and can optionally be created automatically.
+Goes through the selected glyphs, all glyphs of the frontmost font, or all glyphs of all open fonts (see Scope), and checks for composites. If dot-suffixed glyph variants are missing them, they are reported in the Macro Window and can optionally be created automatically.
 """
 
 import vanilla
 from AppKit import NSTextAlignmentRight, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut
 from GlyphsApp import Glyphs, Message, GSGlyph, GSComponent
-from mekkablue import mekkaObject, UpdateButton, setMacroDivider, fontFileName, makeWindowResizable
+from mekkablue import mekkaObject, UpdateButton, setMacroDivider, fontFileName, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 
 defaultSuffixes = ".dnom, .numr, .subs, .sups, .sinf, .alt, .case, .tf, .tosf, .osf"
 
@@ -24,9 +24,8 @@ class CompositeConsistencer(mekkaObject):
 		"ignore": defaultSuffixes,
 		"ignoreDuplicateSuffixes": True,
 		"suffixOrderMatters": False,
-		"allFonts": False,
+		"scope": 1,
 		"includeNonExporting": False,
-		"selectedOnly": False,
 	}
 
 	def __init__(self):
@@ -57,14 +56,14 @@ class CompositeConsistencer(mekkaObject):
 		self.w.suffixOrderMatters = vanilla.CheckBox("auto", "Order of suffixes matters (.case.ss01 and .ss01.case)", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.suffixOrderMatters.setToolTip("When unchecked (recommended), suffix order is normalised alphabetically so .case.ss01 and .ss01.case are treated as the same glyph. When checked, they are treated as distinct glyphs and both may be reported.")
 
-		self.w.allFonts = vanilla.CheckBox("auto", "Check all open fonts", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.allFonts.setToolTip("Scan all currently open fonts instead of only the frontmost one. Each font is reported separately in the Macro Window.")
+		tooltipText = "Which glyphs to search for missing composites: the glyphs currently selected in the frontmost font (useful for checking a subset), all glyphs of the frontmost font, or all glyphs of all open fonts. Each font is reported separately in the Macro Window."
+		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle='small', selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=False), callback=self.SavePreferences, sizeStyle='small')
+		self.w.textScope.setToolTip(tooltipText)
+		self.w.scope.setToolTip(tooltipText)
 
 		self.w.includeNonExporting = vanilla.CheckBox("auto", "Include non-exporting glyphs", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.includeNonExporting.setToolTip("Also look for missing composites among glyphs whose Export is disabled. By default only exported glyphs are considered as targets.")
-
-		self.w.selectedOnly = vanilla.CheckBox("auto", "Check selected glyphs only", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.selectedOnly.setToolTip("Restrict the base-glyph search to glyphs currently selected in the Font tab. Useful for checking a specific subset without scanning the entire font.")
 
 		self.w.progress = vanilla.ProgressBar("auto")
 		self.w.progress.set(0)
@@ -75,9 +74,9 @@ class CompositeConsistencer(mekkaObject):
 
 		# Buttons:
 		self.w.createButton = vanilla.Button("auto", "Create", callback=self.CompositeConsistencerCreate)
-		self.w.createButton.setToolTip("Create all missing composite glyphs found with the current settings. Each new glyph copies the component structure of the existing composite, substituting component names with their suffixed equivalents where available.")
+		self.w.createButton.setToolTip("Create all missing composite glyphs found in the scope with the current settings. Each new glyph copies the component structure of the existing composite, substituting component names with their suffixed equivalents where available.")
 		self.w.runButton = vanilla.Button("auto", "Find", callback=self.CompositeConsistencerMain)
-		self.w.runButton.setToolTip("Scan the font and list all missing suffixed composites in the Macro Window.")
+		self.w.runButton.setToolTip("Scan the glyphs in the scope and list all missing suffixed composites in the Macro Window.")
 		self.w.setDefaultButton(self.w.runButton)
 
 		# checkboxes stretch vertically by default; with everything hugging, the window
@@ -86,10 +85,11 @@ class CompositeConsistencer(mekkaObject):
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 
 		# the label hugs its text, so the field takes the leftover width:
-		nsLabel = self.w.ignoreText.getNSTextField()
-		nsLabel.setAlignment_(NSTextAlignmentRight)
-		nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
-		nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
+		for label in (self.w.ignoreText, self.w.textScope):
+			nsLabel = label.getNSTextField()
+			nsLabel.setAlignment_(NSTextAlignmentRight)
+			nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			nsLabel.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# buttons in a row with other elements stay as wide as their titles need:
 		for nsButton in (self.w.createButton.getNSButton(), self.w.runButton.getNSButton()):
@@ -102,14 +102,16 @@ class CompositeConsistencer(mekkaObject):
 				"H:|-inset-[ignoreText]-gap-[ignore]-gap-[updateIgnore]-inset-|",
 				"H:|-inset-[ignoreDuplicateSuffixes]-(>=inset)-|",
 				"H:|-inset-[suffixOrderMatters]-(>=inset)-|",
-				"H:|-inset-[allFonts]-(>=inset)-|",
-				"H:|-inset-[includeNonExporting]-(>=inset)-|",
-				"H:|-inset-[selectedOnly]-(>=inset)-|",
+				"H:|-inset-[textScope]-gap-[scope]-inset-|",
+				"H:[includeNonExporting]-(>=inset)-|",
 				"H:|-inset-[progress]-inset-|",
 				"H:|-inset-[status]-inset-|",
 				"H:|-inset-[createButton(>=70)]-(>=gap)-[runButton(>=70)]-inset-|",
-				"V:|-inset-[descriptionText]-headlineGap-[ignore]-headlineGap-[ignoreDuplicateSuffixes]-checkRow-[suffixOrderMatters]-checkRow-[allFonts]-checkRow-[includeNonExporting]-checkRow-[selectedOnly]-barGap-[progress(16)]-gap-[status]-inset-[runButton]-inset-|",
+				"V:|-inset-[descriptionText]-headlineGap-[ignore]-headlineGap-[ignoreDuplicateSuffixes]-checkRow-[suffixOrderMatters]-headlineGap-[scope]-checkRow-[includeNonExporting]-barGap-[progress(16)]-gap-[status]-inset-[runButton]-inset-|",
 				"V:[createButton]-inset-|",
+				{"view1": self.w.textScope, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+				{"view1": self.w.textScope, "attribute1": "width", "view2": self.w.ignoreText, "attribute2": "width"},
+				{"view1": self.w.includeNonExporting, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
 				{"view1": self.w.ignoreText, "attribute1": "centerY", "view2": self.w.ignore, "attribute2": "centerY"},
 				{"view1": self.w.updateIgnore, "attribute1": "centerY", "view2": self.w.ignore, "attribute2": "centerY"},
 			],
@@ -137,7 +139,7 @@ class CompositeConsistencer(mekkaObject):
 	def fileLabel(self, thisFont):
 		return fontFileName(thisFont)
 
-	def collectMissingData(self, thisFont, ignoredSuffixes, ignoreDuplicateSuffixes, suffixOrderMatters, includeNonExporting, selectedOnly):
+	def collectMissingData(self, thisFont, ignoredSuffixes, ignoreDuplicateSuffixes, suffixOrderMatters, includeNonExporting, allGlyphs):
 		"""
 		Scan thisFont for missing suffixed composites.
 		Returns a list of (otherName, [(sourceCompositeName, missingCompositeName, suffix), ...]) tuples.
@@ -149,11 +151,7 @@ class CompositeConsistencer(mekkaObject):
 			allNames = [normalizedSuffixOrder(n) for n in allNames]
 			allNamesSet = set(allNames)
 
-		if selectedOnly:
-			selectedGlyphNames = set(layer.parent.name for layer in thisFont.selectedLayers)
-			glyphsToCheck = [g for g in thisFont.glyphs if g.name in selectedGlyphNames]
-		else:
-			glyphsToCheck = list(thisFont.glyphs)
+		glyphsToCheck = glyphsInScope(thisFont, allGlyphs)
 
 		results = []
 		for glyphIndex, thisGlyph in enumerate(glyphsToCheck):
@@ -216,10 +214,9 @@ class CompositeConsistencer(mekkaObject):
 			ignoreDuplicateSuffixes = self.prefBool("ignoreDuplicateSuffixes")
 			suffixOrderMatters = self.prefBool("suffixOrderMatters")
 			includeNonExporting = self.prefBool("includeNonExporting")
-			selectedOnly = self.prefBool("selectedOnly")
+			allFonts, allGlyphs, _ = scopeFlags(self.prefInt("scope"))
 
-			fonts = Glyphs.fonts if self.prefBool("allFonts") else [Glyphs.font]
-			fonts = [f for f in fonts if f is not None]
+			fonts = fontsInScope(allFonts)
 			if not fonts:
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
@@ -233,7 +230,7 @@ class CompositeConsistencer(mekkaObject):
 			missingNames = []  # all missing glyph names, each once, in order
 			for thisFont in fonts:
 				print(f"📄 {self.fileLabel(thisFont)}")
-				missingData = self.collectMissingData(thisFont, ignoredSuffixes, ignoreDuplicateSuffixes, suffixOrderMatters, includeNonExporting, selectedOnly)
+				missingData = self.collectMissingData(thisFont, ignoredSuffixes, ignoreDuplicateSuffixes, suffixOrderMatters, includeNonExporting, allGlyphs)
 				if not missingData:
 					print("\t✅ No missing composites.")
 				for otherName, missingItems in missingData:
@@ -273,10 +270,9 @@ class CompositeConsistencer(mekkaObject):
 			ignoreDuplicateSuffixes = self.prefBool("ignoreDuplicateSuffixes")
 			suffixOrderMatters = self.prefBool("suffixOrderMatters")
 			includeNonExporting = self.prefBool("includeNonExporting")
-			selectedOnly = self.prefBool("selectedOnly")
+			allFonts, allGlyphs, _ = scopeFlags(self.prefInt("scope"))
 
-			fonts = Glyphs.fonts if self.prefBool("allFonts") else [Glyphs.font]
-			fonts = [f for f in fonts if f is not None]
+			fonts = fontsInScope(allFonts)
 			if not fonts:
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
@@ -290,7 +286,7 @@ class CompositeConsistencer(mekkaObject):
 			for thisFont in fonts:
 				print(f"📄 {self.fileLabel(thisFont)}")
 
-				missingData = self.collectMissingData(thisFont, ignoredSuffixes, ignoreDuplicateSuffixes, suffixOrderMatters, includeNonExporting, selectedOnly)
+				missingData = self.collectMissingData(thisFont, ignoredSuffixes, ignoreDuplicateSuffixes, suffixOrderMatters, includeNonExporting, allGlyphs)
 				createdNames = []
 				seen = set()  # avoid creating the same glyph twice if it appears under multiple base glyphs
 
