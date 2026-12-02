@@ -1,6 +1,6 @@
 # MenuTitle: Find Close Encounters of Orthogonal Line Segments
 __doc__ = """
-Goes through all vertical and horizontal line segments in the selected glyphs, all glyphs of the frontmost font, or all glyphs of all open fonts (see Scope), and finds pairs that are close, but do not align completely.
+Goes through all vertical and horizontal line segments in the current master or all masters of the selected glyphs or of all glyphs of the frontmost font, or in all masters of all glyphs of all open fonts (see Scope), and finds pairs that are close, but do not align completely.
 """
 
 import vanilla
@@ -20,7 +20,7 @@ class FindCloseEncounters(mekkaObject):
 		"excludeGlyphs": True,
 		"excludeGlyphsContaining": ".ornm, .dnom, .numr, superior, inferior, .blackCircled, apple, BlackIndex",
 		"reuseTab": True,
-		"scope": 1,
+		"scope": 3,
 	}
 	markerEmoji = "😰"
 
@@ -57,9 +57,9 @@ class FindCloseEncounters(mekkaObject):
 		self.w.excludeGlyphsContaining = vanilla.EditText("auto", self.prefDict["excludeGlyphsContaining"], callback=self.SavePreferences, sizeStyle='small')
 		self.w.excludeGlyphsContaining.setToolTip(tooltipText)
 
-		tooltipText = "Which glyphs to check: the glyphs currently selected in the frontmost font, all glyphs of the frontmost font, or all glyphs of all open fonts (slow for large fonts)."
+		tooltipText = "Which layers of which glyphs to check: the current master (with its special layers) or all masters of the selected glyphs, of all glyphs in the frontmost font, or (last entry) all masters of all glyphs in all open fonts (slow for large fonts)."
 		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle='small', selectable=True)
-		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=False, warn=(2, )), callback=self.SavePreferences, sizeStyle='small')
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=True, warn=(4, )), callback=self.SavePreferences, sizeStyle='small')
 		self.w.textScope.setToolTip(tooltipText)
 		self.w.scope.setToolTip(tooltipText)
 
@@ -150,7 +150,7 @@ class FindCloseEncounters(mekkaObject):
 			excludeGlyphs = self.pref("excludeGlyphs")
 			excludeGlyphsContaining = [particle.strip() for particle in self.pref("excludeGlyphsContaining").split(",") if particle.strip()]
 			reuseTab = self.pref("reuseTab")
-			allFonts, allGlyphs, _ = scopeFlags(self.prefInt("scope"))
+			allFonts, allGlyphs, allMasters = scopeFlags(self.prefInt("scope"), withMasters=True)
 
 			theseFonts = fontsInScope(allFonts)
 			if not theseFonts:
@@ -167,6 +167,7 @@ class FindCloseEncounters(mekkaObject):
 				print("Find Close Encounters of Orthogonal Line Segments Report for %s" % fontFileName(thisFont))
 				print()
 
+				currentMasterID = thisFont.selectedFontMaster.id
 				collectedLayers = []
 				for g in glyphsInScope(thisFont, allGlyphs):
 					lastItem = g.name
@@ -192,6 +193,8 @@ class FindCloseEncounters(mekkaObject):
 							continue
 					for layer in g.layers:
 						if not layer.isMasterLayer and not layer.isSpecialLayer:
+							continue
+						if not allMasters and layer.associatedMasterId != currentMasterID:
 							continue
 						if not layer.paths and not includeComposites:
 							continue
