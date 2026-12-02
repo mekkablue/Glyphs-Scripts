@@ -118,7 +118,7 @@ class MetricsKeyManager(mekkaObject):
 		tooltipText = "Adds glyphs with symmetrical SBs to =| in the right metrics keys. Add a threshold in units for catching SBs off by a unit or two."
 		self.w.symmetricButton = vanilla.Button("auto", "Add =|", callback=self.AddMissingSymmetricKeys)
 		self.w.symmetricThreshold = SteppingEditText("auto", "2", callback=self.SavePreferences, sizeStyle="small", formatter=integerFormatter(0))
-		self.w.symmetricThresholdText = vanilla.TextBox("auto", "Threshold", sizeStyle="small", selectable=True)
+		self.w.symmetricThresholdText = vanilla.TextBox("auto", "Threshold:", sizeStyle="small", selectable=True)
 		self.w.symmetricButton.setToolTip(tooltipText)
 		self.w.symmetricThreshold.setToolTip(tooltipText)
 		self.w.symmetricThresholdText.setToolTip(tooltipText)
@@ -144,7 +144,7 @@ class MetricsKeyManager(mekkaObject):
 		self.w.status.getNSTextField().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# labels: right-aligned, same width
-		labelNames = ("LeftMetricsKeysText", "RightMetricsKeysText", "WidthMetricsKeysText")
+		labelNames = ("LeftMetricsKeysText", "RightMetricsKeysText", "WidthMetricsKeysText", "symmetricThresholdText")
 		widestLabel = "WidthMetricsKeysText"  # the label with the longest text
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
@@ -171,9 +171,11 @@ class MetricsKeyManager(mekkaObject):
 				"H:|-inset-[LeftMetricsKeysText]-gap-[LeftMetricsKeys]-inset-|",
 				"H:|-inset-[RightMetricsKeysText]-gap-[RightMetricsKeys]-inset-|",
 				"H:|-inset-[WidthMetricsKeysText]-gap-[WidthMetricsKeys]-inset-|",
-				"H:|-inset-[symmetricButton(>=70)]-gap-[symmetricThreshold(40)]-gap-[symmetricThresholdText]-gap-[deleteAllButton(>=70)]-(>=gap)-[resetButton(>=70)]-gap-[scanButton(>=70)]-gap-[runButton(>=70)]-inset-|",
+				"H:|-inset-[symmetricThresholdText]-gap-[symmetricThreshold(40)]-gap-[symmetricButton(>=70)]-(>=inset)-|",
+				# risky buttons (hard to undo) at the far left, away from Apply:
+				"H:|-inset-[deleteAllButton(>=70)]-gap-[resetButton(>=70)]-gap-[scanButton(>=70)]-(>=gap)-[runButton(>=70)]-inset-|",
 				"H:|-inset-[status]-inset-|",
-				"V:|-gap-[LeftMetricsKeys(>=minBoxHeight)]-boxGap-[RightMetricsKeys]-boxGap-[WidthMetricsKeys]-row-[status]-row-[runButton]-inset-|",
+				"V:|-gap-[LeftMetricsKeys(>=minBoxHeight)]-boxGap-[RightMetricsKeys]-boxGap-[WidthMetricsKeys]-row-[symmetricThreshold]-row-[status]-row-[runButton]-inset-|",
 				# the three editors always have the same height:
 				{"view1": self.w.RightMetricsKeys, "attribute1": "height", "view2": self.w.LeftMetricsKeys, "attribute2": "height"},
 				{"view1": self.w.WidthMetricsKeys, "attribute1": "height", "view2": self.w.LeftMetricsKeys, "attribute2": "height"},
@@ -181,10 +183,9 @@ class MetricsKeyManager(mekkaObject):
 				{"view1": self.w.LeftMetricsKeysText, "attribute1": "top", "view2": self.w.LeftMetricsKeys, "attribute2": "top"},
 				{"view1": self.w.RightMetricsKeysText, "attribute1": "top", "view2": self.w.RightMetricsKeys, "attribute2": "top"},
 				{"view1": self.w.WidthMetricsKeysText, "attribute1": "top", "view2": self.w.WidthMetricsKeys, "attribute2": "top"},
-				# all controls of the button row share the vertical center of the run button:
-				{"view1": self.w.symmetricButton, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
-				{"view1": self.w.symmetricThreshold, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
-				{"view1": self.w.symmetricThresholdText, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
+				# the buttons of the bottom row share the vertical center of the run button:
+				{"view1": self.w.symmetricButton, "attribute1": "centerY", "view2": self.w.symmetricThreshold, "attribute2": "centerY"},
+				{"view1": self.w.symmetricThresholdText, "attribute1": "centerY", "view2": self.w.symmetricThreshold, "attribute2": "centerY"},
 				{"view1": self.w.deleteAllButton, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				{"view1": self.w.resetButton, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
 				{"view1": self.w.scanButton, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
