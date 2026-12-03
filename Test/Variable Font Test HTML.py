@@ -813,13 +813,18 @@ def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, fe
 				overflow-x: hidden;
 			}
 			#flexbox {
+				position: relative;
 				display: flex;
 				flex-flow: column;
 				height: 100%%;
 			}
 			#controls {
-				flex: 0 1 auto;
-				background-color: white;
+				/* overlays the text area (which pads itself by the controls' height), so the font shows through while scrolling */
+				position: absolute;
+				top: 0;
+				left: 0;
+				z-index: 10;
+				background-color: rgba(255, 255, 255, 0.4);
 				margin: 2px 0 0 0;
 				padding: 0;
 				width: 100%%;
@@ -970,7 +975,7 @@ def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, fe
 				flex: 1 1 auto;
 				border: 0 solid transparent;
 				margin: auto;
-				padding: 0 0 0.6em 0;
+				padding: var(--controls-height, 0px) 0 0.6em 0; /* room for the overlaying controls */
 				line-height: 1em;
 				width: 100%%;
 				color: black;
@@ -995,7 +1000,7 @@ def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, fe
 				background-repeat: no-repeat;
 				background-attachment: local;
 				background-size: 100%% var(--metrics-band-height, 1em);
-				background-position: 0 var(--metrics-band-top, 0);
+				background-position: 0 calc(var(--metrics-band-top, 0px) + var(--controls-height, 0px));
 			}
 			body[data-metrics] .gridCell {
 				background-image: linear-gradient(var(--metrics-color), var(--metrics-color));
@@ -1150,7 +1155,7 @@ def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, fe
 				.playBtn:hover { background: #555; }
 
 				#controls {
-					background-color: black;
+					background-color: rgba(0, 0, 0, 0.4);
 				}
 				#textarea {
 					color: white;
@@ -1192,6 +1197,7 @@ def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, fe
 
 			const animStates = {};
 			const animFreq = [0, 1/2.1, 1/1.3, 1/0.8]; // cycles/second for speeds 0-3
+			let animLoopMode = false; // false: back and forth with ease (cosine), true: linear min->max, then restart at min
 			function setAxisSpeed(axisTag, newSpeed) {
 				if (!animStates[axisTag]) {
 					animStates[axisTag] = {speed: 0, animId: null, startTime: 0, phaseOffset: 0};
@@ -1199,15 +1205,22 @@ def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, fe
 				const state = animStates[axisTag];
 				const now = performance.now();
 				let currentPhase;
-				if (state.speed > 0) {
+				if (state.speed > 0 && animLoopMode) {
+					const t = (now - state.startTime) / 1000;
+					currentPhase = (state.phaseOffset + animFreq[state.speed] * t) %% 1;
+				} else if (state.speed > 0) {
 					const t = (now - state.startTime) / 1000;
 					currentPhase = 2 * Math.PI * animFreq[state.speed] * t + state.phaseOffset;
 				} else {
 					const slider = document.getElementById(axisTag);
 					const minV = parseFloat(slider.min), maxV = parseFloat(slider.max);
-					const center = (minV + maxV) / 2, amplitude = (maxV - minV) / 2;
-					const ratio = amplitude > 0 ? (parseFloat(slider.value) - center) / amplitude : 0;
-					currentPhase = Math.acos(Math.max(-1, Math.min(1, ratio)));
+					if (animLoopMode) {
+						currentPhase = maxV > minV ? (parseFloat(slider.value) - minV) / (maxV - minV) : 0;
+					} else {
+						const center = (minV + maxV) / 2, amplitude = (maxV - minV) / 2;
+						const ratio = amplitude > 0 ? (parseFloat(slider.value) - center) / amplitude : 0;
+						currentPhase = Math.acos(Math.max(-1, Math.min(1, ratio)));
+					}
 				}
 				if (state.animId) { cancelAnimationFrame(state.animId); state.animId = null; }
 				state.speed = newSpeed;
@@ -1229,12 +1242,35 @@ def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, fe
 					const minV = parseFloat(slider.min), maxV = parseFloat(slider.max);
 					const center = (minV + maxV) / 2, amplitude = (maxV - minV) / 2;
 					const t = (time - s.startTime) / 1000;
-					slider.value = center + amplitude * Math.cos(s.phaseOffset + 2 * Math.PI * animFreq[s.speed] * t);
+					if (animLoopMode) {
+						slider.value = minV + (maxV - minV) * ((s.phaseOffset + animFreq[s.speed] * t) %% 1);
+					} else {
+						slider.value = center + amplitude * Math.cos(s.phaseOffset + 2 * Math.PI * animFreq[s.speed] * t);
+					}
 					updateSlider();
 					s.animId = requestAnimationFrame(animFrame);
 				}
 				state.animId = requestAnimationFrame(animFrame);
 				updatePlayAllButton();
+			}
+			function toggleLoopMode() {
+				// restart running animations from their current slider positions in the new mode
+				const running = [];
+				for (const axisTag in animStates) {
+					const state = animStates[axisTag];
+					if (state.speed > 0) {
+						running.push([axisTag, state.speed]);
+						if (state.animId) { cancelAnimationFrame(state.animId); state.animId = null; }
+						state.speed = 0;
+					}
+				}
+				animLoopMode = !animLoopMode;
+				const btn = document.getElementById('loopMode');
+				if (btn) {
+					btn.textContent = animLoopMode ? '🔂' : '🔁';
+					btn.title = animLoopMode ? 'Play mode: continuous loop from min to max (click for back and forth with ease)' : 'Play mode: back and forth with ease (click for continuous loop from min to max)';
+				}
+				for (const [axisTag, speed] of running) setAxisSpeed(axisTag, speed);
 			}
 			function toggleAnimation(axisTag) {
 				const current = animStates[axisTag] ? animStates[axisTag].speed : 0;
@@ -1715,6 +1751,15 @@ def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, fe
 					}
 				}
 			}
+			function syncControlsHeight() {
+				// the controls overlay the text area, which pads itself by their height
+				const controls = document.getElementById("controls");
+				document.documentElement.style.setProperty("--controls-height", controls.offsetHeight + "px");
+			}
+			window.addEventListener("DOMContentLoaded", () => {
+				new ResizeObserver(syncControlsHeight).observe(document.getElementById("controls"));
+				syncControlsHeight();
+			});
 			function toggleMenu() {
 				const menu = document.getElementById("featureControls");
 				menu.hidden = !menu.hidden;
@@ -1777,6 +1822,7 @@ def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, fe
 				<a onclick="reloadFontFace();" id="reload" class="emojiButton" title="Reload the font from disk (Ctrl-U)">🔄</a>
 				<a onclick="toggleGridView();" id="gridToggle" class="emojiButton" title="Toggle grid view of all glyphs (Ctrl-G)">🔡</a>
 				<a onclick="togglePlayAll();" id="playAll" class="emojiButton" title="Animate all axes / pause (Ctrl-P)">▶️</a>
+				<a onclick="toggleLoopMode();" id="loopMode" class="emojiButton" title="Play mode: back and forth with ease (click for continuous loop from min to max)">🔁</a>
 
 			<!-- Samsa -->
 				%s
