@@ -243,15 +243,19 @@ def saveFileInLocation(content="", fileName="test.txt", filePath="~/Desktop"):
 	return True
 
 
-def currentOTVarExportPath(useExportPath=False):
-	exportPath = Glyphs.defaults["GSVariableExportPath"] or Glyphs.defaults["GXExportPathManual"]
-	if Glyphs.versionNumber and 3 <= Glyphs.versionNumber < 4:
+def currentOTVarExportPath():
+	if Glyphs.versionNumber >= 4:
+		# Glyphs 4: if the Export Path of the Save dialog was not used, the most recent path is the manual one
+		if Glyphs.defaults["GSVariableUseExportPath"]:
+			return Glyphs.defaults["GSVariableExportPath"]
+		return Glyphs.defaults["GSVariableExportPathManual"]
+	elif Glyphs.versionNumber >= 3:
 		useExportPath = Glyphs.defaults["GXExportUseExportPath"]
-	elif Glyphs.versionNumber and Glyphs.versionNumber < 3:
+		manualKey, pathKey = "GXExportPathManual", "GXExportPath"
+	else:
 		useExportPath = Glyphs.defaults["GXPluginUseExportPath"]
-	if useExportPath:
-		exportPath = Glyphs.defaults["GXExportPath"]
-	return exportPath
+		manualKey, pathKey = "GXExportPathManual", "GXExportPath"
+	return Glyphs.defaults[pathKey] if useExportPath else Glyphs.defaults[manualKey]
 
 
 def resolveFamilyNamesPlaceholder(name, thisFont):

@@ -61,10 +61,16 @@ def currentWebExportPath():
 		exportPath = Glyphs.defaults["WebfontPluginExportPathManual"]
 		if Glyphs.defaults["WebfontPluginUseExportPath"]:
 			exportPath = Glyphs.defaults["WebfontPluginExportPath"]
-	else:
-		# GLYPHS 3 and 4 (Glyphs 4 renamed the key to OTFUseExportPath)
+	elif Glyphs.versionNumber < 4.0:
+		# GLYPHS 3
 		exportPath = Glyphs.defaults["OTFExportPathManual"]
-		if Glyphs.defaults["OTFExportUseExportPath"] or Glyphs.defaults["OTFUseExportPath"]:
+		if Glyphs.defaults["OTFExportUseExportPath"]:
+			exportPath = Glyphs.defaults["OTFExportPath"]
+	else:
+		# GLYPHS 4 (renamed the key to OTFUseExportPath): if the Export Path of the Save dialog
+		# was not used, the most recent path is the manual one
+		exportPath = Glyphs.defaults["OTFExportPathManual"]
+		if Glyphs.defaults["OTFUseExportPath"]:
 			exportPath = Glyphs.defaults["OTFExportPath"]
 	return exportPath
 
