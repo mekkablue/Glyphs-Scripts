@@ -326,8 +326,15 @@ def otVarFileName(thisFont, thisInstance=None):
 			# from the resolved family name of the instance instead, like the exported file
 			# (e.g. "Wei_sraum Pro VF" > Wei_sraumProVF.otf). A family name set in the VF setting is used as is;
 			# Glyphs only adds the "VF" suffix on its own if the VF setting has no family name (then there is
-			# no placeholder in the file name Glyphs reports, and this branch is not reached):
+			# no placeholder in the file name Glyphs reports, and this branch is not reached).
+			# That does not hold for a family name like "{{{familyNames}}} Alternate": Glyphs still appends "VF"
+			# (MijneerstepixelfontAlternateVF.otf), so keep a trailing VF/GX of the reported name:
+			reportedFileName = fileName
 			fileName = familyNameOfInstance(thisInstance).replace(" ", "")
+			for variableSuffix in ("VF", "GX"):
+				if reportedFileName.endswith(variableSuffix) and not fileName.endswith(variableSuffix):
+					fileName += variableSuffix
+					break
 		if not fileName:
 			fileName = thisInstance.customParameters["fileName"]
 			if not fileName:
