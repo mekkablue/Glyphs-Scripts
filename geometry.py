@@ -120,7 +120,7 @@ def bezier(x1, y1, x2, y2, x3, y3, x4, y4, t):
 	return x, y
 
 
-def removeInflection(points, offsetT=0.2, tolerance=1.4):
+def removeInflection(points, offsetT=0.2, tolerance=1.4, keepDirection=True):
 	"""
 	Tries to replace a double curve segment (on off off on off off on) with a single one (on off off on).
 
@@ -128,6 +128,9 @@ def removeInflection(points, offsetT=0.2, tolerance=1.4):
 	offsetT: the single segment is fitted at t = 0.5 - offsetT, 0.5, 0.5 + offsetT. The double segment counts as
 		one curve, whose t runs from 0.0 to 1.0, with the middle oncurve at 0.5, i.e., each half takes 2*t % 1.
 	tolerance: maximum distance in units between each of the three fitted points and the double segment.
+	keepDirection: if True, the new handles stay on the lines of the first (points[0], points[1]) and last
+		(points[6], points[5]) on-off pairs of the input, and only their lengths are fitted. Returns None if
+		the fit would need a handle pointing in the opposite direction.
 
 	Returns a list of 4 points (same type as the input; first and last oncurve unchanged),
 	or None if there is no such segment within the tolerance.
@@ -150,28 +153,61 @@ def removeInflection(points, offsetT=0.2, tolerance=1.4):
 	targets = [pointOnDoubleSegment(t) for t in ts]
 	start, end = coordinates[0], coordinates[6]
 
-	# B(t) = start*a + c1*b + c2*c + end*d, with unknown c1, c2: three equations, two unknowns per axis.
-	# Solve by least squares (normal equations).
-	weights = []
-	for t in ts:
-		weights.append((3 * t * (1 - t)**2, 3 * t**2 * (1 - t)))
-	a11 = sum(b * b for b, c in weights)
-	a12 = sum(b * c for b, c in weights)
-	a22 = sum(c * c for b, c in weights)
-	determinant = a11 * a22 - a12 * a12
-	if abs(determinant) < 1e-12:
-		return None
+	weights = [(3 * t * (1 - t)**2, 3 * t**2 * (1 - t)) for t in ts]
 
-	solved = []
-	for axis in (0, 1):
-		rightSides = []
-		for t, target in zip(ts, targets):
-			rightSides.append(target[axis] - start[axis] * (1 - t)**3 - end[axis] * t**3)
-		r1 = sum(w[0] * r for w, r in zip(weights, rightSides))
-		r2 = sum(w[1] * r for w, r in zip(weights, rightSides))
-		solved.append(((r1 * a22 - r2 * a12) / determinant, (a11 * r2 - a12 * r1) / determinant))
-	control1 = (solved[0][0], solved[1][0])
-	control2 = (solved[0][1], solved[1][1])
+	if keepDirection:
+		# handle1 = start + a * direction1, handle2 = end + b * direction2: two unknowns for all six equations
+		direction1 = (coordinates[1][0] - start[0], coordinates[1][1] - start[1])
+		direction2 = (coordinates[5][0] - end[0], coordinates[5][1] - end[1])
+		columns = ([], [])  # per unknown: its influence on every axis of every fitted point
+		residuals = []
+		for t, (w1, w2), target in zip(ts, weights, targets):
+			for axis in (0, 1):
+				columns[0].append(w1 * direction1[axis])
+				columns[1].append(w2 * direction2[axis])
+				base = start[axis] * ((1 - t)**3 + w1) + end[axis] * (w2 + t**3)
+				residuals.append(target[axis] - base)
+		a11 = sum(v * v for v in columns[0])
+		a12 = sum(v * w for v, w in zip(*columns))
+		a22 = sum(w * w for w in columns[1])
+		r1 = sum(v * r for v, r in zip(columns[0], residuals))
+		r2 = sum(w * r for w, r in zip(columns[1], residuals))
+		if a11 < 1e-12 and a22 < 1e-12:  # both handles have no length, so no direction
+			factor1, factor2 = 0.0, 0.0
+		elif a11 < 1e-12:
+			factor1, factor2 = 0.0, r2 / a22
+		elif a22 < 1e-12:
+			factor1, factor2 = r1 / a11, 0.0
+		else:
+			determinant = a11 * a22 - a12 * a12
+			if abs(determinant) < 1e-12:
+				return None
+			factor1 = (r1 * a22 - r2 * a12) / determinant
+			factor2 = (a11 * r2 - a12 * r1) / determinant
+		if factor1 < 0 or factor2 < 0:
+			return None
+		control1 = (start[0] + factor1 * direction1[0], start[1] + factor1 * direction1[1])
+		control2 = (end[0] + factor2 * direction2[0], end[1] + factor2 * direction2[1])
+	else:
+		# B(t) = start*a + c1*b + c2*c + end*d, with unknown c1, c2: three equations, two unknowns per axis.
+		# Solve by least squares (normal equations).
+		a11 = sum(b * b for b, c in weights)
+		a12 = sum(b * c for b, c in weights)
+		a22 = sum(c * c for b, c in weights)
+		determinant = a11 * a22 - a12 * a12
+		if abs(determinant) < 1e-12:
+			return None
+
+		solved = []
+		for axis in (0, 1):
+			rightSides = []
+			for t, target in zip(ts, targets):
+				rightSides.append(target[axis] - start[axis] * (1 - t)**3 - end[axis] * t**3)
+			r1 = sum(w[0] * r for w, r in zip(weights, rightSides))
+			r2 = sum(w[1] * r for w, r in zip(weights, rightSides))
+			solved.append(((r1 * a22 - r2 * a12) / determinant, (a11 * r2 - a12 * r1) / determinant))
+		control1 = (solved[0][0], solved[1][0])
+		control2 = (solved[0][1], solved[1][1])
 
 	for t, target in zip(ts, targets):
 		x, y = bezier(start[0], start[1], control1[0], control1[1], control2[0], control2[1], end[0], end[1], t)
