@@ -120,6 +120,70 @@ def bezier(x1, y1, x2, y2, x3, y3, x4, y4, t):
 	return x, y
 
 
+def removeInflection(points, offsetT=0.2, tolerance=1.4):
+	"""
+	Tries to replace a double curve segment (on off off on off off on) with a single one (on off off on).
+
+	points: 7 points (NSPoint or (x, y) tuples) of the double segment.
+	offsetT: the single segment is fitted at t = 0.5 - offsetT, 0.5, 0.5 + offsetT. The double segment counts as
+		one curve, whose t runs from 0.0 to 1.0, with the middle oncurve at 0.5, i.e., each half takes 2*t % 1.
+	tolerance: maximum distance in units between each of the three fitted points and the double segment.
+
+	Returns a list of 4 points (same type as the input; first and last oncurve unchanged),
+	or None if there is no such segment within the tolerance.
+	"""
+	if len(points) != 7:
+		return None
+	usesNSPoint = hasattr(points[0], "x")
+	coordinates = [(point.x, point.y) if usesNSPoint else (point[0], point[1]) for point in points]
+
+	def pointOnDoubleSegment(t):
+		if t <= 0.5:
+			start = 0
+			localT = t * 2
+		else:
+			start = 3
+			localT = t * 2 - 1
+		return bezier(*[value for coordinate in coordinates[start:start + 4] for value in coordinate], localT)
+
+	ts = (0.5 - offsetT, 0.5, 0.5 + offsetT)
+	targets = [pointOnDoubleSegment(t) for t in ts]
+	start, end = coordinates[0], coordinates[6]
+
+	# B(t) = start*a + c1*b + c2*c + end*d, with unknown c1, c2: three equations, two unknowns per axis.
+	# Solve by least squares (normal equations).
+	weights = []
+	for t in ts:
+		weights.append((3 * t * (1 - t)**2, 3 * t**2 * (1 - t)))
+	a11 = sum(b * b for b, c in weights)
+	a12 = sum(b * c for b, c in weights)
+	a22 = sum(c * c for b, c in weights)
+	determinant = a11 * a22 - a12 * a12
+	if abs(determinant) < 1e-12:
+		return None
+
+	solved = []
+	for axis in (0, 1):
+		rightSides = []
+		for t, target in zip(ts, targets):
+			rightSides.append(target[axis] - start[axis] * (1 - t)**3 - end[axis] * t**3)
+		r1 = sum(w[0] * r for w, r in zip(weights, rightSides))
+		r2 = sum(w[1] * r for w, r in zip(weights, rightSides))
+		solved.append(((r1 * a22 - r2 * a12) / determinant, (a11 * r2 - a12 * r1) / determinant))
+	control1 = (solved[0][0], solved[1][0])
+	control2 = (solved[0][1], solved[1][1])
+
+	for t, target in zip(ts, targets):
+		x, y = bezier(start[0], start[1], control1[0], control1[1], control2[0], control2[1], end[0], end[1], t)
+		if math.hypot(x - target[0], y - target[1]) > tolerance:
+			return None
+
+	result = [start, control1, control2, end]
+	if usesNSPoint:
+		return [NSPoint(x, y) for x, y in result]
+	return result
+
+
 def bothPointsAreOnSameSideOfOrigin(pointA, pointB, pointOrigin):
 	returnValue = True
 	xDiff = (pointA.x - pointOrigin.x) * (pointB.x - pointOrigin.x)
