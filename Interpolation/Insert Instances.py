@@ -77,6 +77,24 @@ For going from medium to very bold weights, try Reverse Luc(as). It has big jump
 distributionNames = ("linear", "Pablo", "Schneider", "Abraham", "Luc(as)", "Reverse Luc(as)", "Mirrored Luc(as)")
 
 
+def defaultRangeForAxis(tag):
+	"""slnt: upright is 0 (elidable) and Oblique is negative, so the names run from max to min."""
+	return "0:min" if tag == "slnt" else "min:max"
+
+
+def parseRangeValue(text, fallback, axisMin, axisMax):
+	"""Translates 'min', 'max' or a number into a value; anything else (or empty) returns fallback."""
+	text = text.strip().lower()
+	if text == "min":
+		return axisMin
+	if text == "max":
+		return axisMax
+	try:
+		return float(text)
+	except ValueError:
+		return fallback
+
+
 def distribute_lucas(min, max, n):
 	if min == 0:
 		min = max / 1000.0
@@ -987,7 +1005,7 @@ class InstanceMakerV4(mekkaObject):
 				self.prefDict["wght_algorithm"] = 0   # linear
 			else:
 				self.prefDict[f"{safeTag}_values"] = defaultNamesForAxis(tag)
-				self.prefDict[f"{safeTag}_range"] = "min:max"
+				self.prefDict[f"{safeTag}_range"] = defaultRangeForAxis(tag)
 
 		inset = 15
 		windowWidth = 440
@@ -1090,8 +1108,8 @@ class InstanceMakerV4(mekkaObject):
 					# "Range:" label + field
 					rangeLabelName = f"rangeLabel_{safeTag}"
 					setattr(self.w, rangeLabelName, vanilla.TextBox("auto", "Range:", sizeStyle="small"))
-					rangeField = vanilla.EditText("auto", "min:max", callback=self.SavePreferences, sizeStyle="small")
-					rangeField.setToolTip("Distribution range as min:max. Use 'min'/'max' for the axis endpoints, or leave as 'min:max' for the full range. Examples: 'min:100', '200:max', '75:125'.")
+					rangeField = vanilla.EditText("auto", defaultRangeForAxis(tag), callback=self.SavePreferences, sizeStyle="small")
+					rangeField.setToolTip("Distribution range as min:max. Use 'min'/'max' for the axis endpoints, or leave as 'min:max' for the full range. The first value gets the first name, the last value the last name, so 'max:min' reverses the direction (slnt defaults to '0:min', because upright is 0 and Oblique is negative). Examples: 'min:100', '200:max', '75:125', 'max:min'.")
 					setattr(self.w, f"{safeTag}_range", rangeField)
 
 					labelNames += [valuesLabelName, rangeLabelName]
@@ -1201,7 +1219,7 @@ class InstanceMakerV4(mekkaObject):
 				getattr(self.w, "wght_algorithm").set(0)  # linear
 			else:
 				getattr(self.w, f"{safeTag}_values").set(defaultNamesForAxis(tag))
-				getattr(self.w, f"{safeTag}_range").set("min:max")
+				getattr(self.w, f"{safeTag}_range").set(defaultRangeForAxis(tag))
 		self.SavePreferences()
 		self.setStatus("↩️ Reset to defaults.")
 
@@ -1262,22 +1280,14 @@ class InstanceMakerV4(mekkaObject):
 				# Values are particle names (strings), not numbers
 				names = [v.strip() for v in valuesStr.split(",") if v.strip()]
 
+				# the first value goes with the first name, the last with the last name,
+				# so "max:min" runs from the axis maximum down to the minimum
 				rangeMin = axisMin
 				rangeMax = axisMax
 				if ":" in rangeStr:
 					minPart, maxPart = rangeStr.split(":", 1)
-					minPart = minPart.strip()
-					maxPart = maxPart.strip()
-					if minPart and minPart.lower() != "min":
-						try:
-							rangeMin = float(minPart)
-						except ValueError:
-							pass
-					if maxPart and maxPart.lower() != "max":
-						try:
-							rangeMax = float(maxPart)
-						except ValueError:
-							pass
+					rangeMin = parseRangeValue(minPart, axisMin, axisMin, axisMax)
+					rangeMax = parseRangeValue(maxPart, axisMax, axisMin, axisMax)
 
 				# Distribute names linearly across the range
 				internalVals = applyDistribution("linear", rangeMin, rangeMax, len(names))
