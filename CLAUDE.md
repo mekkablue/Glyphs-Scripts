@@ -475,6 +475,32 @@ let the right controls take the extra width:
 - **Wrapping text** needs the fixed height and lowered compression resistance described above, otherwise its
   intrinsic one-line width becomes the minimum width.
 
+**Window jumps up or down on the first resize.** A window with a fixed height (`makeWindowResizable()` without
+`vertical=True`) stores the content height as `contentMinSize`/`contentMaxSize` when it is called, which is before the
+window is open and laid out. The frame is autosaved too, so after the layout changed (or if the measured height was
+slightly off) the restored height differs from those limits. On the first horizontal resize AppKit snaps the window to
+the limits, and since the frame origin is at the bottom left, the top edge moves. Fix (seen in
+`Build Glyphs/Build Arrows.py`): right after `self.w.open()`, call a method that sets the window to the height the
+content needs, keeping its top edge, and resets the height limits to that value, keeping the widths:
+
+```python
+def fitHeightKeepingTop(self):
+	nsWindow = self.w.getNSWindow()
+	fittingHeight = nsWindow.contentView().fittingSize().height
+	frame = nsWindow.frame()
+	delta = fittingHeight - nsWindow.contentRectForFrameRect_(frame).size.height
+	if abs(delta) > 0.5:
+		frame.origin.y -= delta  # the top edge stays where it is
+		frame.size.height += delta
+		nsWindow.setFrame_display_(frame, True)
+	minSize, maxSize = nsWindow.contentMinSize(), nsWindow.contentMaxSize()
+	nsWindow.setContentMinSize_((minSize.width, fittingHeight))
+	nsWindow.setContentMaxSize_((maxSize.width, fittingHeight))
+```
+
+Only the second half (resetting the limits) was verified to be what cured the jump; keep both. This belongs in
+`makeWindowResizable()` or `mekkaObject` once it is confirmed in a second script.
+
 ### Frame-based layout
 
 No script places controls with `posSize` tuples and a running `linePos` any more. If you meet one (an old script, or
