@@ -259,6 +259,12 @@ and the status line if it predicts or reports something. One short sentence (or 
 where it is not obvious, what value it expects. Do not repeat the label word for word. A label and its field share one
 tooltip (see below), and purely decorative elements (dividers, progress bars, the description text) need none.
 
+**Keep tooltips short: aim for about 130 characters, and stay under 200.** The model is the tooltip of the Overshoot
+field in Build Math Operators (133 characters): “Overshoot of the dots in ÷: each dot is as wide as the stroke plus
+twice this value, so the circles do not look smaller than the bar.” Say what the control does and what its range or
+unit means, nothing more. Long tooltips (up to a short paragraph) are only for a control that is technically complex
+and central to the script, like the distribution in Insert Instances. When in doubt, cut.
+
 Use vanilla's `.setToolTip()` directly on the element — this is the preferred modern approach:
 
 ```python

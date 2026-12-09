@@ -750,7 +750,7 @@ class BuildMathOperators(mekkaObject):
 		)
 
 		self.w.drawMode = vanilla.VerticalRadioGroup("auto", ("Draw from scratch", "Derive from minus"), callback=self.drawModeChanged, sizeStyle="small")
-		self.w.drawMode.setToolTip("From scratch: the stroke, width and sidebearings come from the fields. Derive from minus: the stroke is the thickness of your minus, and when you switch to it the width and the sidebearings are filled in from the minus, assuming it is centered. The minus itself is redrawn like all other operators, so afterwards only its thickness counts.")
+		self.w.drawMode.setToolTip("From scratch: stroke, width and sidebearings come from the fields. Derive from minus: the stroke is the thickness of your minus, and width and sidebearings are taken from it. The minus is redrawn too.")
 
 		tooltipText = "The operators that are drawn. Tick the boxes behind them to draw the less and greater symbols, and asciitilde and asciicircum as well."
 		self.w.drawLabel = vanilla.TextBox("auto", "Draw", sizeStyle="small")
@@ -762,13 +762,13 @@ class BuildMathOperators(mekkaObject):
 		self.w.widthLabel = vanilla.TextBox("auto", "Width", sizeStyle="small")
 		self.w.widthLabel.setToolTip(tooltipText)
 		self.w.widthMode = vanilla.PopUpButton("auto", ("Number", "Same as zero", "Same as glyph…"), callback=self.SavePreferences, sizeStyle="small")
-		self.w.widthMode.setToolTip("Number: width in units. Same as zero: width of zero.tf, or else zero.tosf, or else zero, in each master (%i if the font has no zero). Same as glyph: width of the glyph in the field." % fallbackPlusWidth)
+		self.w.widthMode.setToolTip("Number, the width of zero.tf (or zero.tosf, zero; %i if there is none), or the width of the glyph in the field." % fallbackPlusWidth)
 		self.w.plusWidth = SteppingEditText("auto", "600", formatter=integerFormatter(1), callback=self.SavePreferences, sizeStyle="small")
 		self.w.plusWidth.setToolTip("Width of the plus in units. Use the arrow keys to step.")
 		self.w.plusWidthGlyph = vanilla.EditText("auto", "zero.tf", callback=self.SavePreferences, sizeStyle="small")
 		self.w.plusWidthGlyph.setToolTip("Name of the glyph whose width the plus takes.")
 
-		tooltipText = "The operators are vertically centered on this height, all on the same center. If the lowest of all operators (drawn now or not) would end up below the baseline, all are raised together until it touches the baseline. The caret ^ is the exception: its tip touches the cap height."
+		tooltipText = "All operators are centered on this height. If the lowest would end up below the baseline, all are raised together. The caret ^ hangs from the cap height."
 		self.w.centerLabel = vanilla.TextBox("auto", "Center on", sizeStyle="small")
 		self.w.centerLabel.setToolTip(tooltipText)
 		self.w.centerMode = vanilla.PopUpButton("auto", ("Half cap height", "Half x-height", "Center of figures", "Center of glyphs"), callback=self.SavePreferences, sizeStyle="small")
@@ -812,18 +812,18 @@ class BuildMathOperators(mekkaObject):
 		addField("barDistance", "=", 100, "Space between the two horizontals in = ≠ ≈, from edge to edge, in units.", 1)
 		addField("waveBend", "≈~", 40, "Amount of bending of the waves in ≈ and ~, in units: the distance between the corner nodes at the ends and the first extremes of the curve. 0 makes straight bars.", 0)
 		addField("shapeDistance", "±≤≥", 100, "Space between the plus and the minus in ±, and between the chevron and the bar in ≤ ≥, from edge to edge, in units. The field behind it adapts the height.", 1)
-		addField("shapeAdaptation", None, 100, "Adaptation of the height of ± and ≤ ≥, in percent. 100: ± is as tall as + (its plus gets a shorter vertical stroke) and ≤ ≥ are as tall as < > (their chevron gets flatter). 0: no adaptation, the plus and the chevron stay as they are and ± and ≤ ≥ get taller by the distance and the bar. In between: partly.", 0, 100)
+		addField("shapeAdaptation", None, 100, "Height adaptation of ± and ≤ ≥, in percent. 100: as tall as + and < >. 0: taller by the distance and the bar.", 0, 100)
 
 		tooltipText = "Angles: the crossing of the diagonals in ×, the angle and the butts of the arms of < and >, and the angle and the end cuts of the slash in ≠."
 		self.w.anglesLabel = vanilla.TextBox("auto", "Angles", sizeStyle="small")
 		self.w.anglesLabel.setToolTip(tooltipText)
-		addField("multiplyAngle", "×", 0, "Crossing of the diagonals of ×, in degrees: 0 is a crossing of 90°. Negative values rotate both diagonals toward vertical by that many degrees, positive values toward horizontal. The arms keep their length, so × gets wider or taller.", -40, 40)
-		addField("chevronAngle", None, 30, "Angle of the arms of < and > against the horizontal, in degrees. It controls their vertical size: the smaller the angle, the flatter they are (5° is the smallest), the larger, the taller (80° is the largest). ≤ and ≥ derive from < and > through the distances and the adaptation.", 5, 80)
-		addField("chevronButt", None, 0, "Angle of the butts (the cut ends of the arms) of < > ≤ ≥, in degrees: 0 cuts at right angles to the arm. Positive values turn the butts outward (counterclockwise at the top, clockwise at the bottom), negative values inward. The maximum is the arm angle (vertical butts), the minimum is the arm angle minus 90 (horizontal butts); the field follows the arm angle. The stroke keeps its thickness.", -90, 80)
+		addField("multiplyAngle", "×", 0, "Crossing of the diagonals of ×, in degrees: 0 is 90°. Negative values turn both diagonals toward vertical, positive toward horizontal.", -40, 40)
+		addField("chevronAngle", None, 30, "Angle of the arms of < and > against the horizontal, in degrees: the smaller, the flatter (5° to 80°).", 5, 80)
+		addField("chevronButt", None, 0, "Angle of the butts of < > ≤ ≥, in degrees: 0 is at right angles to the arm, positive turns outward, negative inward. Limited to horizontal (arm angle − 90) and vertical (arm angle).", -90, 80)
 		self.w.chevronAngleLabel = vanilla.TextBox("auto", "<>", sizeStyle="small")
-		self.w.chevronAngleLabel.setToolTip("The arms of < >. First field: their angle against the horizontal, in degrees. Second field: the angle of their butts, 0 at right angles to the arm, positive outward, negative inward, from horizontal (arm angle − 90) to vertical (arm angle).")
+		self.w.chevronAngleLabel.setToolTip("The arms of < >: their angle against the horizontal, and the angle of their butts.")
 		addField("slashAngle", None, 27, "Angle of the slash in ≠, clockwise from vertical, in degrees: 0 is a vertical slash, 27 is the usual slant.", -80, 80)
-		addField("slashEnds", None, 0, "Cut at the ends of the slash in ≠: 0 is a horizontal cutoff, 100 is perpendicular to the stroke, 200 is a vertical cutoff. In between, the cut turns gradually. For very upright slashes a vertical cutoff would run along the stroke, so it is limited to what keeps the shape valid.", 0, 200)
+		addField("slashEnds", None, 0, "Cut at the ends of the slash in ≠: 0 horizontal, 100 perpendicular to the stroke, 200 vertical. Limited where the shape would break.", 0, 200)
 		self.w.slashAnglesLabel = vanilla.TextBox("auto", "≠", sizeStyle="small")
 		self.w.slashAnglesLabel.setToolTip("The slash in ≠. First field: its angle, clockwise from vertical, in degrees. Second field: the cut at its ends, 0 horizontal, 100 perpendicular, 200 vertical.")
 
@@ -845,7 +845,7 @@ class BuildMathOperators(mekkaObject):
 		self.w.miter.setToolTip(tooltipText)
 		self.w.miterText = vanilla.TextBox("auto", "% of the stroke, in <>≤≥", sizeStyle="small")
 
-		tooltipText = "Slanting thins strokes that are neither horizontal nor vertical, like the arms of × (windshield-wiper effect). This corrects the thickness of vertical and diagonal strokes in + × ≠ ± ¬ < > ≤ ≥ and ^. 100 is full correction, 0 is the pure geometric slant."
+		tooltipText = "Slanting thins diagonal and vertical strokes. This thickens them to compensate: 100 is full correction, 0 is the pure geometric slant."
 		self.w.wiper = SteppingEditText("auto", "100", formatter=integerFormatter(0, 100), callback=self.SavePreferences, sizeStyle="small")
 		self.w.wiper.setToolTip(tooltipText)
 		self.w.wiperText = vanilla.TextBox("auto", "% windshield wiper correction", sizeStyle="small")
@@ -860,14 +860,14 @@ class BuildMathOperators(mekkaObject):
 		self.w.italicLabel.setToolTip("Slants the operators like the font, with corrections for the loss of stroke weight.")
 
 		self.w.italic = vanilla.CheckBox("auto", "Respect italic angle", value=True, callback=self.SavePreferences, sizeStyle="small")
-		self.w.italic.setToolTip("Slants the shapes by the italic angle of each master (plus the angle adjustment), and corrects the stroke weight for the slant. Off: all operators are upright, and the two fields behind are disabled.")
+		self.w.italic.setToolTip("Slants the shapes by the italic angle of each master (plus the adjustment) and corrects the stroke weight. Off: all upright.")
 		self.w.includeLessGreater = vanilla.CheckBox("auto", lessGreater, value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.includeLessGreater.setToolTip("Also draws less, greater, lessequal and greaterequal.")
 		self.w.includeAscii = vanilla.CheckBox("auto", asciiOperators, value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.includeAscii.setToolTip("Also draws asciitilde and asciicircum.")
 
 		self.w.overwrite = vanilla.CheckBox("auto", "Overwrite existing", value=True, callback=self.SavePreferences, sizeStyle="small")
-		self.w.overwrite.setToolTip("Replaces the outlines of operators that already have some. Off: layers with outlines are left alone, and only empty layers are drawn. Layers drawn by this script in this session can always be redrawn by the live preview.")
+		self.w.overwrite.setToolTip("Replaces existing outlines. Off: only empty layers are drawn (and layers drawn by this script in this session).")
 		self.w.backup = vanilla.CheckBox("auto", "Backup in background", value=True, callback=self.SavePreferences, sizeStyle="small")
 		self.w.backup.setToolTip("Before a layer is overwritten for the first time in this session, copies its outlines into the background. Does nothing if the background already holds something.")
 		self.w.clearBackgroundsButton = vanilla.Button("auto", "Clear backgrounds", callback=self.clearBackgrounds, sizeStyle="small")
@@ -884,7 +884,7 @@ class BuildMathOperators(mekkaObject):
 		self.w.editMinusButton = vanilla.Button("auto", "Edit minus", callback=self.editMinus, sizeStyle="small")
 		self.w.deriveValuesButton = vanilla.Button("auto", "Derive values", callback=self.deriveValues, sizeStyle="small")
 		self.w.deriveValuesButton.setToolTip("Fills in the width, the sidebearings and the stroke width from the minus of the current master, assuming that it is centered. Use it after you changed the minus.")
-		self.w.editMinusButton.setToolTip("Switches to ‘Derive from minus’ and shows the minus in a tab for editing, in all fonts of the scope (an existing minus tab is reused). Change the thickness of the minus, then click Draw to redraw all operators with it.")
+		self.w.editMinusButton.setToolTip("Switches to ‘Derive from minus’ and opens the minus for editing. Change its thickness, then click Draw.")
 		self.w.tabButton = vanilla.Button("auto", "Open Tab", callback=self.openTab)
 		self.w.tabButton.setToolTip("Opens a new Edit tab with the operators.")
 		self.w.drawButton = vanilla.Button("auto", "Draw", callback=self.drawButtonCallback)
