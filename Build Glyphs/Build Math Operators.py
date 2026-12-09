@@ -750,9 +750,9 @@ class BuildMathOperators(mekkaObject):
 		)
 
 		self.w.drawMode = vanilla.VerticalRadioGroup("auto", ("Draw from scratch", "Derive from minus"), callback=self.drawModeChanged, sizeStyle="small")
-		self.w.drawMode.setToolTip("From scratch: stroke, width and sidebearings come from the fields. Derive from minus: the stroke is the thickness of your minus, and width and sidebearings are taken from it. The minus is redrawn too.")
+		self.w.drawMode.setToolTip("From scratch: all values come from the fields. Derive from minus: stroke, width and sidebearings come from your minus.")
 
-		tooltipText = "The operators that are drawn. Tick the boxes behind them to draw the less and greater symbols, and asciitilde and asciicircum as well."
+		tooltipText = "The operators that are drawn. Tick the boxes to add <>≤≥ and ~^."
 		self.w.drawLabel = vanilla.TextBox("auto", "Draw", sizeStyle="small")
 		self.w.drawLabel.setToolTip(tooltipText)
 		self.w.operatorsText = vanilla.TextBox("auto", mathOperators, sizeStyle="small")
@@ -768,7 +768,7 @@ class BuildMathOperators(mekkaObject):
 		self.w.plusWidthGlyph = vanilla.EditText("auto", "zero.tf", callback=self.SavePreferences, sizeStyle="small")
 		self.w.plusWidthGlyph.setToolTip("Name of the glyph whose width the plus takes.")
 
-		tooltipText = "All operators are centered on this height. If the lowest would end up below the baseline, all are raised together. The caret ^ hangs from the cap height."
+		tooltipText = "Operators are centered on this height, raised together if the lowest would sink below the baseline. ^ hangs from the cap height."
 		self.w.centerLabel = vanilla.TextBox("auto", "Center on", sizeStyle="small")
 		self.w.centerLabel.setToolTip(tooltipText)
 		self.w.centerMode = vanilla.PopUpButton("auto", ("Half cap height", "Half x-height", "Center of figures", "Center of glyphs"), callback=self.SavePreferences, sizeStyle="small")
@@ -785,7 +785,7 @@ class BuildMathOperators(mekkaObject):
 		self.w.sidebearing.setToolTip(tooltipText)
 		self.w.sidebearingText = vanilla.TextBox("auto", "units, left and right", sizeStyle="small")
 
-		tooltipText = "Stroke thickness in units. Preset with the first horizontal stem of the current master. Not used if you take the thickness from the minus."
+		tooltipText = "Stroke thickness in units, preset with the first horizontal stem. Ignored when deriving from the minus."
 		self.w.strokeLabel = vanilla.TextBox("auto", "Stroke width", sizeStyle="small")
 		self.w.strokeLabel.setToolTip(tooltipText)
 		self.w.stroke = SteppingEditText("auto", "80", formatter=integerFormatter(1), callback=self.SavePreferences, sizeStyle="small")
@@ -805,53 +805,53 @@ class BuildMathOperators(mekkaObject):
 			field.setToolTip(tooltipText)
 			setattr(self.w, name, field)
 
-		tooltipText = "Distances between shapes, in units, from edge to edge: for the dots in ÷, for the two horizontals in = ≠ ≈, and for the shapes in ± ≤ ≥."
+		tooltipText = "Edge-to-edge distances in units: dots and bar in ÷, the two bars in = ≠ ≈, the shapes in ± ≤ ≥."
 		self.w.distancesLabel = vanilla.TextBox("auto", "Distances", sizeStyle="small")
 		self.w.distancesLabel.setToolTip(tooltipText)
-		addField("dotDistance", "÷", 100, "Space between the dots and the bar in ÷, from edge to edge, in units. The overshoot of the dots is subtracted: the distance is the one of a dot that is as wide as the stroke.", 1)
+		addField("dotDistance", "÷", 100, "Space between the dots and the bar in ÷, in units. The dot overshoot is subtracted from it.", 1)
 		addField("barDistance", "=", 100, "Space between the two horizontals in = ≠ ≈, from edge to edge, in units.", 1)
-		addField("waveBend", "≈~", 40, "Amount of bending of the waves in ≈ and ~, in units: the distance between the corner nodes at the ends and the first extremes of the curve. 0 makes straight bars.", 0)
-		addField("shapeDistance", "±≤≥", 100, "Space between the plus and the minus in ±, and between the chevron and the bar in ≤ ≥, from edge to edge, in units. The field behind it adapts the height.", 1)
+		addField("waveBend", "≈~", 40, "Bending of the waves in ≈ and ~, in units: height of the first extremes above the end corners. 0 makes straight bars.", 0)
+		addField("shapeDistance", "±≤≥", 100, "Space between the shapes in ± and ≤ ≥, in units. The field behind it adapts the height.", 1)
 		addField("shapeAdaptation", None, 100, "Height adaptation of ± and ≤ ≥, in percent. 100: as tall as + and < >. 0: taller by the distance and the bar.", 0, 100)
 
-		tooltipText = "Angles: the crossing of the diagonals in ×, the angle and the butts of the arms of < and >, and the angle and the end cuts of the slash in ≠."
+		tooltipText = "Angles of × diagonals, of < > arms and butts, and of the ≠ slash and its end cuts."
 		self.w.anglesLabel = vanilla.TextBox("auto", "Angles", sizeStyle="small")
 		self.w.anglesLabel.setToolTip(tooltipText)
-		addField("multiplyAngle", "×", 0, "Crossing of the diagonals of ×, in degrees: 0 is 90°. Negative values turn both diagonals toward vertical, positive toward horizontal.", -40, 40)
+		addField("multiplyAngle", "×", 0, "Crossing of the × diagonals, in degrees: 0 is 90°. Negative turns them toward vertical, positive toward horizontal.", -40, 40)
 		addField("chevronAngle", None, 30, "Angle of the arms of < and > against the horizontal, in degrees: the smaller, the flatter (5° to 80°).", 5, 80)
-		addField("chevronButt", None, 0, "Angle of the butts of < > ≤ ≥, in degrees: 0 is at right angles to the arm, positive turns outward, negative inward. Limited to horizontal (arm angle − 90) and vertical (arm angle).", -90, 80)
+		addField("chevronButt", None, 0, "Angle of the arm ends of < > ≤ ≥: 0 is at right angles, positive turns outward, negative inward. Stops at horizontal/vertical.", -90, 80)
 		self.w.chevronAngleLabel = vanilla.TextBox("auto", "<>", sizeStyle="small")
 		self.w.chevronAngleLabel.setToolTip("The arms of < >: their angle against the horizontal, and the angle of their butts.")
 		addField("slashAngle", None, 27, "Angle of the slash in ≠, clockwise from vertical, in degrees: 0 is a vertical slash, 27 is the usual slant.", -80, 80)
-		addField("slashEnds", None, 0, "Cut at the ends of the slash in ≠: 0 horizontal, 100 perpendicular to the stroke, 200 vertical. Limited where the shape would break.", 0, 200)
+		addField("slashEnds", None, 0, "Cut at the ends of the ≠ slash: 0 horizontal, 100 perpendicular to the stroke, 200 vertical.", 0, 200)
 		self.w.slashAnglesLabel = vanilla.TextBox("auto", "≠", sizeStyle="small")
-		self.w.slashAnglesLabel.setToolTip("The slash in ≠. First field: its angle, clockwise from vertical, in degrees. Second field: the cut at its ends, 0 horizontal, 100 perpendicular, 200 vertical.")
+		self.w.slashAnglesLabel.setToolTip("The ≠ slash: its angle (clockwise from vertical, in degrees) and the cut at its ends.")
 
-		tooltipText = "Optical corrections, in units: the overshoot of the dots in ÷, the extra extension of ×, the knee caps of < > ≤ ≥, and the overhang and the stroke width of the slash in ≠."
+		tooltipText = "Optical corrections in units: ÷ dots, × arms, < > ≤ ≥ knee caps, and the ≠ slash."
 		self.w.correctionsLabel = vanilla.TextBox("auto", "Corrections", sizeStyle="small")
 		self.w.correctionsLabel.setToolTip(tooltipText)
 		addField("dotOvershoot", "÷", 10, "Overshoot of the dots in ÷: each dot is as wide as the stroke plus twice this value, so the circles do not look smaller than the bar.", 0)
-		addField("multiplyExtension", "×", 0, "Extra extension of ×: each end of each arm is extended by this many units (negative: shortened), since diagonals look shorter than horizontals.", -99, 99)
-		addField("kneeCap", "<>≤≥", 10, "Knee cap of < > ≤ ≥: the inner apex point is drawn this many units toward the cut-off outer apex, to lighten the joint of the arms. The shape itself does not overshoot the bars.", 0)
+		addField("multiplyExtension", "×", 0, "Extension of each × arm end in units (negative: shorter), since diagonals look shorter than horizontals.", -99, 99)
+		addField("kneeCap", "<>≤≥", 10, "Knee cap of < > ≤ ≥: moves the inner apex this many units toward the outer one, to lighten the joint.", 0)
 		addField("slashOverhang", None, 80, "Overhang of the slash in ≠: how far it reaches beyond the outer edges of the two bars, in units.", 0)
 		addField("slashStroke", None, 0, "Stroke width change of the slash in ≠, in units, added to the stroke (negative: thinner).", -99, 99)
 		self.w.slashLabel = vanilla.TextBox("auto", "≠", sizeStyle="small")
 		self.w.slashLabel.setToolTip("The slash in ≠. First field: how far it reaches beyond the bars, in units. Second field: change of its stroke width, in units. ")
 
-		tooltipText = "Cuts off the pointed apex of < > ≤ ≥ with a vertical line (parallel to the italic angle in slanted masters), so that the blunt end is this percentage of the stroke tall. 0 keeps the sharp point."
+		tooltipText = "Cuts off the pointed apex of < > ≤ ≥ so the blunt end is this percentage of the stroke tall. 0 keeps the point."
 		self.w.miterLabel = vanilla.TextBox("auto", "Miter", sizeStyle="small")
 		self.w.miterLabel.setToolTip(tooltipText)
 		self.w.miter = SteppingEditText("auto", "80", formatter=integerFormatter(0, 200), callback=self.SavePreferences, sizeStyle="small")
 		self.w.miter.setToolTip(tooltipText)
 		self.w.miterText = vanilla.TextBox("auto", "% of the stroke, in <>≤≥", sizeStyle="small")
 
-		tooltipText = "Slanting thins diagonal and vertical strokes. This thickens them to compensate: 100 is full correction, 0 is the pure geometric slant."
+		tooltipText = "Thickens slanted diagonals and verticals to compensate for thinning: 100 is full, 0 is the pure slant."
 		self.w.wiper = SteppingEditText("auto", "100", formatter=integerFormatter(0, 100), callback=self.SavePreferences, sizeStyle="small")
 		self.w.wiper.setToolTip(tooltipText)
 		self.w.wiperText = vanilla.TextBox("auto", "% windshield wiper correction", sizeStyle="small")
 		self.w.wiperText.setToolTip(tooltipText)
 
-		tooltipText = "Added to the italic angle of each slanted master, in degrees: a negative value slants the operators less than the font. Upright masters stay upright."
+		tooltipText = "Added to the italic angle of slanted masters, in degrees: negative slants the operators less than the font."
 		self.w.angleAdjustment = SteppingEditText("auto", "-1", formatter=decimalFormatter(-45, 45), callback=self.SavePreferences, sizeStyle="small")
 		self.w.angleAdjustment.setToolTip(tooltipText)
 		self.w.angleText = vanilla.TextBox("auto", "° angle adjustment", sizeStyle="small")
@@ -869,9 +869,9 @@ class BuildMathOperators(mekkaObject):
 		self.w.overwrite = vanilla.CheckBox("auto", "Overwrite existing", value=True, callback=self.SavePreferences, sizeStyle="small")
 		self.w.overwrite.setToolTip("Replaces existing outlines. Off: only empty layers are drawn (and layers drawn by this script in this session).")
 		self.w.backup = vanilla.CheckBox("auto", "Backup in background", value=True, callback=self.SavePreferences, sizeStyle="small")
-		self.w.backup.setToolTip("Before a layer is overwritten for the first time in this session, copies its outlines into the background. Does nothing if the background already holds something.")
+		self.w.backup.setToolTip("Copies outlines into the background before a layer is first overwritten in this session, unless the background is not empty.")
 		self.w.clearBackgroundsButton = vanilla.Button("auto", "Clear backgrounds", callback=self.clearBackgrounds, sizeStyle="small")
-		self.w.clearBackgroundsButton.setToolTip("Empties the background of the operators in the scope (the glyphs of the Draw row), in the masters of the scope. Asks for confirmation first.")
+		self.w.clearBackgroundsButton.setToolTip("Empties the backgrounds of the operators in the scope, after asking for confirmation.")
 
 		tooltipText = "Which fonts and masters are drawn. Stroke, sidebearings and overshoot are the same in all masters of the scope."
 		self.w.scopeLabel = vanilla.TextBox("auto", "Scope", sizeStyle="small")
@@ -883,7 +883,7 @@ class BuildMathOperators(mekkaObject):
 
 		self.w.editMinusButton = vanilla.Button("auto", "Edit minus", callback=self.editMinus, sizeStyle="small")
 		self.w.deriveValuesButton = vanilla.Button("auto", "Derive values", callback=self.deriveValues, sizeStyle="small")
-		self.w.deriveValuesButton.setToolTip("Fills in the width, the sidebearings and the stroke width from the minus of the current master, assuming that it is centered. Use it after you changed the minus.")
+		self.w.deriveValuesButton.setToolTip("Takes width, sidebearings and stroke from the minus of the current master (assumed centered). Use it after editing the minus.")
 		self.w.editMinusButton.setToolTip("Switches to ‘Derive from minus’ and opens the minus for editing. Change its thickness, then click Draw.")
 		self.w.tabButton = vanilla.Button("auto", "Open Tab", callback=self.openTab)
 		self.w.tabButton.setToolTip("Opens a new Edit tab with the operators.")
