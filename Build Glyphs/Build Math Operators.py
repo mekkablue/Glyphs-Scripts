@@ -142,12 +142,14 @@ def intersection(pointA, directionA, pointB, directionB):
 	return pointA[0] + parameter * directionA[0], pointA[1] + parameter * directionA[1]
 
 
-def chevronPoints(run, angle, upperStroke, lowerStroke, cutThickness, innerShift=0):
+def chevronPoints(run, angle, upperStroke, lowerStroke, cutThickness, innerShift=0, buttAngle=0):
 	"""
 	A mitered ‘>’ (tip pointing right) as a list of points. The centerlines of its arms meet at (0, 0), each arm runs
 	`run` units to the left. The arms may differ in stroke. If cutThickness is more than 0, the pointy outer tip is cut
 	off by a vertical line, at the place where the blunt end is that tall. The inner apex point is drawn `innerShift`
-	units toward the outer apex, which lightens the joint of the arms.
+	units toward the outer apex, which lightens the joint of the arms. The butts (the cuts at the ends of the arms) are
+	at right angles to the arms; buttAngle turns them around the centerline, in degrees: positive turns the upper one
+	counterclockwise and the lower one clockwise (outward), negative the other way (inward). The stroke keeps its thickness.
 	"""
 	theta = math.radians(angle)
 	sine, cosine = math.sin(theta), math.cos(theta)
@@ -176,12 +178,22 @@ def chevronPoints(run, angle, upperStroke, lowerStroke, cutThickness, innerShift
 
 	rise = run * tangent
 	endUpper, endLower = (-run, rise), (-run, -rise)
+
+	def buttOffset(normal, half, turn):
+		"""Vector from the end of the centerline to the outer corner of the butt, which is turned by `turn` degrees."""
+		phi = math.radians(turn)
+		turned = (normal[0] * math.cos(phi) - normal[1] * math.sin(phi), normal[0] * math.sin(phi) + normal[1] * math.cos(phi))
+		reach = half / math.cos(phi)  # the cut is longer than the stroke is thick
+		return turned[0] * reach, turned[1] * reach
+
+	upperButt = buttOffset(upperNormal, halfUpper, buttAngle)
+	lowerButt = buttOffset(lowerNormal, halfLower, -buttAngle)
 	endPoints = (
-		(endUpper[0] + outerUpper[0], endUpper[1] + outerUpper[1]),
-		(endUpper[0] + innerUpper[0], endUpper[1] + innerUpper[1]),
+		(endUpper[0] + upperButt[0], endUpper[1] + upperButt[1]),
+		(endUpper[0] - upperButt[0], endUpper[1] - upperButt[1]),
 		innerPoint,
-		(endLower[0] + innerLower[0], endLower[1] + innerLower[1]),
-		(endLower[0] + outerLower[0], endLower[1] + outerLower[1]),
+		(endLower[0] - lowerButt[0], endLower[1] - lowerButt[1]),
+		(endLower[0] + lowerButt[0], endLower[1] + lowerButt[1]),
 	)
 
 	if cutThickness > 0:
@@ -191,13 +203,18 @@ def chevronPoints(run, angle, upperStroke, lowerStroke, cutThickness, innerShift
 	return [outerTip] + list(endPoints)
 
 
-def chevronOutline(angle, upperStroke, lowerStroke, cutThickness, width=None, height=None, innerShift=0):
+def clampButt(buttAngle, armAngle):
+	"""The butts can turn from horizontal (armAngle - 90) to vertical (armAngle), measured from the cut at right angles to the arm."""
+	return max(armAngle - 90.0, min(buttAngle, armAngle))
+
+
+def chevronOutline(angle, upperStroke, lowerStroke, cutThickness, width=None, height=None, innerShift=0, buttAngle=0):
 	"""A ‘>’ of that bounding box width, or else height, centered on (0, 0). The run of the arms is found by measuring."""
 	# the arm ends must be the leftmost points, otherwise the width does not grow with the run. That takes a long run at flat angles:
-	probeRun = 100.0 + 2.0 * max(upperStroke, lowerStroke) / math.sin(math.radians(angle))
+	probeRun = 100.0 + 4.0 * max(upperStroke, lowerStroke) / math.sin(math.radians(angle))  # the turned butts reach further
 
 	def measured(run):
-		points = chevronPoints(run, angle, upperStroke, lowerStroke, cutThickness, innerShift)
+		points = chevronPoints(run, angle, upperStroke, lowerStroke, cutThickness, innerShift, buttAngle)
 		xs, ys = [x for x, y in points], [y for x, y in points]
 		return points, min(xs), max(xs), min(ys), max(ys)
 
@@ -330,6 +347,7 @@ class Proportions(object):
 		self.slashAngle = plan["slashAngle"]  # of the slash in ≠, clockwise from vertical, in degrees
 		self.multiplyAngle = plan["multiplyAngle"]  # of × : both diagonals rotated, 0 is a crossing of 90°
 		self.chevronAngle = max(5.0, min(plan["chevronAngle"], 80.0))  # of the arms of < and > against the horizontal
+		self.chevronButt = clampButt(plan["chevronButt"], self.chevronAngle)  # of the butts of the arms of < and >, in degrees
 		self.waveBend = plan["waveBend"]  # amplitude of the waves in ≈ and ~: corner nodes to the first extremes
 		self.slashEnds = plan["slashEnds"]  # cut of the ends of the slash in ≠: 0 horizontal, 100 perpendicular, 200 vertical
 		self.multiplyExtension = plan["multiplyExtension"]  # of the arms of ×
@@ -495,14 +513,14 @@ def chevronShape(p, mirrored, angle=None):
 	"""
 	angle = p.chevronAngle if angle is None else angle
 	upperStroke, lowerStroke = chevronStrokes(p, angle, mirrored)
-	outline = chevronOutline(angle, upperStroke, lowerStroke, p.miter * p.stroke, width=p.length, innerShift=p.kneeCap)
+	outline = chevronOutline(angle, upperStroke, lowerStroke, p.miter * p.stroke, width=p.length, innerShift=p.kneeCap, buttAngle=clampButt(p.chevronButt, angle))
 	return mirrorHorizontally(outline) if mirrored else outline
 
 
 def chevronFits(p, mirrored, angle):
 	"""Whether a chevron at that angle can be as narrow as the bars are long. A flat chevron with a pointed apex cannot."""
 	upperStroke, lowerStroke = chevronStrokes(p, angle, mirrored)
-	points = chevronPoints(1.0, angle, upperStroke, lowerStroke, p.miter * p.stroke, p.kneeCap)
+	points = chevronPoints(1.0, angle, upperStroke, lowerStroke, p.miter * p.stroke, p.kneeCap, clampButt(p.chevronButt, angle))
 	xs = [x for x, y in points]
 	return max(xs) - min(xs) <= p.length
 
@@ -697,6 +715,7 @@ class BuildMathOperators(mekkaObject):
 		"slashEnds": 0,
 		"multiplyAngle": 0,
 		"chevronAngle": 30,
+		"chevronButt": 0,
 		"multiplyExtension": 0,
 		"miter": 80,
 		"italic": True,
@@ -795,11 +814,14 @@ class BuildMathOperators(mekkaObject):
 		addField("shapeDistance", "±≤≥", 100, "Space between the plus and the minus in ±, and between the chevron and the bar in ≤ ≥, from edge to edge, in units. The field behind it adapts the height.", 1)
 		addField("shapeAdaptation", None, 100, "Adaptation of the height of ± and ≤ ≥, in percent. 100: ± is as tall as + (its plus gets a shorter vertical stroke) and ≤ ≥ are as tall as < > (their chevron gets flatter). 0: no adaptation, the plus and the chevron stay as they are and ± and ≤ ≥ get taller by the distance and the bar. In between: partly.", 0, 100)
 
-		tooltipText = "Angles: the crossing of the diagonals in ×, the angle of the arms of < and >, and the angle and the end cuts of the slash in ≠."
+		tooltipText = "Angles: the crossing of the diagonals in ×, the angle and the butts of the arms of < and >, and the angle and the end cuts of the slash in ≠."
 		self.w.anglesLabel = vanilla.TextBox("auto", "Angles", sizeStyle="small")
 		self.w.anglesLabel.setToolTip(tooltipText)
 		addField("multiplyAngle", "×", 0, "Crossing of the diagonals of ×, in degrees: 0 is a crossing of 90°. Negative values rotate both diagonals toward vertical by that many degrees, positive values toward horizontal. The arms keep their length, so × gets wider or taller.", -40, 40)
-		addField("chevronAngle", "<>", 30, "Angle of the arms of < and > against the horizontal, in degrees. It controls their vertical size: the smaller the angle, the flatter they are (5° is the smallest), the larger, the taller (80° is the largest). ≤ and ≥ derive from < and > through the distances and the adaptation.", 5, 80)
+		addField("chevronAngle", None, 30, "Angle of the arms of < and > against the horizontal, in degrees. It controls their vertical size: the smaller the angle, the flatter they are (5° is the smallest), the larger, the taller (80° is the largest). ≤ and ≥ derive from < and > through the distances and the adaptation.", 5, 80)
+		addField("chevronButt", None, 0, "Angle of the butts (the cut ends of the arms) of < > ≤ ≥, in degrees: 0 cuts at right angles to the arm. Positive values turn the butts outward (counterclockwise at the top, clockwise at the bottom), negative values inward. The maximum is the arm angle (vertical butts), the minimum is the arm angle minus 90 (horizontal butts); the field follows the arm angle. The stroke keeps its thickness.", -90, 80)
+		self.w.chevronAngleLabel = vanilla.TextBox("auto", "<>", sizeStyle="small")
+		self.w.chevronAngleLabel.setToolTip("The arms of < >. First field: their angle against the horizontal, in degrees. Second field: the angle of their butts, 0 at right angles to the arm, positive outward, negative inward, from horizontal (arm angle − 90) to vertical (arm angle).")
 		addField("slashAngle", None, 27, "Angle of the slash in ≠, clockwise from vertical, in degrees: 0 is a vertical slash, 27 is the usual slant.", -80, 80)
 		addField("slashEnds", None, 0, "Cut at the ends of the slash in ≠: 0 is a horizontal cutoff, 100 is perpendicular to the stroke, 200 is a vertical cutoff. In between, the cut turns gradually. For very upright slashes a vertical cutoff would run along the stroke, so it is limited to what keeps the shape valid.", 0, 200)
 		self.w.slashAnglesLabel = vanilla.TextBox("auto", "≠", sizeStyle="small")
@@ -911,7 +933,7 @@ class BuildMathOperators(mekkaObject):
 			"H:|-inset-[sidebearingLabel]-gap-[sidebearing(60)]-gap-[sidebearingText]-(>=inset)-|",
 			"H:|-inset-[strokeLabel]-gap-[stroke(60)]-gap-[resetStroke]-gap-[strokeText]-(>=inset)-|",
 			"H:|-inset-[distancesLabel]-gap-[dotDistance(fieldWidth)]-tight-[dotDistanceLabel]-pair-[barDistance(fieldWidth)]-tight-[barDistanceLabel]-pair-[waveBend(fieldWidth)]-tight-[waveBendLabel]-pair-[shapeDistance(fieldWidth)]-tight-[shapeAdaptation(fieldWidth)]-tight-[shapeDistanceLabel]-(>=inset)-|",
-			"H:|-inset-[anglesLabel]-gap-[multiplyAngle(fieldWidth)]-tight-[multiplyAngleLabel]-pair-[chevronAngle(fieldWidth)]-tight-[chevronAngleLabel]-pair-[slashAngle(fieldWidth)]-tight-[slashEnds(fieldWidth)]-tight-[slashAnglesLabel]-(>=inset)-|",
+			"H:|-inset-[anglesLabel]-gap-[multiplyAngle(fieldWidth)]-tight-[multiplyAngleLabel]-pair-[chevronAngle(fieldWidth)]-tight-[chevronButt(fieldWidth)]-tight-[chevronAngleLabel]-pair-[slashAngle(fieldWidth)]-tight-[slashEnds(fieldWidth)]-tight-[slashAnglesLabel]-(>=inset)-|",
 			"H:|-inset-[correctionsLabel]-gap-[dotOvershoot(fieldWidth)]-tight-[dotOvershootLabel]-pair-[multiplyExtension(fieldWidth)]-tight-[multiplyExtensionLabel]-pair-[kneeCap(fieldWidth)]-tight-[kneeCapLabel]-pair-[slashOverhang(fieldWidth)]-tight-[slashStroke(fieldWidth)]-tight-[slashLabel]-(>=inset)-|",
 			"H:|-inset-[miterLabel]-gap-[miter(60)]-gap-[miterText]-(>=inset)-|",
 			"H:|-inset-[italicLabel]-gap-[italic]-(>=inset)-|",
@@ -960,7 +982,7 @@ class BuildMathOperators(mekkaObject):
 			("stroke", ("strokeLabel", "resetStroke", "strokeText")),
 			("dotDistance", ("distancesLabel", "dotDistanceLabel", "barDistance", "barDistanceLabel", "waveBend", "waveBendLabel", "shapeDistance", "shapeAdaptation", "shapeDistanceLabel")),
 			("dotOvershoot", ("correctionsLabel", "dotOvershootLabel", "multiplyExtension", "multiplyExtensionLabel", "kneeCap", "kneeCapLabel", "slashOverhang", "slashStroke", "slashLabel")),
-			("multiplyAngle", ("anglesLabel", "multiplyAngleLabel", "chevronAngle", "chevronAngleLabel", "slashAngle", "slashEnds", "slashAnglesLabel")),
+			("multiplyAngle", ("anglesLabel", "multiplyAngleLabel", "chevronAngle", "chevronButt", "chevronAngleLabel", "slashAngle", "slashEnds", "slashAnglesLabel")),
 			("miter", ("miterLabel", "miterText")),
 			("italic", ("italicLabel", )),
 			("wiper", ("wiperText", )),
@@ -982,6 +1004,7 @@ class BuildMathOperators(mekkaObject):
 		storedSuffix = self.pref("figureStyle")
 		if storedSuffix in self.figureSuffixes:
 			self.w.figureStyle.set(self.figureSuffixes.index(storedSuffix))
+		self.limitButt()
 		self.updateUI()
 		self.lastDrawMode = self.w.drawMode.get()
 
@@ -1043,7 +1066,24 @@ class BuildMathOperators(mekkaObject):
 		self.SavePreferences()
 		self.setStatus("✅ Derived from the minus: width %i, sidebearings %i, stroke width %i." % loaded)
 
+	def limitButt(self):
+		"""Keeps the butt angle between horizontal and vertical butts for the current arm angle."""
+		try:
+			arm = float(self.w.chevronAngle.get())
+			butt = float(self.w.chevronButt.get())
+		except (TypeError, ValueError):
+			return
+		# the formatter of the field follows the arm angle, so stepping stops at horizontal and vertical butts:
+		formatter = self.w.chevronButt.getNSTextField().formatter()
+		if formatter is not None:
+			formatter.setMinimum_(int(math.ceil(arm - 90.0)))
+			formatter.setMaximum_(int(math.floor(arm)))
+		limited = int(round(clampButt(butt, arm)))
+		if limited != butt:
+			self.w.chevronButt.set(limited)  # a number: the field has a number formatter
+
 	def SavePreferences(self, sender=None):
+		self.limitButt()
 		super().SavePreferences(sender)
 		self.setPref("figureStyle", self.figureSuffix())
 		# live preview:
@@ -1071,6 +1111,7 @@ class BuildMathOperators(mekkaObject):
 			self.draw()
 
 	def drawButtonCallback(self, sender):
+		self.limitButt()
 		super().SavePreferences(sender)  # take the current UI state, but do not preview twice
 		self.setPref("figureStyle", self.figureSuffix())
 		self.draw(report=True)
@@ -1181,6 +1222,7 @@ class BuildMathOperators(mekkaObject):
 				"slashEnds": float(self.pref("slashEnds")),
 				"multiplyAngle": float(self.pref("multiplyAngle")),
 				"chevronAngle": float(self.pref("chevronAngle")),
+				"chevronButt": float(self.pref("chevronButt")),
 				"multiplyExtension": int(round(float(self.pref("multiplyExtension")))),
 				"miter": float(self.pref("miter")),
 				"wiper": float(self.pref("wiper")),
@@ -1309,6 +1351,7 @@ class BuildMathOperators(mekkaObject):
 			"slashEnds": settings["slashEnds"],
 			"multiplyAngle": settings["multiplyAngle"],
 			"chevronAngle": settings["chevronAngle"],
+			"chevronButt": settings["chevronButt"],
 			"multiplyExtension": settings["multiplyExtension"],
 			"miter": settings["miter"],
 			"correction": settings["wiper"],
