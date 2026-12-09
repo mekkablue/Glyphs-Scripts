@@ -33,6 +33,7 @@ fallbackAscender, fallbackCapHeight, fallbackXHeight = 800, 700, 500
 # (character, rotation of the north arrow in degrees counterclockwise), the vertical arrow first:
 cardinalArrows = (("↑", 0), ("→", -90), ("↓", 180), ("←", 90))
 diagonalArrows = (("↗", -45), ("↘", -135), ("↙", 135), ("↖", 45))
+doubleArrows = (("↕", 0), ("↔", -90))  # the vertical one first, the horizontal one is its rotation
 
 heightStopNames = (
 	"baseline",
@@ -222,6 +223,43 @@ def arrowGeometry(bodyThickness, bodyLength, headThickness, headThin, headAngle,
 		"line": [(0.0, startY), (0.0, bodyTop)],
 		"tip": (0.0, float(bodyLength)),
 		"length": float(bodyLength),
+		"bodyTop": bodyTop,
+	}, None
+
+
+def doubleArrowGeometry(single, headGeometry, length, bodyThickness, fullShare, taperShare, stroked):
+	"""
+	The north-facing double arrow, from its bottom tip at (0, 0) to its top tip at (0, length). The heads come from headGeometry (an
+	arrow of that length), the lower one is the upper one turned around. The body is parallel in the middle, for as long as the parallel
+	part of the single arrow (the geometry `single`) is, and tapers toward both heads within the space that is left.
+	Returns (geometry, problem). Exactly one of them is None.
+	"""
+	endY = headGeometry["headOrigin"][1]  # relative to the tip, negative: the body ends inside the head
+	bottom, top = -endY, length + endY
+	if top <= bottom:
+		return None, "The body is too short for two heads."
+	half = bodyThickness / 2.0
+	right = [(half, bottom), (half, top)]
+	if taperShare < 1.0 and fullShare < 1.0 and not stroked:
+		parallel = min(fullShare * single["bodyTop"], top - bottom)
+		taper = (top - bottom - parallel) / 2.0
+		thin = half * taperShare
+		if taper > 0.5:
+			right = [(thin, bottom), (half, bottom + taper), (half, top - taper), (thin, top)]
+	body = right + [(-x, y) for x, y in reversed(right)]
+	return {
+		"head": headGeometry["head"],
+		"headOffcurves": headGeometry["headOffcurves"],
+		"headExtrema": headGeometry["headExtrema"],
+		"head2": [(-x, -y) for x, y in headGeometry["head"]],  # absolute, the lower head
+		"head2Offcurves": headGeometry["headOffcurves"],
+		"head2Extrema": headGeometry["headExtrema"],
+		"body": body,
+		"bodyOffcurves": set(),
+		"bodyExtrema": set(),
+		"line": [(0.0, bottom), (0.0, top)],
+		"tip": (0.0, float(length)),
+		"length": float(length),
 	}, None
 
 
@@ -240,17 +278,20 @@ def placedArrow(geometry, shiftY, degrees, sidebearing, rotationShare):
 	pivot = (0.0, rotationShare * geometry["length"] + shiftY)
 	headPoints = [(x + geometry["tip"][0], y + geometry["tip"][1]) for x, y in geometry["head"]]
 	contours = {"head": headPoints, "body": geometry["body"], "line": geometry["line"]}
+	headKeys = ("head", "head2") if "head2" in geometry else ("head", )  # a double arrow has a second head
+	if "head2" in geometry:
+		contours["head2"] = geometry["head2"]
 	moved = {}
 	for key, points in contours.items():
 		moved[key] = [rotatedAround((x, y + shiftY), pivot, degrees) for x, y in points]
 	# the extent: the points that are on the curve (the handles of the round ends lie outside of it)
-	onCurve = [point for key in ("head", "body") for index, point in enumerate(moved[key]) if index not in geometry[key + "Offcurves"]]
+	onCurve = [point for key in headKeys + ("body", ) for index, point in enumerate(moved[key]) if index not in geometry[key + "Offcurves"]]
 	left = min(x for x, y in onCurve)
 	right = max(x for x, y in onCurve)
 	shiftX = sidebearing - left
 	placed = {key: [(int(round(x + shiftX)), int(round(y))) for x, y in points] for key, points in moved.items()}
 	placed["anchor"] = (int(round(pivot[0] + shiftX)), int(round(pivot[1])))
-	for key in ("headOffcurves", "headExtrema", "bodyOffcurves", "bodyExtrema"):
+	for key in [name + kind for name in headKeys + ("body", ) for kind in ("Offcurves", "Extrema")]:
 		placed[key] = geometry[key]
 	placed["width"] = int(round(right - left + 2 * sidebearing))
 	return placed
@@ -340,6 +381,23 @@ def openPath(points):
 	return path
 
 
+def centerBackground(layer, center=None):
+	"""
+	Moves the background horizontally so that the center of its bounding box is at the center of the one of the foreground (or at `center`).
+	Glyphs lets the background drift sideways when the foreground is redrawn, so this is done after each edit.
+	"""
+	background = layer.background
+	if len(background.shapes) == 0:
+		return
+	if center is None:
+		bounds = layer.bounds
+		center = bounds.origin.x + bounds.size.width / 2.0
+	backgroundBounds = background.bounds
+	shift = int(round(center - (backgroundBounds.origin.x + backgroundBounds.size.width / 2.0)))
+	if shift:
+		background.applyTransform((1, 0, 0, 1, shift, 0))
+
+
 def clearHints(layer):
 	for index in reversed(range(len(layer.hints))):
 		del layer.hints[index]
@@ -355,6 +413,7 @@ class BuildArrows(mekkaObject):
 	prefDict = {
 		"drawMode": 0,
 		"includeDiagonals": False,
+		"includeDoubles": False,
 		"buildComposites": False,
 		"headThickness": 50,
 		"headThin": 40,
@@ -370,6 +429,8 @@ class BuildArrows(mekkaObject):
 		"keepHeadStraight": False,
 		"horizontalLength": 100,
 		"diagonalLength": 100,
+		"doubleHorizontal": 140,
+		"doubleVertical": 140,
 		"sidebearing": 70,
 		"rotation": 50,
 		"height": 500,  # in permille of the ascender; replaced by the stop if the slider is snapped
@@ -399,8 +460,13 @@ class BuildArrows(mekkaObject):
 		self.w.drawMode = vanilla.VerticalRadioGroup("auto", ("Stroked path and _head component (Glyphs 4)", "Outlines: separate paths for head and body"), callback=self.SavePreferences, sizeStyle="small")
 		self.w.drawMode.setToolTip("Stroked: the body is an open path with a stroke width, and the head is the glyph %s, attached to the end of the path (anchors: origin and direction). Outlines: the body is a rectangle and the head a contour that overlaps it, both filled outlines." % headGlyphName)
 
-		self.w.includeDiagonals = vanilla.CheckBox("auto", "Also build NE SE SW NW arrows ↗↘↙↖", value=False, callback=self.SavePreferences, sizeStyle="small")
+		self.w.includeDiagonals = vanilla.CheckBox("auto", "Also build diagonal arrows ↗↘↙↖", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.includeDiagonals.setToolTip("Off: only the arrows facing north, south, east and west. On: also the four diagonal ones.")
+
+		self.w.includeDoubles = vanilla.CheckBox("auto", "Also build double arrows ↔↕", value=False, callback=self.SavePreferences, sizeStyle="small")
+		self.w.includeDoubles.setToolTip("Also draws leftrightarrow and updownarrow, with a head at each end. Their lengths are set in the Adjustments row.")
+
+		self.w.drawModeLine = vanilla.HorizontalLine("auto")
 
 		self.w.buildComposites = vanilla.CheckBox("auto", "Build composites", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.buildComposites.setToolTip("Off: every arrow gets its own outlines. On: the north-facing arrow is drawn, and the other arrows are made of it as unaligned components, rotated around its #rotation anchor, so the anchor stays at its height. The horizontal placement comes from the sidebearings, which are metrics keys. Then the adjustments of the lengths do not apply.")
@@ -436,13 +502,23 @@ class BuildArrows(mekkaObject):
 		self.w.adjustmentsLabel.setToolTip(tooltipText)
 		self.w.horizontalLength = SteppingEditText("auto", "100", formatter=integerFormatter(10, 500), callback=self.SavePreferences, sizeStyle="small")
 		self.w.horizontalLength.setToolTip("Length of the body of the horizontal arrows (east and west) in percent of the Length above. " + tooltipText + " Use the arrow keys to step.")
-		self.w.horizontalLengthText = vanilla.TextBox("auto", "% H length", sizeStyle="small")
+		self.w.horizontalLengthText = vanilla.TextBox("auto", "% ←→", sizeStyle="small")
 		self.w.horizontalLengthText.setToolTip("Length of the body of the horizontal arrows (east and west) in percent of the Length above. " + tooltipText)
 		self.w.diagonalLength = SteppingEditText("auto", "100", formatter=integerFormatter(10, 500), callback=self.SavePreferences, sizeStyle="small")
 		self.w.diagonalLength.setToolTip("Length of the body of the diagonal arrows in percent of the Length above. " + tooltipText + " Use the arrow keys to step.")
-		self.w.diagonalLengthText = vanilla.TextBox("auto", "% Diagonals", sizeStyle="small")
+		self.w.diagonalLengthText = vanilla.TextBox("auto", "% ↖↘↙↗", sizeStyle="small")
 		self.w.diagonalLengthText.setToolTip("Length of the body of the diagonal arrows in percent of the Length above. " + tooltipText)
-		for field in (self.w.horizontalLength, self.w.diagonalLength):
+		tooltipText = "Length of the double arrows in percent of the single arrow body of the same direction. The thick middle of the body stays as long as in the single arrow, the tapers get squeezed into the rest."
+		self.w.doubleLabel = vanilla.TextBox("auto", "", sizeStyle="small")
+		self.w.doubleHorizontal = SteppingEditText("auto", "140", formatter=integerFormatter(10, 500), callback=self.SavePreferences, sizeStyle="small")
+		self.w.doubleHorizontal.setToolTip("Length of ↔. " + tooltipText + " Use the arrow keys to step.")
+		self.w.doubleHorizontalText = vanilla.TextBox("auto", "% ↔", sizeStyle="small")
+		self.w.doubleHorizontalText.setToolTip("Length of ↔. " + tooltipText)
+		self.w.doubleVertical = SteppingEditText("auto", "140", formatter=integerFormatter(10, 500), callback=self.SavePreferences, sizeStyle="small")
+		self.w.doubleVertical.setToolTip("Length of ↕. " + tooltipText + " Use the arrow keys to step.")
+		self.w.doubleVerticalText = vanilla.TextBox("auto", "% ↕", sizeStyle="small")
+		self.w.doubleVerticalText.setToolTip("Length of ↕. " + tooltipText)
+		for field in (self.w.horizontalLength, self.w.diagonalLength, self.w.doubleHorizontal, self.w.doubleVertical):
 			field.getNSTextField().setAlignment_(NSTextAlignmentRight)
 
 		tooltipText = "The ends of the arrow: the bottom end of the body and the outer ends of the thighs of the head. Straight: cut off. Round: arches with the curvature next to it. In the stroked mode the body gets a round line cap instead, and only the head is drawn with the arches."
@@ -523,7 +599,7 @@ class BuildArrows(mekkaObject):
 		self.w.scope.getNSPopUpButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultLow, NSLayoutConstraintOrientationHorizontal)
 
 		# the labels in front of the rows end at one x-position:
-		labelNames = ("headLabel", "anglesLabel", "bodyLabel", "taperLabel", "buttLabel", "adjustmentsLabel", "sidebearingLabel", "rotationLabel", "heightLabel", "scopeLabel")
+		labelNames = ("headLabel", "anglesLabel", "bodyLabel", "taperLabel", "buttLabel", "adjustmentsLabel", "doubleLabel", "sidebearingLabel", "rotationLabel", "heightLabel", "scopeLabel")
 		widestLabel = "sidebearingLabel"
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
@@ -541,7 +617,9 @@ class BuildArrows(mekkaObject):
 		rules = [
 			"H:|-inset-[descriptionText]-inset-|",
 			"H:|-inset-[drawMode]-(>=inset)-|",
+			"H:|-inset-[drawModeLine]-inset-|",
 			"H:|-inset-[includeDiagonals]-(>=inset)-|",
+			"H:|-inset-[includeDoubles]-(>=inset)-|",
 			"H:|-inset-[buildComposites]-(>=inset)-|",
 			"H:|-inset-[headLabel]-gap-[headThickness(fieldWidth)]-tight-[headThicknessText]-pair-[headThin(fieldWidth)]-tight-[headThinText]-pair-[headSize(fieldWidth)]-tight-[headSizeText]-(>=inset)-|",
 			"H:|-inset-[anglesLabel]-gap-[endAngle(fieldWidth)]-tight-[endAngleText]-pair-[headAngle(fieldWidth)]-tight-[headAngleText]-(>=inset)-|",
@@ -549,6 +627,7 @@ class BuildArrows(mekkaObject):
 			"H:|-inset-[taperLabel]-gap-[bodyFull(fieldWidth)]-tight-[bodyFullText]-pair-[bodyTaper(fieldWidth)]-tight-[bodyTaperText]-(>=inset)-|",
 			"H:|-inset-[buttLabel]-gap-[butt(>=90)]-gap-[buttCurvature(fieldWidth)]-tight-[buttCurvatureText]-pair-[keepHeadStraight]-(>=inset)-|",
 			"H:|-inset-[adjustmentsLabel]-gap-[horizontalLength(fieldWidth)]-tight-[horizontalLengthText]-pair-[diagonalLength(fieldWidth)]-tight-[diagonalLengthText]-(>=inset)-|",
+			"H:|-inset-[doubleLabel]-gap-[doubleHorizontal(fieldWidth)]-tight-[doubleHorizontalText]-pair-[doubleVertical(fieldWidth)]-tight-[doubleVerticalText]-(>=inset)-|",
 			"H:|-inset-[sidebearingLabel]-gap-[sidebearing(fieldWidth)]-gap-[sidebearingText]-(>=inset)-|",
 			"H:|-inset-[rotationLabel]-gap-[rotation(>=100)]-gap-[rotationValue(40)]-inset-|",
 			"H:|-inset-[heightLabel]-gap-[height(>=100)]-gap-[heightValue(40)]-inset-|",
@@ -558,8 +637,8 @@ class BuildArrows(mekkaObject):
 			"H:|-inset-[status]-inset-|",
 			"H:|-inset-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
 			(
-				"V:|-inset-[descriptionText(42)]-row-[drawMode(radioHeight)]-checkRow-[includeDiagonals]-checkRow-[buildComposites]"
-				"-section-[headThickness]-row-[endAngle]-row-[bodyThickness]-row-[bodyFull]-row-[butt]-row-[horizontalLength]-section-[sidebearing]-row-[rotation]-row-[height]-tight-[heightText]"
+				"V:|-inset-[descriptionText(42)]-row-[drawMode(radioHeight)]-row-[drawModeLine(1)]-row-[includeDiagonals]-checkRow-[includeDoubles]-checkRow-[buildComposites]"
+				"-section-[headThickness]-row-[endAngle]-row-[bodyThickness]-row-[bodyFull]-row-[butt]-row-[horizontalLength]-row-[doubleHorizontal]-section-[sidebearing]-row-[rotation]-row-[height]-tight-[heightText]"
 				"-section-[scope]-row-[backup]-section-[status]-inset-[drawButton]-inset-|"
 			),
 			"V:[tabButton]-inset-|",
@@ -570,12 +649,14 @@ class BuildArrows(mekkaObject):
 			("headThickness", ("headLabel", "headThicknessText", "headThin", "headThinText", "headSize", "headSizeText")),
 			("endAngle", ("anglesLabel", "endAngleText", "headAngle", "headAngleText")),
 			("horizontalLength", ("adjustmentsLabel", "horizontalLengthText", "diagonalLength", "diagonalLengthText")),
+			("doubleHorizontal", ("doubleLabel", "doubleHorizontalText", "doubleVertical", "doubleVerticalText")),
 			("butt", ("buttLabel", "buttCurvature", "buttCurvatureText", "keepHeadStraight")),
 			("bodyFull", ("taperLabel", "bodyFullText", "bodyTaper", "bodyTaperText")),
 			("bodyThickness", ("bodyLabel", "bodyThicknessText", "bodyLength", "bodyLengthText")),
 		):
 			for otherName in otherNames:
 				rules.append(aligned(otherName, fieldName, "centerY"))
+		rules += [aligned("doubleHorizontalText", "horizontalLengthText", "width"), aligned("doubleVerticalText", "diagonalLengthText", "width")]
 		rules += [aligned(labelName, widestLabel, "width") for labelName in labelNames if labelName != widestLabel]
 		# everything in a row sits on the vertical center of its field:
 		rowFields = (
@@ -658,6 +739,11 @@ class BuildArrows(mekkaObject):
 			getattr(self.w, name).enable(outlines)
 		for name in ("adjustmentsLabel", "horizontalLength", "horizontalLengthText", "diagonalLength", "diagonalLengthText"):
 			getattr(self.w, name).enable(not self.w.buildComposites.get())
+		doubles = self.w.includeDoubles.get()
+		for name in ("doubleVertical", "doubleVerticalText"):
+			getattr(self.w, name).enable(bool(doubles))
+		for name in ("doubleHorizontal", "doubleHorizontalText"):
+			getattr(self.w, name).enable(bool(doubles) and not self.w.buildComposites.get())  # composites: ↔ is ↕ turned around
 		for name in ("buttCurvature", "buttCurvatureText", "keepHeadStraight"):
 			getattr(self.w, name).enable(self.w.butt.get() == 1)
 		self.w.rotationValue.set("%i%%" % int(round(self.w.rotation.get())))
@@ -691,12 +777,14 @@ class BuildArrows(mekkaObject):
 		characters = [character for character, degrees in cardinalArrows]
 		if self.prefBool("includeDiagonals"):
 			characters += [character for character, degrees in diagonalArrows]
+		if self.prefBool("includeDoubles"):
+			characters += [character for character, degrees in doubleArrows]
 		return characters
 
 	def openTab(self, sender):
 		font = Glyphs.font
 		if font:
-			lines = [cardinalArrows, diagonalArrows] if self.w.includeDiagonals.get() else [cardinalArrows]
+			lines = [cardinalArrows] + ([diagonalArrows] if self.w.includeDiagonals.get() else []) + ([doubleArrows] if self.w.includeDoubles.get() else [])
 			text = "\n".join("".join("/%s" % Glyphs.niceGlyphName(character) for character, degrees in line) for line in lines)
 			font.newTab(text)
 			font.tool = "TextTool"  # ready for typing
@@ -719,6 +807,8 @@ class BuildArrows(mekkaObject):
 			"composites": self.prefBool("buildComposites"),
 			"horizontalLength": 1.0 if self.prefBool("buildComposites") else self.prefInt("horizontalLength") / 100.0,
 			"diagonalLength": 1.0 if self.prefBool("buildComposites") else self.prefInt("diagonalLength") / 100.0,
+			"doubleVertical": self.prefInt("doubleVertical") / 100.0,
+			"doubleHorizontal": (self.prefInt("doubleVertical") if self.prefBool("buildComposites") else self.prefInt("doubleHorizontal")) / 100.0,
 			"bodyFull": self.prefInt("bodyFull") / 100.0,
 			"bodyTaper": self.prefInt("bodyTaper") / 100.0,
 			"sidebearing": self.prefInt("sidebearing"),
@@ -727,7 +817,7 @@ class BuildArrows(mekkaObject):
 			"stopIndex": self.stopIndex,
 			"backup": self.prefBool("backup"),
 			"scope": self.prefInt("scope"),
-			"arrows": [arrow for arrow in cardinalArrows + (diagonalArrows if self.prefBool("includeDiagonals") else ())],
+			"arrows": [arrow for arrow in cardinalArrows + (diagonalArrows if self.prefBool("includeDiagonals") else ()) + (doubleArrows if self.prefBool("includeDoubles") else ())],
 		}
 
 	def targets(self, scope):
@@ -773,10 +863,14 @@ class BuildArrows(mekkaObject):
 		setAnchor(layer, "origin", outline["origin"])
 		setAnchor(layer, "direction", outline["direction"])
 		layer.width = outline["width"]
+		centerBackground(layer)
 
-	def drawArrowGlyph(self, glyph, layer, geometry, character, degrees, settings, heightY):
-		shiftY = heightY - settings["rotationShare"] * geometry["length"]
-		placed = placedArrow(geometry, shiftY, degrees, settings["sidebearing"], settings["rotationShare"])
+	def drawArrowGlyph(self, glyph, layer, geometry, character, degrees, settings, heightY, rotationShare=None):
+		"""Double arrows pass 0.5: their #rotation anchor is in the middle of the body."""
+		double = "head2" in geometry
+		rotationShare = settings["rotationShare"] if rotationShare is None else rotationShare
+		shiftY = heightY - rotationShare * geometry["length"]
+		placed = placedArrow(geometry, shiftY, degrees, settings["sidebearing"], rotationShare)
 		if settings["backup"]:
 			self.backUp(glyph, layer)
 		layer.shapes = None
@@ -784,17 +878,21 @@ class BuildArrows(mekkaObject):
 		if settings["stroked"]:
 			path = openPath(placed["line"])
 			path.attributes["strokeWidth"] = settings["bodyThickness"]
-			if settings["butt"] == 1:
+			if settings["butt"] == 1 and not double:
 				path.attributes["lineCapStart"] = "1"  # round (wide), the first of the line caps in Glyphs, the bottom end of the arrow
 			layer.shapes.append(path)
-			hint = GSHint()
-			hint.type = HEAD
-			hint.name = headGlyphName
-			hint.originNode = path.nodes[-1]  # the end of the path, where the head docks on
-			layer.hints.append(hint)
+			# the head docks on the end of the path, a double arrow has one at the start too:
+			for node in ((path.nodes[0], path.nodes[-1]) if double else (path.nodes[-1], )):
+				hint = GSHint()
+				hint.type = HEAD
+				hint.name = headGlyphName
+				hint.originNode = node
+				layer.hints.append(hint)
 		else:
 			layer.shapes.append(closedPath(placed["body"], placed["bodyOffcurves"], placed["bodyExtrema"]))
 			layer.shapes.append(closedPath(placed["head"], placed["headOffcurves"], placed["headExtrema"], smoothEnds=True))
+			if double:
+				layer.shapes.append(closedPath(placed["head2"], placed["head2Offcurves"], placed["head2Extrema"], smoothEnds=True))
 		setAnchor(layer, rotationAnchorName, placed["anchor"])
 		layer.width = placed["width"]
 		if not settings["stroked"]:
@@ -811,6 +909,8 @@ class BuildArrows(mekkaObject):
 			layer.width = int(round(bounds.origin.x + shiftX + bounds.size.width + settings["sidebearing"]))
 		layer.updateMetrics()
 		layer.syncMetrics()
+		# the bounds of a stroked path do not include its stroke and the heads; the sidebearings are equal, so the center is half the width:
+		centerBackground(layer, layer.width / 2.0 if settings["stroked"] else None)
 		return placed
 
 	def drawComposite(self, glyph, layer, northGlyph, northLayer, degrees, settings):
@@ -834,19 +934,37 @@ class BuildArrows(mekkaObject):
 		layer.width = northLayer.width
 		layer.updateMetrics()
 		layer.syncMetrics()
-		# the metrics keys moved the component horizontally; the anchor goes with it:
-		movedX = layer.components[0].transform[4] - shiftX
-		setAnchor(layer, rotationAnchorName, (anchorX + movedX, anchorY))
+		# the anchor lives in the north-facing arrow only; one left from drawing the arrow with outlines is removed:
+		if rotationAnchorName in layer.anchors:
+			del layer.anchors[rotationAnchorName]
+		centerBackground(layer)
 
 	def drawFont(self, font, masterIDs, settings, report):
 		"""Draws the arrows in the masters of the font. Returns (layer count, problem)."""
 		# The length adjustments stretch the body before its ends are rounded, so the arches are not distorted. The head stays the same.
 		geometries = {}
+		fullShare = 1.0 if settings["stroked"] else settings["bodyFull"]
+		taperShare = 1.0 if settings["stroked"] else settings["bodyTaper"]
+
+		def buildGeometry(length):
+			return arrowGeometry(settings["bodyThickness"], length, settings["headThickness"], settings["headThin"], settings["headAngle"], settings["headSize"], settings["endAngle"], fullShare, taperShare, settings["buttCurvature"] if settings["butt"] == 1 else None, settings["stroked"], not settings["keepHeadStraight"])
+
 		for factor in {1.0, settings["horizontalLength"], settings["diagonalLength"]}:
-			geometries[factor], problem = arrowGeometry(settings["bodyThickness"], settings["bodyLength"] * factor, settings["headThickness"], settings["headThin"], settings["headAngle"], settings["headSize"], settings["endAngle"], 1.0 if settings["stroked"] else settings["bodyFull"], 1.0 if settings["stroked"] else settings["bodyTaper"], settings["buttCurvature"] if settings["butt"] == 1 else None, settings["stroked"], not settings["keepHeadStraight"])
+			geometries[factor], problem = buildGeometry(settings["bodyLength"] * factor)
 			if problem:
 				return 0, problem if factor == 1.0 else f"{problem} (adjusted length: {int(round(settings['bodyLength'] * factor))})"
 		geometry = geometries[1.0]
+		# double arrows: a percentage of the body of the single arrow in the same direction
+		doubleGeometries = {}
+		for character, degrees in settings["arrows"]:
+			if (character, degrees) in doubleArrows:
+				singleFactor, doubleFactor = (1.0, settings["doubleVertical"]) if degrees == 0 else (settings["horizontalLength"], settings["doubleHorizontal"])
+				length = settings["bodyLength"] * singleFactor * doubleFactor
+				headGeometry, problem = buildGeometry(length)
+				if headGeometry:
+					doubleGeometries[degrees], problem = doubleArrowGeometry(geometries[singleFactor], headGeometry, length, settings["bodyThickness"], fullShare, taperShare, settings["stroked"])
+				if problem:
+					return 0, f"{problem} (double arrow, length: {int(round(length))})"
 		masters = [master for master in font.masters if masterIDs is None or master.id in masterIDs]
 		glyphs = {character: self.glyphNamed(font, Glyphs.niceGlyphName(character), report) for character, degrees in settings["arrows"]}
 		headGlyph = self.glyphNamed(font, headGlyphName, report) if settings["stroked"] else None
@@ -867,9 +985,15 @@ class BuildArrows(mekkaObject):
 					glyph.rightMetricsKey = "=|"
 					glyph.widthMetricsKey = None
 					layer = glyph.layers[master.id]
-					if settings["composites"] and character != cardinalArrows[0][0]:
-						northGlyph = glyphs[cardinalArrows[0][0]]
+					double = (character, degrees) in doubleArrows
+					northCharacter = doubleArrows[0][0] if double else cardinalArrows[0][0]
+					if settings["composites"] and character != northCharacter:
+						northGlyph = glyphs[northCharacter]
 						self.drawComposite(glyph, layer, northGlyph, northGlyph.layers[master.id], degrees, settings)
+						count += 1
+						continue
+					if double:
+						self.drawArrowGlyph(glyph, layer, doubleGeometries[degrees], character, degrees, settings, heightY, 0.5)
 						count += 1
 						continue
 					factor = 1.0 if degrees % 180 == 0 else (settings["horizontalLength"] if degrees % 180 == 90 else settings["diagonalLength"])
