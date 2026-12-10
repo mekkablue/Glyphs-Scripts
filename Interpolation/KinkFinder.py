@@ -5,7 +5,7 @@ Finds kinks in interpolation space, reports them in the Macro window and opens a
 
 from math import hypot
 import vanilla
-from mekkablue import mekkaObject, setMacroDivider, UpdateButton, SteppingEditText, decimalFormatter, makeWindowResizable
+from mekkablue import mekkaObject, setMacroDivider, UpdateButton, SteppingEditText, decimalFormatter, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope, fontFileName
 from mekkablue.hoi import dekinkGlyph, selectHOINodes
 from GlyphsApp import Glyphs, GSInstance, GSAnnotation, CIRCLE, GSSMOOTH, GSOFFCURVE, Message, subtractPoints
 from AppKit import (
@@ -81,7 +81,7 @@ for i in range(0,105,5):
 class KinkFinder(mekkaObject):
 	prefDict = {
 		"maxKinkSize": 0.9,
-		"allGlyphs": 0,
+		"scope": 0,
 		"exportingOnly": 1,
 		"markKinks": 0,
 		"findKinksWhere": 0,
@@ -129,19 +129,22 @@ class KinkFinder(mekkaObject):
 		self.w.findKinksWhere.setToolTip(tooltipText)
 
 		self.w.restrictToAxisText = vanilla.TextBox("auto", "Restrict to axis", sizeStyle='small', selectable=True)
-		self.w.restrictToAxis = vanilla.ComboBox("auto", self.axisTagsInFont(), callback=self.SavePreferences, sizeStyle='small')
+		self.w.restrictToAxis = vanilla.ComboBox("auto", [], callback=self.SavePreferences, sizeStyle='small')
 		self.w.restrictToAxis.getNSComboBox().setPlaceholderString_("all axes")
 		tooltipText = "Tests only masters that differ along this axis. Fewer false positives; kinks are then on one axis, which HOI Dekink needs. Empty: all axes."
 		self.w.restrictToAxisText.setToolTip(tooltipText)
 		self.w.restrictToAxis.setToolTip(tooltipText)
 		self.w.restrictToAxisUpdate = UpdateButton("auto", callback=self.updateAxes)
-		self.w.restrictToAxisUpdate.setToolTip("Reloads the axis tags from the frontmost font.")
+		self.w.restrictToAxisUpdate.setToolTip("Reloads the axis tags from the fonts in the scope.")
 
-		self.w.allGlyphs = vanilla.CheckBox("auto", "Process all glyphs in font (ignore selection)", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.allGlyphs.setToolTip("If off, only the selected glyphs are processed.")
+		self.w.scopeText = vanilla.TextBox("auto", "Scope", sizeStyle='small', selectable=True)
+		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(warn=(2, )), sizeStyle='small', callback=self.scopeChanged)
+		tooltipText = "Which glyphs to test: the selection, or all glyphs of the frontmost font or of all open fonts."
+		self.w.scopeText.setToolTip(tooltipText)
+		self.w.scope.setToolTip(tooltipText)
 
 		self.w.exportingOnly = vanilla.CheckBox("auto", "Ignore non-exporting glyphs", value=True, callback=self.SavePreferences, sizeStyle='small')
-		self.w.exportingOnly.setToolTip("Skips glyphs that do not export.")
+		self.w.exportingOnly.setToolTip("Skips glyphs that do not export. Selected glyphs are always tested.")
 
 		self.w.markKinks = vanilla.CheckBox("auto", "Mark kinky nodes in first layer", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.markKinks.setToolTip("Names kinky nodes with ⛔️ and the kink size; uses an annotation where no such node exists.")
@@ -182,7 +185,7 @@ class KinkFinder(mekkaObject):
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 
 		# labels are right-aligned and share the width of the widest one, so the fields line up:
-		for label in (self.w.text_1, self.w.findKinksWhereText, self.w.restrictToAxisText):
+		for label in (self.w.text_1, self.w.findKinksWhereText, self.w.restrictToAxisText, self.w.scopeText):
 			nsLabel = label.getNSTextField()
 			nsLabel.setAlignment_(NSTextAlignmentRight)
 			nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
@@ -194,15 +197,15 @@ class KinkFinder(mekkaObject):
 				"H:|-inset-[text_1]-gap-[maxKinkSize(60)]-(>=inset)-|",
 				"H:|-inset-[findKinksWhereText]-gap-[findKinksWhere]-inset-|",
 				"H:|-inset-[restrictToAxisText]-gap-[restrictToAxis]-gap-[restrictToAxisUpdate]-inset-|",
-				"H:|-inset-[allGlyphs]-(>=inset)-|",
-				"H:|-inset-[exportingOnly]-(>=inset)-|",
+				"H:|-inset-[scopeText]-gap-[scope]-inset-|",
+				"H:[exportingOnly]-(>=inset)-|",
 				"H:|-inset-[markKinks]-(>=inset)-|",
 				"H:|-inset-[reportIncompatibilities]-gap-[bringMacroWindowToFront]-(>=inset)-|",
 				"H:|-inset-[progress]-inset-|",
 				"H:|-inset-[status]-gap-[hoiButton(>=90)]-gap-[runButton(>=100)]-inset-|",
 				"V:[hoiButton]-inset-|",
 				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
-				"V:|-gap-[descriptionText(28)]-headlineGap-[maxKinkSize]-row-[findKinksWhere]-row-[restrictToAxis]-headlineGap-[allGlyphs]-checkRow-[exportingOnly]-checkRow-[markKinks]-checkRow-[reportIncompatibilities]-barGap-[progress(16)]-inset-[runButton]-inset-|",
+				"V:|-gap-[descriptionText(28)]-headlineGap-[maxKinkSize]-row-[findKinksWhere]-row-[restrictToAxis]-row-[scope]-checkRow-[exportingOnly]-headlineGap-[markKinks]-checkRow-[reportIncompatibilities]-barGap-[progress(16)]-inset-[runButton]-inset-|",
 				{"view1": self.w.text_1, "attribute1": "centerY", "view2": self.w.maxKinkSize, "attribute2": "centerY"},
 				{"view1": self.w.findKinksWhereText, "attribute1": "centerY", "view2": self.w.findKinksWhere, "attribute2": "centerY"},
 				{"view1": self.w.bringMacroWindowToFront, "attribute1": "centerY", "view2": self.w.reportIncompatibilities, "attribute2": "centerY"},
@@ -210,6 +213,9 @@ class KinkFinder(mekkaObject):
 				{"view1": self.w.restrictToAxisUpdate, "attribute1": "centerY", "view2": self.w.restrictToAxis, "attribute2": "centerY"},
 				{"view1": self.w.findKinksWhereText, "attribute1": "width", "view2": self.w.text_1, "attribute2": "width"},
 				{"view1": self.w.restrictToAxisText, "attribute1": "width", "view2": self.w.text_1, "attribute2": "width"},
+				{"view1": self.w.exportingOnly, "attribute1": "leading", "view2": self.w.scope, "attribute2": "leading"},
+				{"view1": self.w.scopeText, "attribute1": "centerY", "view2": self.w.scope, "attribute2": "centerY"},
+				{"view1": self.w.scopeText, "attribute1": "width", "view2": self.w.text_1, "attribute2": "width"},
 			],
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5, "headlineGap": 10, "barGap": 12},
 		)
@@ -218,6 +224,7 @@ class KinkFinder(mekkaObject):
 
 		# Load Settings:
 		self.LoadPreferences()
+		self.updateAxes()
 
 		# Open window and focus on it:
 		self.w.open()
@@ -239,18 +246,30 @@ class KinkFinder(mekkaObject):
 		self.w.restrictToAxis.enable(self.pref("findKinksWhere") in (0, 1))
 		self.w.restrictToAxisUpdate.enable(self.pref("findKinksWhere") in (0, 1))
 
-		if self.pref("allGlyphs"):
+		# non-exporting glyphs are only ignored when more than the selection is tested:
+		self.w.exportingOnly.enable(self.pref("scope") > 0)
+
+		if self.pref("scope") > 0:
 			self.w.runButton.setTitle("Open Tab")
 		else:
 			self.w.runButton.setTitle("Find Kinks")
 
 
 	def axisTagsInFont(self):
-		"""Axis tags of the frontmost font, the one the script tests."""
-		thisFont = Glyphs.font
-		if thisFont is None or Glyphs.versionNumber < 3:
+		"""Axis tags of the fonts in the scope, each once."""
+		if Glyphs.versionNumber < 3:
 			return []
-		return [axis.axisTag for axis in thisFont.axes]
+		allFonts, allGlyphs, allMasters = scopeFlags(self.pref("scope"))
+		tags = []
+		for font in fontsInScope(allFonts):
+			for axis in font.axes:
+				if axis.axisTag not in tags:
+					tags.append(axis.axisTag)
+		return tags
+
+	def scopeChanged(self, sender=None):
+		self.SavePreferences()
+		self.updateAxes()
 
 	def updateAxes(self, sender=None):
 		self.w.restrictToAxis.setItems(self.axisTagsInFont())
@@ -267,9 +286,8 @@ class KinkFinder(mekkaObject):
 
 		axes = [axis for axis in thisFont.axes if axis.axisTag == axisTag]
 		if not axes:
-			print(f"⚠️ Font has no axis '{axisTag}', testing all axes.")
-			self.w.restrictToAxis.set("")
-			return self.masterPairs(thisFont, betweenAdjacentMastersOnly)
+			print(f"⚠️ {fontFileName(thisFont)} has no axis '{axisTag}', testing all axes.")
+			return [(i, j) for i in masterIndexes for j in masterIndexes if i < j and (abs(i - j) == 1 or not betweenAdjacentMastersOnly)]
 		axisId = axes[0].axisId
 
 		# masters with the same coordinates on all other axes form a line along the chosen axis:
@@ -433,6 +451,200 @@ class KinkFinder(mekkaObject):
 		self.addAnnotationAtPosition(layer, position)
 
 
+	def findKinksInFont(self, thisFont, hoi, allGlyphs):
+		maxKink = self.prefFloat("maxKinkSize")
+		kinkyGlyphNames = []
+		kinkyLayers = []
+		kinkyNodes = {}  # glyph name: set of (path index, node index)
+		glyphsToProbe = glyphsInScope(thisFont, allGlyphs)
+
+		# prepare instances:
+		findKinksInMastersInstead = self.pref("findKinksWhere") == 4
+		if not findKinksInMastersInstead:
+			self.buildHalfWayInstances(thisFont)
+
+			# instance for first layer:
+			firstInstanceInterpolationDict = {
+				thisFont.masters[0].id: 1.0
+			}
+			firstInstanceName = f"First Master-{tempMarker}"
+			firstInstance = self.buildInstance(firstInstanceName, firstInstanceInterpolationDict, thisFont)
+		else:
+			firstInstance = None
+
+		skippedGlyphNames = []
+		numOfGlyphs = len(glyphsToProbe)
+		for index, thisGlyph in enumerate(glyphsToProbe):
+			# update progress bar:
+			self.w.progress.set(int(100 * (float(index) / numOfGlyphs)))
+			self.setStatus(f"🔠 {thisGlyph.name}")
+
+			# skip glyph if not exporting:
+			if not thisGlyph.export and self.pref("exportingOnly"):
+				skippedGlyphNames.append(thisGlyph.name)
+				continue
+
+			# clean node markers if necessary:
+			if self.pref("markKinks"):
+				self.cleanNodeNamesInGlyph(thisGlyph, nodeMarker)
+
+			# OPTION A: find kinks in MASTERS
+			if findKinksInMastersInstead:
+				for kinkLayer in thisGlyph.layers:
+					if kinkLayer is None:
+						continue
+					if not (kinkLayer.associatedMasterId == kinkLayer.layerId or kinkLayer.isSpecialLayer):
+						continue
+
+					for pathIndex, kinkPath in enumerate(kinkLayer.paths):
+						if not kinkPath:
+							print("❌ Could not determine same path in glyph %s, master %s." % (thisGlyph.name, kinkLayer.name))
+							continue
+
+						lastIndex = len(kinkPath.nodes) - 1
+						for nodeIndex, kinkNode in enumerate(kinkPath.nodes):
+							if kinkNode.type == GSOFFCURVE:
+								continue
+							if kinkNode.connection != GSSMOOTH:
+								continue
+							if not kinkPath.closed and nodeIndex in (0, lastIndex):
+								continue
+
+							thisKink = self.kinkSizeForNode(kinkNode)
+							if thisKink <= maxKink:
+								continue
+
+							if kinkLayer not in kinkyLayers:
+								kinkyLayers.append(kinkLayer)
+							kinkyNodes.setdefault(thisGlyph.name, set()).add((pathIndex, nodeIndex))
+
+							print(
+								"%s Kink in %s on layer '%s', path %i, node %i: %.1f units" %
+								(nodeMarker, thisGlyph.name, kinkLayer.name, pathIndex, nodeIndex, thisKink)
+							)
+							if self.pref("markKinks"):
+								kinkNode.name = "%.1f %s" % (thisKink, nodeMarker)
+
+			# OPTION B: find kinks in INTERPOLATIONS
+			else:
+				if not thisGlyph.layers[0].paths:
+					skippedGlyphNames.append(thisGlyph.name)
+					continue
+
+				firstLayer = self.glyphInterpolation(thisGlyph.name, firstInstance)
+				if not firstLayer:
+					print("⚠️ Could not determine primary layer of %s, most likely cause: no paths." % thisGlyph.name)
+					continue
+
+				kinkLayers = [self.glyphInterpolation(thisGlyph.name, i) for i in self.instances]
+				instanceNames = [i.name.replace(tempMarker, "") for i in self.instances]
+				for pathIndex in range(len(firstLayer.paths)):
+					thisPath = firstLayer.paths[pathIndex]
+					nodeCount = len(thisPath.nodes)
+					lastIndex = nodeCount - 1
+					for nodeIndex in range(nodeCount):
+						thisNode = thisPath.nodes[nodeIndex]
+
+						if thisNode.type == GSOFFCURVE:
+							continue
+						if thisNode.connection != GSSMOOTH:
+							continue
+						if not thisPath.closed and nodeIndex in (0, lastIndex):
+							continue
+
+						thisNodeMaxKink = 0
+						for kinkLayer, instanceName in zip(kinkLayers, instanceNames):
+							if not kinkLayer:
+								if self.pref("reportIncompatibilities"):
+									print("⚠️ ERROR: Could not calculate interpolation for: %s (%s)" % (thisGlyph.name, instanceName))
+								continue
+							elif not thisGlyph.mastersCompatibleForLayers_((firstLayer, kinkLayer)):
+								if self.pref("reportIncompatibilities"):
+									print("⚠️ interpolation incompatible for glyph %s: %s (most likely cause: cap or corner components, bracket layers)" % (thisGlyph.name, instanceName))
+									print(firstLayer, firstLayer.shapes, firstLayer.anchors)
+									print(kinkLayer, kinkLayer.shapes, kinkLayer.anchors)
+								continue
+
+							kinkNode = kinkLayer.paths[pathIndex].nodes[nodeIndex]
+							thisKink = self.kinkSizeForNode(kinkNode)
+							if thisKink > maxKink:
+								kinkyGlyphNames.append(thisGlyph.name)
+								kinkyNodes.setdefault(thisGlyph.name, set()).add((pathIndex, nodeIndex))
+								print(
+									"%s Kink in %s between masters %s, path %i, node %i: %.1f units (%.1f, %.1f)" % (
+										nodeMarker, thisGlyph.name, " and ".join(instanceName.split("-")[:2]),
+										pathIndex, nodeIndex, thisKink, thisNode.x, thisNode.y
+									)
+								)
+								if self.pref("markKinks"):
+									if thisKink > thisNodeMaxKink:
+										thisNodeMaxKink = thisKink
+									nodeName = "%.1f %s" % (thisNodeMaxKink, nodeMarker)
+									self.markNodeAtPosition(thisGlyph.layers[0], thisNode.position, nodeName)
+
+							elif self.pref("markKinks"):
+								thisNode.setName_(None)
+
+		# Progress bar 100%
+		self.w.progress.set(100.0)
+
+		if skippedGlyphNames:
+			print("\nSkipped %i glyphs:\n%s" % (len(skippedGlyphNames), ", ".join(skippedGlyphNames)))
+		uniqueKinkyGlyphNames = set(kinkyGlyphNames)
+
+		# HOI Dekink: apply the HOI Dekinker algorithm to the kinky nodes
+		hoiCount = 0
+		if hoi and kinkyNodes:
+			self.setStatus("🛠️ Adding HOI intermediate points…")
+			appVersion = int(Glyphs.versionNumber)
+			if thisFont.formatVersion < appVersion:
+				print(f"☑️ Font Info → Document → File format version was {thisFont.formatVersion}, setting it to {appVersion} for HOI.")
+				thisFont.formatVersion = appVersion
+			stats = {"spans": 0, "nodesWithHOI": 0}
+			dekinkedGlyphNames = []
+			print("\nHOI Dekink:")
+			thisFont.disableUpdateInterface()
+			try:
+				for glyphName, nodeIndexes in kinkyNodes.items():
+					self.setStatus(f"🔠 {glyphName}")
+					count, skipped = dekinkGlyph(thisFont.glyphs[glyphName], thisFont.axes, stats, threshold=maxKink, nodeFilter=nodeIndexes)
+					hoiCount += count
+					if count:
+						dekinkedGlyphNames.append(glyphName)
+			finally:
+				thisFont.enableUpdateInterface()
+				if thisFont.currentTab:  # update the Edit view, which draws the changed content live
+					thisFont.currentTab.redraw()
+					thisFont.currentTab.reflow()
+			selectHOINodes(thisFont, dekinkedGlyphNames)
+			print(f"Added {hoiCount} HOI intermediate point{'s' if hoiCount != 1 else ''} in {len(dekinkedGlyphNames)} glyph{'s' if len(dekinkedGlyphNames) != 1 else ''}.")
+			Glyphs.showNotification("Kink Finder", f"Added {hoiCount} HOI intermediate points. Details in Macro Window.")
+
+		if hoi and kinkyNodes:
+			self.setStatus(f"✅ Added {hoiCount} HOI intermediate point{'s' if hoiCount != 1 else ''}.")
+		elif kinkyNodes:
+			self.setStatus(f"✅ Found kinks in {len(kinkyNodes)} glyph{'s' if len(kinkyNodes) != 1 else ''}.")
+		else:
+			self.setStatus("✅ No kinks found.")
+
+		if kinkyLayers:
+			kinkyTab = thisFont.newTab()
+			kinkyTab.layers = kinkyLayers
+		elif uniqueKinkyGlyphNames:
+			tabText = "/" + "/".join(uniqueKinkyGlyphNames)
+			thisFont.newTab(tabText)
+		else:
+			Message(
+				title="No Kinks Found 🎉",
+				message="Could not find any kinks larger than %.1f units in %s of %s. Congratulations!" % (
+					maxKink,
+					"master layers" if findKinksInMastersInstead else "interpolations",
+					thisFont.familyName,
+				),
+				OKButton="🥂 Cheers!",
+			)
+
+
 	def HOIDekink(self, sender):
 		self.KinkFinderMain(sender, hoi=True)
 
@@ -452,204 +664,14 @@ class KinkFinder(mekkaObject):
 				Glyphs.defaults["showNodeNames"] = True
 
 			# query user settings:
-			thisFont = Glyphs.font
-			if thisFont is None:
+			allFonts, allGlyphs, allMasters = scopeFlags(self.pref("scope"))
+			fonts = fontsInScope(allFonts)
+			if not fonts:
 				Message(title="No Font Open", message="The script requires a font. Open a font and run the script again.", OKButton=None)
 				return
-			maxKink = self.prefFloat("maxKinkSize")
-			kinkyGlyphNames = []
-			kinkyLayers = []
-			kinkyNodes = {}  # glyph name: set of (path index, node index)
-			if self.pref("allGlyphs"):
-				glyphsToProbe = thisFont.glyphs
-			else:
-				glyphsToProbe = [layer.parent for layer in thisFont.selectedLayers]
-
-			# prepare instances:
-			findKinksInMastersInstead = self.pref("findKinksWhere") == 4
-			if not findKinksInMastersInstead:
-				self.buildHalfWayInstances(thisFont)
-
-				# instance for first layer:
-				firstInstanceInterpolationDict = {
-					thisFont.masters[0].id: 1.0
-				}
-				firstInstanceName = f"First Master-{tempMarker}"
-				firstInstance = self.buildInstance(firstInstanceName, firstInstanceInterpolationDict, thisFont)
-			else:
-				firstInstance = None
-
-			skippedGlyphNames = []
-			numOfGlyphs = len(glyphsToProbe)
-			for index, thisGlyph in enumerate(glyphsToProbe):
-				# update progress bar:
-				self.w.progress.set(int(100 * (float(index) / numOfGlyphs)))
-				self.setStatus(f"🔠 {thisGlyph.name}")
-
-				# skip glyph if not exporting:
-				if not thisGlyph.export and self.pref("exportingOnly"):
-					skippedGlyphNames.append(thisGlyph.name)
-					continue
-
-				# clean node markers if necessary:
-				if self.pref("markKinks"):
-					self.cleanNodeNamesInGlyph(thisGlyph, nodeMarker)
-
-				# OPTION A: find kinks in MASTERS
-				if findKinksInMastersInstead:
-					for kinkLayer in thisGlyph.layers:
-						if kinkLayer is None:
-							continue
-						if not (kinkLayer.associatedMasterId == kinkLayer.layerId or kinkLayer.isSpecialLayer):
-							continue
-
-						for pathIndex, kinkPath in enumerate(kinkLayer.paths):
-							if not kinkPath:
-								print("❌ Could not determine same path in glyph %s, master %s." % (thisGlyph.name, kinkLayer.name))
-								continue
-
-							lastIndex = len(kinkPath.nodes) - 1
-							for nodeIndex, kinkNode in enumerate(kinkPath.nodes):
-								if kinkNode.type == GSOFFCURVE:
-									continue
-								if kinkNode.connection != GSSMOOTH:
-									continue
-								if not kinkPath.closed and nodeIndex in (0, lastIndex):
-									continue
-
-								thisKink = self.kinkSizeForNode(kinkNode)
-								if thisKink <= maxKink:
-									continue
-
-								if kinkLayer not in kinkyLayers:
-									kinkyLayers.append(kinkLayer)
-								kinkyNodes.setdefault(thisGlyph.name, set()).add((pathIndex, nodeIndex))
-
-								print(
-									"%s Kink in %s on layer '%s', path %i, node %i: %.1f units" %
-									(nodeMarker, thisGlyph.name, kinkLayer.name, pathIndex, nodeIndex, thisKink)
-								)
-								if self.pref("markKinks"):
-									kinkNode.name = "%.1f %s" % (thisKink, nodeMarker)
-
-				# OPTION B: find kinks in INTERPOLATIONS
-				else:
-					if not thisGlyph.layers[0].paths:
-						skippedGlyphNames.append(thisGlyph.name)
-						continue
-
-					firstLayer = self.glyphInterpolation(thisGlyph.name, firstInstance)
-					if not firstLayer:
-						print("⚠️ Could not determine primary layer of %s, most likely cause: no paths." % thisGlyph.name)
-						continue
-
-					kinkLayers = [self.glyphInterpolation(thisGlyph.name, i) for i in self.instances]
-					instanceNames = [i.name.replace(tempMarker, "") for i in self.instances]
-					for pathIndex in range(len(firstLayer.paths)):
-						thisPath = firstLayer.paths[pathIndex]
-						nodeCount = len(thisPath.nodes)
-						lastIndex = nodeCount - 1
-						for nodeIndex in range(nodeCount):
-							thisNode = thisPath.nodes[nodeIndex]
-
-							if thisNode.type == GSOFFCURVE:
-								continue
-							if thisNode.connection != GSSMOOTH:
-								continue
-							if not thisPath.closed and nodeIndex in (0, lastIndex):
-								continue
-
-							thisNodeMaxKink = 0
-							for kinkLayer, instanceName in zip(kinkLayers, instanceNames):
-								if not kinkLayer:
-									if self.pref("reportIncompatibilities"):
-										print("⚠️ ERROR: Could not calculate interpolation for: %s (%s)" % (thisGlyph.name, instanceName))
-									continue
-								elif not thisGlyph.mastersCompatibleForLayers_((firstLayer, kinkLayer)):
-									if self.pref("reportIncompatibilities"):
-										print("⚠️ interpolation incompatible for glyph %s: %s (most likely cause: cap or corner components, bracket layers)" % (thisGlyph.name, instanceName))
-										print(firstLayer, firstLayer.shapes, firstLayer.anchors)
-										print(kinkLayer, kinkLayer.shapes, kinkLayer.anchors)
-									continue
-
-								kinkNode = kinkLayer.paths[pathIndex].nodes[nodeIndex]
-								thisKink = self.kinkSizeForNode(kinkNode)
-								if thisKink > maxKink:
-									kinkyGlyphNames.append(thisGlyph.name)
-									kinkyNodes.setdefault(thisGlyph.name, set()).add((pathIndex, nodeIndex))
-									print(
-										"%s Kink in %s between masters %s, path %i, node %i: %.1f units (%.1f, %.1f)" % (
-											nodeMarker, thisGlyph.name, " and ".join(instanceName.split("-")[:2]),
-											pathIndex, nodeIndex, thisKink, thisNode.x, thisNode.y
-										)
-									)
-									if self.pref("markKinks"):
-										if thisKink > thisNodeMaxKink:
-											thisNodeMaxKink = thisKink
-										nodeName = "%.1f %s" % (thisNodeMaxKink, nodeMarker)
-										self.markNodeAtPosition(thisGlyph.layers[0], thisNode.position, nodeName)
-
-								elif self.pref("markKinks"):
-									thisNode.setName_(None)
-
-			# Progress bar 100%
-			self.w.progress.set(100.0)
-
-			if skippedGlyphNames:
-				print("\nSkipped %i glyphs:\n%s" % (len(skippedGlyphNames), ", ".join(skippedGlyphNames)))
-			uniqueKinkyGlyphNames = set(kinkyGlyphNames)
-
-			# HOI Dekink: apply the HOI Dekinker algorithm to the kinky nodes
-			hoiCount = 0
-			if hoi and kinkyNodes:
-				self.setStatus("🛠️ Adding HOI intermediate points…")
-				appVersion = int(Glyphs.versionNumber)
-				if thisFont.formatVersion < appVersion:
-					print(f"☑️ Font Info → Document → File format version was {thisFont.formatVersion}, setting it to {appVersion} for HOI.")
-					thisFont.formatVersion = appVersion
-				stats = {"spans": 0, "nodesWithHOI": 0}
-				dekinkedGlyphNames = []
-				print("\nHOI Dekink:")
-				thisFont.disableUpdateInterface()
-				try:
-					for glyphName, nodeIndexes in kinkyNodes.items():
-						self.setStatus(f"🔠 {glyphName}")
-						count, skipped = dekinkGlyph(thisFont.glyphs[glyphName], thisFont.axes, stats, threshold=maxKink, nodeFilter=nodeIndexes)
-						hoiCount += count
-						if count:
-							dekinkedGlyphNames.append(glyphName)
-				finally:
-					thisFont.enableUpdateInterface()
-					if thisFont.currentTab:  # update the Edit view, which draws the changed content live
-						thisFont.currentTab.redraw()
-						thisFont.currentTab.reflow()
-				selectHOINodes(thisFont, dekinkedGlyphNames)
-				print(f"Added {hoiCount} HOI intermediate point{'s' if hoiCount != 1 else ''} in {len(dekinkedGlyphNames)} glyph{'s' if len(dekinkedGlyphNames) != 1 else ''}.")
-				Glyphs.showNotification("Kink Finder", f"Added {hoiCount} HOI intermediate points. Details in Macro Window.")
-
-			if hoi and kinkyNodes:
-				self.setStatus(f"✅ Added {hoiCount} HOI intermediate point{'s' if hoiCount != 1 else ''}.")
-			elif kinkyNodes:
-				self.setStatus(f"✅ Found kinks in {len(kinkyNodes)} glyph{'s' if len(kinkyNodes) != 1 else ''}.")
-			else:
-				self.setStatus("✅ No kinks found.")
-
-			if kinkyLayers:
-				kinkyTab = thisFont.newTab()
-				kinkyTab.layers = kinkyLayers
-			elif uniqueKinkyGlyphNames:
-				tabText = "/" + "/".join(uniqueKinkyGlyphNames)
-				thisFont.newTab(tabText)
-			else:
-				Message(
-					title="No Kinks Found 🎉",
-					message="Could not find any kinks larger than %.1f units in %s of %s. Congratulations!" % (
-						maxKink,
-						"master layers" if findKinksInMastersInstead else "interpolations",
-						thisFont.familyName,
-					),
-					OKButton="🥂 Cheers!",
-				)
+			for thisFont in fonts:
+				print(f"📄 {fontFileName(thisFont)}")
+				self.findKinksInFont(thisFont, hoi, allGlyphs)
 
 		except Exception as e:
 			# brings macro window to front and reports error:
