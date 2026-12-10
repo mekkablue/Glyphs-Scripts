@@ -8,7 +8,7 @@ Corners and extremes are never removed, and handles at extremes keep their direc
 import math
 import vanilla
 from mekkablue import mekkaObject, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope, fontFileName
-from mekkablue.geometry import bezier, removeInflection
+from mekkablue.geometry import bezier, fitInflection
 from GlyphsApp import Glyphs, GSNode, GSLINE, GSCURVE, GSOFFCURVE, Message
 from AppKit import (
 	NSColor,
@@ -98,6 +98,7 @@ class PathModel:
 		self.nodes = []
 		self.points = []
 		self.segments = []
+		self.beyondTolerance = []  # tolerances needed by inflections that were beyond the threshold
 		self.origin = []  # original rank of every oncurve node, to keep the start node
 		self.valid = self.parse()
 
@@ -238,8 +239,12 @@ class PathModel:
 			sideSecond = bendSide(middlePoint, second[0], second[1], last)
 			if sideFirst * sideSecond >= 0:  # not an S-shape, so no inflection
 				return None
-			result = removeInflection([start, first[0], first[1], middlePoint, second[0], second[1], last], offsetT, tolerance, True)
-			if result is None:
+			fit = fitInflection([start, first[0], first[1], middlePoint, second[0], second[1], last], offsetT, True)
+			if fit is None:
+				return None
+			result, deviation = fit
+			if deviation > tolerance:
+				self.beyondTolerance.append(deviation)  # the tolerance this inflection would need
 				return None
 			handle1 = roundedHandle(result[1], start, self.tangentOut(begin))
 			handle2 = roundedHandle(result[2], last, self.tangentIn(end))
@@ -401,8 +406,12 @@ class PathModel:
 
 
 def simplifyLayer(layer, removeInflections, offsetT, inflectionTolerance, removeDiagonals, diagonalTolerance, cornerAngle, onlySelectedPaths=False):
-	"""Returns the number of nodes removed from the layer. With onlySelectedPaths, only paths with selected nodes are simplified."""
+	"""
+	Returns the number of nodes removed from the layer, and the list of tolerances that the inflections beyond the
+	threshold would need. With onlySelectedPaths, only paths with selected nodes are simplified.
+	"""
 	removed = 0
+	beyondTolerance = []
 	for path in list(layer.paths):
 		if onlySelectedPaths and not any(node.selected for node in path.nodes):
 			continue
@@ -412,12 +421,13 @@ def simplifyLayer(layer, removeInflections, offsetT, inflectionTolerance, remove
 		originalCount = len(model.points)
 		if removeInflections:
 			model.removeInflections(offsetT, inflectionTolerance)
+			beyondTolerance.extend(model.beyondTolerance)
 		if removeDiagonals:
 			model.simplifyDiagonals(diagonalTolerance)
 		if len(model.points) != originalCount:
 			model.apply()
 			removed += originalCount - len(model.points)
-	return removed
+	return removed, beyondTolerance
 
 
 class SimplifyPaths(mekkaObject):
@@ -663,6 +673,8 @@ class SimplifyPaths(mekkaObject):
 
 			totalRemoved = 0
 			changedLayerCount = 0
+			beyondTolerance = []
+			glyphNames = set()
 			for font, layers in scoped:
 				print(f"📄 {fontFileName(font)}")
 				font.disableUpdateInterface()
@@ -676,9 +688,11 @@ class SimplifyPaths(mekkaObject):
 					backup = layer.copy() if backupInBackground else None
 					layer.beginChanges()
 					try:
-						removed = simplifyLayer(layer, removeInflections, offsetT, inflectionTolerance, removeDiagonals, diagonalTolerance, cornerAngle, onlySelectedPaths)
+						removed, beyond = simplifyLayer(layer, removeInflections, offsetT, inflectionTolerance, removeDiagonals, diagonalTolerance, cornerAngle, onlySelectedPaths)
 					finally:
 						layer.endChanges()
+					glyphNames.add((font, glyphName))
+					beyondTolerance.extend(beyond)
 					if removed and backup is not None:
 						background = layer.background
 						if overwriteBackground or not (background.paths or background.components):
@@ -698,6 +712,13 @@ class SimplifyPaths(mekkaObject):
 			if totalRemoved:
 				summary = f"Removed {totalRemoved} node{'' if totalRemoved == 1 else 's'} in {changedLayerCount} layer{'' if changedLayerCount == 1 else 's'}."
 				self.setStatus(f"✅ {summary}")
+			elif beyondTolerance and len(glyphNames) == 1:
+				neededTolerance = math.ceil(max(beyondTolerance))
+				summary = f"Inflection{'' if len(beyondTolerance) == 1 else 's'} beyond threshold. Threshold needed: {neededTolerance}."
+				self.setStatus(f"⚠️ {summary}")
+			elif beyondTolerance:
+				summary = f"{len(beyondTolerance)} inflection{'' if len(beyondTolerance) == 1 else 's'} beyond threshold."
+				self.setStatus(f"⚠️ {summary}")
 			else:
 				summary = f"Nothing to simplify in {layerCount} layer{'' if layerCount == 1 else 's'}."
 				self.setStatus(f"✅ {summary}")

@@ -120,20 +120,20 @@ def bezier(x1, y1, x2, y2, x3, y3, x4, y4, t):
 	return x, y
 
 
-def removeInflection(points, offsetT=0.2, tolerance=1.4, keepDirection=True):
+def fitInflection(points, offsetT=0.2, keepDirection=True):
 	"""
-	Tries to replace a double curve segment (on off off on off off on) with a single one (on off off on).
+	Fits a single curve segment (on off off on) to a double curve segment (on off off on off off on), whatever the deviation.
 
 	points: 7 points (NSPoint or (x, y) tuples) of the double segment.
 	offsetT: the single segment is fitted at t = 0.5 - offsetT, 0.5, 0.5 + offsetT. The double segment counts as
 		one curve, whose t runs from 0.0 to 1.0, with the middle oncurve at 0.5, i.e., each half takes 2*t % 1.
-	tolerance: maximum distance in units between each of the three fitted points and the double segment.
 	keepDirection: if True, the new handles stay on the lines of the first (points[0], points[1]) and last
 		(points[6], points[5]) on-off pairs of the input, and only their lengths are fitted. Returns None if
 		the fit would need a handle pointing in the opposite direction.
 
-	Returns a list of 4 points (same type as the input; first and last oncurve unchanged),
-	or None if there is no such segment within the tolerance.
+	Returns (newPoints, deviation): a list of 4 points (same type as the input; first and last oncurve unchanged) and the
+	largest distance in units between the three fitted points and the double segment, i.e., the tolerance needed.
+	Returns None if there is no such segment at all.
 	"""
 	if len(points) != 7:
 		return None
@@ -209,15 +209,29 @@ def removeInflection(points, offsetT=0.2, tolerance=1.4, keepDirection=True):
 		control1 = (solved[0][0], solved[1][0])
 		control2 = (solved[0][1], solved[1][1])
 
+	deviation = 0.0
 	for t, target in zip(ts, targets):
 		x, y = bezier(start[0], start[1], control1[0], control1[1], control2[0], control2[1], end[0], end[1], t)
-		if math.hypot(x - target[0], y - target[1]) > tolerance:
-			return None
+		deviation = max(deviation, math.hypot(x - target[0], y - target[1]))
 
 	result = [start, control1, control2, end]
 	if usesNSPoint:
-		return [NSPoint(x, y) for x, y in result]
-	return result
+		return [NSPoint(x, y) for x, y in result], deviation
+	return result, deviation
+
+
+def removeInflection(points, offsetT=0.2, tolerance=1.4, keepDirection=True):
+	"""
+	Tries to replace a double curve segment (on off off on off off on) with a single one (on off off on),
+	see fitInflection() for the arguments. tolerance is the maximum distance in units between each of the three
+	fitted points and the double segment.
+
+	Returns a list of 4 points, or None if there is no such segment within the tolerance.
+	"""
+	fit = fitInflection(points, offsetT, keepDirection)
+	if fit is None or fit[1] > tolerance:
+		return None
+	return fit[0]
 
 
 def bothPointsAreOnSameSideOfOrigin(pointA, pointB, pointOrigin):
