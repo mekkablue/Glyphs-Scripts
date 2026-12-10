@@ -38,6 +38,18 @@ Python scripts for the [Glyphs font editor](http://glyphsapp.com/). Scripts run 
 
 Some subfolders contain helper modules (not scripts), e.g., `Interpolation/axisMethods.py` for axis value lookups.
 
+## README.md
+
+Every script has one entry in the section of its folder, in alphabetical order: `* **Script Name:** Description.`
+
+- **Keep it short:** one or two sentences, ideally under 200 characters. Say what the script does and when to use it,
+  not how.
+- **Leave out** lists of glyph names, options, checkboxes, sliders and implementation details. Tooltips and the
+  script’s `__doc__` carry those.
+- **Mention only what sets the script apart:** its scope, requirements (Glyphs 4, FontTools), the scripts it replaces,
+  a video link.
+- When you add or change a script, update its entry, and do not let it grow.
+
 ## Script File Header
 
 Every new script begins like this:
