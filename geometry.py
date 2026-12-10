@@ -125,14 +125,16 @@ def fitInflection(points, offsetT=0.2, keepDirection=True):
 	Fits a single curve segment (on off off on) to a double curve segment (on off off on off off on), whatever the deviation.
 
 	points: 7 points (NSPoint or (x, y) tuples) of the double segment.
-	offsetT: the single segment is fitted at t = 0.5 - offsetT, 0.5, 0.5 + offsetT. The double segment counts as
-		one curve, whose t runs from 0.0 to 1.0, with the middle oncurve at 0.5, i.e., each half takes 2*t % 1.
+	offsetT: the single segment is fitted to the points of the double segment at t = 0.5 - offsetT, 0.5, 0.5 + offsetT.
+		The double segment counts as one curve, whose t runs from 0.0 to 1.0, with the middle oncurve at 0.5, i.e., each
+		half takes 2*t % 1. The new segment passes near these points, but it is not parametrized like the double
+		segment, so it reaches them at whatever t fits best.
 	keepDirection: if True, the new handles stay on the lines of the first (points[0], points[1]) and last
 		(points[6], points[5]) on-off pairs of the input, and only their lengths are fitted. Returns None if
 		the fit would need a handle pointing in the opposite direction.
 
 	Returns (newPoints, deviation): a list of 4 points (same type as the input; first and last oncurve unchanged) and the
-	largest distance in units between the three fitted points and the double segment, i.e., the tolerance needed.
+	distance in units from each of the three points to the nearest point on the new segment, at worst, i.e., the tolerance needed.
 	Returns None if there is no such segment at all.
 	"""
 	if len(points) != 7:
@@ -152,67 +154,97 @@ def fitInflection(points, offsetT=0.2, keepDirection=True):
 	ts = (0.5 - offsetT, 0.5, 0.5 + offsetT)
 	targets = [pointOnDoubleSegment(t) for t in ts]
 	start, end = coordinates[0], coordinates[6]
+	direction1 = (coordinates[1][0] - start[0], coordinates[1][1] - start[1])
+	direction2 = (coordinates[5][0] - end[0], coordinates[5][1] - end[1])
 
-	weights = [(3 * t * (1 - t)**2, 3 * t**2 * (1 - t)) for t in ts]
-
-	if keepDirection:
-		# handle1 = start + a * direction1, handle2 = end + b * direction2: two unknowns for all six equations
-		direction1 = (coordinates[1][0] - start[0], coordinates[1][1] - start[1])
-		direction2 = (coordinates[5][0] - end[0], coordinates[5][1] - end[1])
-		columns = ([], [])  # per unknown: its influence on every axis of every fitted point
-		residuals = []
-		for t, (w1, w2), target in zip(ts, weights, targets):
-			for axis in (0, 1):
-				columns[0].append(w1 * direction1[axis])
-				columns[1].append(w2 * direction2[axis])
-				base = start[axis] * ((1 - t)**3 + w1) + end[axis] * (w2 + t**3)
-				residuals.append(target[axis] - base)
-		a11 = sum(v * v for v in columns[0])
-		a12 = sum(v * w for v, w in zip(*columns))
-		a22 = sum(w * w for w in columns[1])
-		r1 = sum(v * r for v, r in zip(columns[0], residuals))
-		r2 = sum(w * r for w, r in zip(columns[1], residuals))
-		if a11 < 1e-12 and a22 < 1e-12:  # both handles have no length, so no direction
-			factor1, factor2 = 0.0, 0.0
-		elif a11 < 1e-12:
-			factor1, factor2 = 0.0, r2 / a22
-		elif a22 < 1e-12:
-			factor1, factor2 = r1 / a11, 0.0
-		else:
-			determinant = a11 * a22 - a12 * a12
-			if abs(determinant) < 1e-12:
+	def solveHandles(params):
+		"""Least squares: the new curve passes through the targets at the parameters params."""
+		weights = [(3 * t * (1 - t)**2, 3 * t**2 * (1 - t)) for t in params]
+		if keepDirection:
+			# handle1 = start + a * direction1, handle2 = end + b * direction2: two unknowns for all six equations
+			columns = ([], [])  # per unknown: its influence on every axis of every fitted point
+			residuals = []
+			for t, (w1, w2), target in zip(params, weights, targets):
+				for axis in (0, 1):
+					columns[0].append(w1 * direction1[axis])
+					columns[1].append(w2 * direction2[axis])
+					base = start[axis] * ((1 - t)**3 + w1) + end[axis] * (w2 + t**3)
+					residuals.append(target[axis] - base)
+			a11 = sum(v * v for v in columns[0])
+			a12 = sum(v * w for v, w in zip(*columns))
+			a22 = sum(w * w for w in columns[1])
+			r1 = sum(v * r for v, r in zip(columns[0], residuals))
+			r2 = sum(w * r for w, r in zip(columns[1], residuals))
+			if a11 < 1e-12 and a22 < 1e-12:  # both handles have no length, so no direction
+				factor1, factor2 = 0.0, 0.0
+			elif a11 < 1e-12:
+				factor1, factor2 = 0.0, r2 / a22
+			elif a22 < 1e-12:
+				factor1, factor2 = r1 / a11, 0.0
+			else:
+				determinant = a11 * a22 - a12 * a12
+				if abs(determinant) < 1e-12:
+					return None
+				factor1 = (r1 * a22 - r2 * a12) / determinant
+				factor2 = (a11 * r2 - a12 * r1) / determinant
+			if factor1 < 0 or factor2 < 0:
 				return None
-			factor1 = (r1 * a22 - r2 * a12) / determinant
-			factor2 = (a11 * r2 - a12 * r1) / determinant
-		if factor1 < 0 or factor2 < 0:
-			return None
-		control1 = (start[0] + factor1 * direction1[0], start[1] + factor1 * direction1[1])
-		control2 = (end[0] + factor2 * direction2[0], end[1] + factor2 * direction2[1])
-	else:
+			return (
+				(start[0] + factor1 * direction1[0], start[1] + factor1 * direction1[1]),
+				(end[0] + factor2 * direction2[0], end[1] + factor2 * direction2[1]),
+			)
 		# B(t) = start*a + c1*b + c2*c + end*d, with unknown c1, c2: three equations, two unknowns per axis.
-		# Solve by least squares (normal equations).
 		a11 = sum(b * b for b, c in weights)
 		a12 = sum(b * c for b, c in weights)
 		a22 = sum(c * c for b, c in weights)
 		determinant = a11 * a22 - a12 * a12
 		if abs(determinant) < 1e-12:
 			return None
-
 		solved = []
 		for axis in (0, 1):
-			rightSides = []
-			for t, target in zip(ts, targets):
-				rightSides.append(target[axis] - start[axis] * (1 - t)**3 - end[axis] * t**3)
+			rightSides = [target[axis] - start[axis] * (1 - t)**3 - end[axis] * t**3 for t, target in zip(params, targets)]
 			r1 = sum(w[0] * r for w, r in zip(weights, rightSides))
 			r2 = sum(w[1] * r for w, r in zip(weights, rightSides))
 			solved.append(((r1 * a22 - r2 * a12) / determinant, (a11 * r2 - a12 * r1) / determinant))
-		control1 = (solved[0][0], solved[1][0])
-		control2 = (solved[0][1], solved[1][1])
+		return (solved[0][0], solved[1][0]), (solved[0][1], solved[1][1])
 
-	deviation = 0.0
-	for t, target in zip(ts, targets):
-		x, y = bezier(start[0], start[1], control1[0], control1[1], control2[0], control2[1], end[0], end[1], t)
-		deviation = max(deviation, math.hypot(x - target[0], y - target[1]))
+	def nearestOnCurve(controls, target):
+		"""Returns (t, distance) of the point on the new curve that is nearest to target."""
+		def distanceAt(t):
+			x, y = bezier(start[0], start[1], controls[0][0], controls[0][1], controls[1][0], controls[1][1], end[0], end[1], t)
+			return math.hypot(x - target[0], y - target[1])
+
+		steps = 64
+		bestStep = min(range(steps + 1), key=lambda step: distanceAt(step / steps))
+		low, high = max(0.0, (bestStep - 1) / steps), min(1.0, (bestStep + 1) / steps)
+		for _ in range(40):  # ternary search
+			third = (high - low) / 3
+			if distanceAt(low + third) < distanceAt(high - third):
+				high -= third
+			else:
+				low += third
+		t = (low + high) / 2
+		return t, distanceAt(t)
+
+	# The new curve is not parametrized like the double segment, so the targets are matched by position, not by t:
+	# fit at the given t, then move every target to its nearest parameter on the new curve and fit again.
+	params = list(ts)
+	best = None
+	for _ in range(60):
+		controls = solveHandles(params)
+		if controls is None:
+			break
+		nearest = [nearestOnCurve(controls, target) for target in targets]
+		deviation = max(distance for t, distance in nearest)
+		if best is None or deviation < best[1]:
+			best = (controls, deviation)
+		newParams = [min(1.0, max(0.0, t)) for t, distance in nearest]
+		if max(abs(new - old) for new, old in zip(newParams, params)) < 1e-7:
+			break
+		params = newParams
+	if best is None:
+		return None
+	(control1, control2), deviation = best
 
 	result = [start, control1, control2, end]
 	if usesNSPoint:
