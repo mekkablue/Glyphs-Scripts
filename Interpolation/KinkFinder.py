@@ -5,7 +5,7 @@ Finds kinks in interpolation space, reports them in the Macro window and opens a
 
 from math import hypot
 import vanilla
-from mekkablue import mekkaObject, setMacroDivider, UpdateButton, SteppingEditText, decimalFormatter, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope, fontFileName
+from mekkablue import mekkaObject, setMacroDivider, UpdateButton, SteppingEditText, decimalFormatter, makeWindowResizable, scopeChoices, scopeFlags, newLineControlLayer, fontsInScope, glyphsInScope, fontFileName
 from mekkablue.hoi import dekinkGlyph, selectHOINodes
 from GlyphsApp import Glyphs, GSInstance, GSAnnotation, CIRCLE, GSSMOOTH, GSOFFCURVE, Message, subtractPoints
 from AppKit import (
@@ -84,6 +84,7 @@ class KinkFinder(mekkaObject):
 		"scope": 0,
 		"exportingOnly": 1,
 		"markKinks": 0,
+		"reportAllMasters": 0,
 		"findKinksWhere": 0,
 		"restrictToAxis": "",
 		"reportIncompatibilities": 0,
@@ -150,6 +151,9 @@ class KinkFinder(mekkaObject):
 		self.w.markKinks = vanilla.CheckBox("auto", "Mark kinky nodes in first layer", value=True, callback=self.SavePreferences, sizeStyle='small')
 		self.w.markKinks.setToolTip("Names kinky nodes with ⛔️ and the kink size; uses an annotation where no such node exists.")
 
+		self.w.reportAllMasters = vanilla.CheckBox("auto", "Report with all masters per glyph", value=False, callback=self.SavePreferences, sizeStyle='small')
+		self.w.reportAllMasters.setToolTip("The tab shows one glyph per line, with all its master and brace layers.")
+
 		self.w.reportIncompatibilities = vanilla.CheckBox("auto", "Also report incompatibilities", value=False, callback=self.SavePreferences, sizeStyle='small')
 		self.w.reportIncompatibilities.setToolTip("Warns about incompatible glyphs. Usually off, especially with bracket layers.")
 
@@ -200,7 +204,7 @@ class KinkFinder(mekkaObject):
 				"H:|-inset-[restrictToAxisText]-gap-[restrictToAxis]-gap-[restrictToAxisUpdate]-inset-|",
 				"H:|-inset-[scopeText]-gap-[scope]-inset-|",
 				"H:[exportingOnly]-(>=inset)-|",
-				"H:|-inset-[markKinks]-(>=inset)-|",
+				"H:|-inset-[markKinks]-gap-[reportAllMasters]-(>=inset)-|",
 				"H:|-inset-[reportIncompatibilities]-gap-[bringMacroWindowToFront]-(>=inset)-|",
 				"H:|-inset-[progress]-inset-|",
 				"H:|-inset-[status]-gap-[hoiButton(>=90)]-gap-[runButton(>=100)]-inset-|",
@@ -209,6 +213,7 @@ class KinkFinder(mekkaObject):
 				"V:|-gap-[descriptionText(28)]-headlineGap-[maxKinkSize]-row-[findKinksWhere]-row-[restrictToAxis]-row-[scope]-checkRow-[exportingOnly]-headlineGap-[markKinks]-checkRow-[reportIncompatibilities]-barGap-[progress(16)]-inset-[runButton]-inset-|",
 				{"view1": self.w.text_1, "attribute1": "centerY", "view2": self.w.maxKinkSize, "attribute2": "centerY"},
 				{"view1": self.w.findKinksWhereText, "attribute1": "centerY", "view2": self.w.findKinksWhere, "attribute2": "centerY"},
+				{"view1": self.w.reportAllMasters, "attribute1": "centerY", "view2": self.w.markKinks, "attribute2": "centerY"},
 				{"view1": self.w.bringMacroWindowToFront, "attribute1": "centerY", "view2": self.w.reportIncompatibilities, "attribute2": "centerY"},
 				{"view1": self.w.restrictToAxisText, "attribute1": "centerY", "view2": self.w.restrictToAxis, "attribute2": "centerY"},
 				{"view1": self.w.restrictToAxisUpdate, "attribute1": "centerY", "view2": self.w.restrictToAxis, "attribute2": "centerY"},
@@ -361,6 +366,7 @@ class KinkFinder(mekkaObject):
 		# 4: in all current active and inactive instances
 		# 5: in masters instead (not in interpolations)
 		self.instances = []
+		self.instanceAxisTags = {}  # instance name: axis tag, for the option one axis at a time
 		findKinksWhere = self.pref("findKinksWhere")
 		if findKinksWhere in (3, 4):
 			for i, thisInstance in enumerate(thisFont.instances):
@@ -387,13 +393,15 @@ class KinkFinder(mekkaObject):
 			betweenAdjacentMastersOnly = findKinksWhere == 2
 			if findKinksWhere == 0:
 				# all masters, repeated for every axis; each pair differs along one axis at most:
-				pairs = set()
+				axisTagForPair = {}
 				for axis in (thisFont.axes if Glyphs.versionNumber >= 3 else ()):
-					pairs.update(self.masterPairs(thisFont, False, axis.axisTag))
-				if not pairs:
-					pairs = self.masterPairs(thisFont, False, "")
-				pairs = sorted(pairs)
+					for pair in self.masterPairs(thisFont, False, axis.axisTag):
+						axisTagForPair[pair] = axis.axisTag
+				if not axisTagForPair:
+					axisTagForPair = {pair: "" for pair in self.masterPairs(thisFont, False, "")}
+				pairs = sorted(axisTagForPair)
 			else:
+				axisTagForPair = {}
 				pairs = self.masterPairs(thisFont, betweenAdjacentMastersOnly)
 			for i, j in pairs:
 				master1 = thisFont.masters[i]
@@ -404,6 +412,8 @@ class KinkFinder(mekkaObject):
 				}
 				instanceName = "%i-%i-%s" % (i, j, tempMarker)
 				testInstance = self.buildInstance(instanceName, interpolationDict, thisFont)
+				if (i, j) in axisTagForPair:
+					self.instanceAxisTags[instanceName] = axisTagForPair[(i, j)]
 
 				# disable other masters:
 				disabledMasters = []
@@ -470,6 +480,7 @@ class KinkFinder(mekkaObject):
 		kinkyGlyphNames = []
 		kinkyLayers = []
 		kinkyNodes = {}  # glyph name: set of (path index, node index)
+		kinkyGlyphNamesPerAxis = {}  # axis tag: glyph names, for the option one axis at a time
 		glyphsToProbe = glyphsInScope(thisFont, allGlyphs)
 
 		# prepare instances:
@@ -552,6 +563,7 @@ class KinkFinder(mekkaObject):
 
 				kinkLayers = [self.glyphInterpolation(thisGlyph.name, i) for i in self.instances]
 				instanceNames = [i.name.replace(tempMarker, "") for i in self.instances]
+				instanceAxisTags = [self.instanceAxisTags.get(i.name) for i in self.instances]
 				for pathIndex in range(len(firstLayer.paths)):
 					thisPath = firstLayer.paths[pathIndex]
 					nodeCount = len(thisPath.nodes)
@@ -567,7 +579,7 @@ class KinkFinder(mekkaObject):
 							continue
 
 						thisNodeMaxKink = 0
-						for kinkLayer, instanceName in zip(kinkLayers, instanceNames):
+						for kinkLayer, instanceName, instanceAxisTag in zip(kinkLayers, instanceNames, instanceAxisTags):
 							if not kinkLayer:
 								if self.pref("reportIncompatibilities"):
 									print("⚠️ ERROR: Could not calculate interpolation for: %s (%s)" % (thisGlyph.name, instanceName))
@@ -583,6 +595,10 @@ class KinkFinder(mekkaObject):
 							thisKink = self.kinkSizeForNode(kinkNode)
 							if thisKink > maxKink:
 								kinkyGlyphNames.append(thisGlyph.name)
+								if instanceAxisTag is not None:
+									axisGlyphNames = kinkyGlyphNamesPerAxis.setdefault(instanceAxisTag, [])
+									if thisGlyph.name not in axisGlyphNames:
+										axisGlyphNames.append(thisGlyph.name)
 								kinkyNodes.setdefault(thisGlyph.name, set()).add((pathIndex, nodeIndex))
 								print(
 									"%s Kink in %s between masters %s, path %i, node %i: %.1f units (%.1f, %.1f)" % (
@@ -646,11 +662,23 @@ class KinkFinder(mekkaObject):
 			else:
 				self.setStatus("✅ No kinks found.")
 
-		if kinkyLayers:
+		if self.pref("reportAllMasters") and kinkyNodes:
+			# one glyph per line, followed by all its interpolating layers:
+			reportLayers = []
+			for glyphName in kinkyNodes:
+				reportLayers += [layer for layer in thisFont.glyphs[glyphName].layers if layer.isMasterLayer or layer.isBraceLayer]
+				reportLayers.append(newLineControlLayer())
+			kinkyTab = thisFont.newTab()
+			kinkyTab.layers = reportLayers[:-1]
+		elif kinkyLayers:
 			kinkyTab = thisFont.newTab()
 			kinkyTab.layers = kinkyLayers
 		elif uniqueKinkyGlyphNames:
-			tabText = "/" + "/".join(uniqueKinkyGlyphNames)
+			if kinkyGlyphNamesPerAxis:
+				# one block per axis: the tag, a newline, the glyphs, and an empty line before the next block
+				tabText = "\n\n".join(f"{axisTag}:\n/" + "/".join(glyphNames) if axisTag else "/" + "/".join(glyphNames) for axisTag, glyphNames in kinkyGlyphNamesPerAxis.items())
+			else:
+				tabText = "/" + "/".join(uniqueKinkyGlyphNames)
 			thisFont.newTab(tabText)
 		elif not singleGlyph:
 			Message(
