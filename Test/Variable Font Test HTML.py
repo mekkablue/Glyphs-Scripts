@@ -1033,7 +1033,7 @@ def buildHTML(fullName, fileName, unicodeEscapes, otVarSliders, variationCSS, fe
 				flex-wrap: wrap;
 				align-content: flex-start;
 				overflow-y: scroll;
-				padding: 0.2em;
+				padding: calc(var(--controls-height, 0px) + 0.2em) 0.2em 0.2em 0.2em; /* start below the overlaying controls */
 				font-family: "###fontFamilyName###";
 				font-feature-settings: "kern" on, "liga" on, "calt" on, "locl" on;
 				-moz-font-feature-settings: "kern" on, "liga" on, "calt" on, "locl" on;
