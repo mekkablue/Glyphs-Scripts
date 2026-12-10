@@ -5,7 +5,7 @@ Finds kinks in interpolation space, reports them in the Macro window and opens a
 
 from math import hypot
 import vanilla
-from mekkablue import mekkaObject, setMacroDivider, SteppingEditText, decimalFormatter, makeWindowResizable
+from mekkablue import mekkaObject, setMacroDivider, UpdateButton, SteppingEditText, decimalFormatter, makeWindowResizable
 from mekkablue.hoi import dekinkGlyph, selectHOINodes
 from GlyphsApp import Glyphs, GSInstance, GSAnnotation, CIRCLE, GSSMOOTH, GSOFFCURVE, Message, subtractPoints
 from AppKit import (
@@ -85,6 +85,7 @@ class KinkFinder(mekkaObject):
 		"exportingOnly": 1,
 		"markKinks": 0,
 		"findKinksWhere": 0,
+		"restrictToAxis": "",
 		"reportIncompatibilities": 0,
 		"bringMacroWindowToFront": 0,
 	}
@@ -110,7 +111,7 @@ class KinkFinder(mekkaObject):
 		formatter = decimalFormatter(0, fractionDigits=2)
 		self.w.text_1 = vanilla.TextBox("auto", "Acceptable max kink size:", sizeStyle='small')
 		self.w.maxKinkSize = SteppingEditText("auto", "3", sizeStyle='small', callback=self.SavePreferences, formatter=formatter)
-		tooltipText = "Measured in units as the perpendicular distance between middle point and the line between first and third points."
+		tooltipText = "Largest accepted kink, in units: how far a node is from the line between its neighbors."
 		self.w.text_1.setToolTip(tooltipText)
 		self.w.maxKinkSize.setToolTip(tooltipText)
 
@@ -123,24 +124,33 @@ class KinkFinder(mekkaObject):
 		)
 		self.w.findKinksWhereText = vanilla.TextBox("auto", "Find kinks", sizeStyle='small', selectable=True)
 		self.w.findKinksWhere = vanilla.PopUpButton("auto", self.findKinksWhereOptions, sizeStyle='small', callback=self.SavePreferences)
-		tooltipText = "Where to look for kinks: in interpolations half way between the masters, in the instances of the font, or in the master layers themselves."
+		tooltipText = "Where to look: halfway between masters, in the font's instances, or in the master layers."
 		self.w.findKinksWhereText.setToolTip(tooltipText)
 		self.w.findKinksWhere.setToolTip(tooltipText)
 
+		self.w.restrictToAxisText = vanilla.TextBox("auto", "Restrict to axis", sizeStyle='small', selectable=True)
+		self.w.restrictToAxis = vanilla.ComboBox("auto", self.axisTagsInFont(), callback=self.SavePreferences, sizeStyle='small')
+		self.w.restrictToAxis.getNSComboBox().setPlaceholderString_("all axes")
+		tooltipText = "Tests only masters that differ along this axis. Fewer false positives; kinks are then on one axis, which HOI Dekink needs. Empty: all axes."
+		self.w.restrictToAxisText.setToolTip(tooltipText)
+		self.w.restrictToAxis.setToolTip(tooltipText)
+		self.w.restrictToAxisUpdate = UpdateButton("auto", callback=self.updateAxes)
+		self.w.restrictToAxisUpdate.setToolTip("Reloads the axis tags from the frontmost font.")
+
 		self.w.allGlyphs = vanilla.CheckBox("auto", "Process all glyphs in font (ignore selection)", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.allGlyphs.setToolTip("If unchecked, will only process the current glyph(s).")
+		self.w.allGlyphs.setToolTip("If off, only the selected glyphs are processed.")
 
 		self.w.exportingOnly = vanilla.CheckBox("auto", "Ignore non-exporting glyphs", value=True, callback=self.SavePreferences, sizeStyle='small')
-		self.w.exportingOnly.setToolTip("If checked, will skip glyphs that do not export. Always skips compounds.")
+		self.w.exportingOnly.setToolTip("Skips glyphs that do not export.")
 
 		self.w.markKinks = vanilla.CheckBox("auto", "Mark kinky nodes in first layer", value=True, callback=self.SavePreferences, sizeStyle='small')
-		self.w.markKinks.setToolTip("If checked, will mark affected nodes with a warning emoji and the maximum kink distance. Will mark the corresponding node in the first layer if it finds a kink in an instance. Will use an annotation if the node cannot be found (e.g. if the kink happens in a corner component).")
+		self.w.markKinks.setToolTip("Names kinky nodes with ⛔️ and the kink size; uses an annotation where no such node exists.")
 
 		self.w.reportIncompatibilities = vanilla.CheckBox("auto", "Also report incompatibilities", value=False, callback=self.SavePreferences, sizeStyle='small')
-		self.w.reportIncompatibilities.setToolTip("If checked, will warn about incompatibilities. Usually you want this off, especially when you have bracket layers.")
+		self.w.reportIncompatibilities.setToolTip("Warns about incompatible glyphs. Usually off, especially with bracket layers.")
 
 		self.w.bringMacroWindowToFront = vanilla.CheckBox("auto", "Macro Window to front", value=True, callback=self.SavePreferences, sizeStyle='small')
-		self.w.bringMacroWindowToFront.setToolTip("A detailed report is written to the Macro Window. Activate this check box, and the Macro Window will be brought to the front ever time you run this script.")
+		self.w.bringMacroWindowToFront.setToolTip("Brings the Macro Window with the detailed report to the front on every run.")
 
 		self.w.progress = vanilla.ProgressBar("auto")
 		self.w.progress.set(0)  # set progress indicator to zero
@@ -153,7 +163,7 @@ class KinkFinder(mekkaObject):
 
 		# HOI Dekink Button:
 		self.w.hoiButton = vanilla.Button("auto", "HOI Dekink", callback=self.HOIDekink)
-		self.w.hoiButton.setToolTip("Finds kinks like the other button, then adds HOI intermediate points to the kinky nodes in the lower layer of each span between neighboring masters and brace layers, with the same algorithm as HOI Dekinker, but with the acceptable max kink size as threshold. Opens the same tab. Requires Glyphs 4 or later.")
+		self.w.hoiButton.setToolTip("Finds kinks, then adds HOI intermediate points to the kinky nodes, with the max kink size as threshold. Glyphs 4+.")
 		self.w.hoiButton.enable(Glyphs.versionNumber >= 4)
 		# Run Button:
 		self.w.runButton = vanilla.Button("auto", "Open Tab", callback=self.KinkFinderMain)
@@ -172,7 +182,7 @@ class KinkFinder(mekkaObject):
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 
 		# labels are right-aligned and share the width of the widest one, so the fields line up:
-		for label in (self.w.text_1, self.w.findKinksWhereText):
+		for label in (self.w.text_1, self.w.findKinksWhereText, self.w.restrictToAxisText):
 			nsLabel = label.getNSTextField()
 			nsLabel.setAlignment_(NSTextAlignmentRight)
 			nsLabel.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
@@ -183,6 +193,7 @@ class KinkFinder(mekkaObject):
 				"H:|-inset-[descriptionText]-inset-|",
 				"H:|-inset-[text_1]-gap-[maxKinkSize(60)]-(>=inset)-|",
 				"H:|-inset-[findKinksWhereText]-gap-[findKinksWhere]-inset-|",
+				"H:|-inset-[restrictToAxisText]-gap-[restrictToAxis]-gap-[restrictToAxisUpdate]-inset-|",
 				"H:|-inset-[allGlyphs]-(>=inset)-|",
 				"H:|-inset-[exportingOnly]-(>=inset)-|",
 				"H:|-inset-[markKinks]-(>=inset)-|",
@@ -191,11 +202,14 @@ class KinkFinder(mekkaObject):
 				"H:|-inset-[status]-gap-[hoiButton(>=90)]-gap-[runButton(>=100)]-inset-|",
 				"V:[hoiButton]-inset-|",
 				{"view1": self.w.status, "attribute1": "centerY", "view2": self.w.runButton, "attribute2": "centerY"},
-				"V:|-gap-[descriptionText(28)]-headlineGap-[maxKinkSize]-row-[findKinksWhere]-headlineGap-[allGlyphs]-checkRow-[exportingOnly]-checkRow-[markKinks]-checkRow-[reportIncompatibilities]-barGap-[progress(16)]-inset-[runButton]-inset-|",
+				"V:|-gap-[descriptionText(28)]-headlineGap-[maxKinkSize]-row-[findKinksWhere]-row-[restrictToAxis]-headlineGap-[allGlyphs]-checkRow-[exportingOnly]-checkRow-[markKinks]-checkRow-[reportIncompatibilities]-barGap-[progress(16)]-inset-[runButton]-inset-|",
 				{"view1": self.w.text_1, "attribute1": "centerY", "view2": self.w.maxKinkSize, "attribute2": "centerY"},
 				{"view1": self.w.findKinksWhereText, "attribute1": "centerY", "view2": self.w.findKinksWhere, "attribute2": "centerY"},
 				{"view1": self.w.bringMacroWindowToFront, "attribute1": "centerY", "view2": self.w.reportIncompatibilities, "attribute2": "centerY"},
+				{"view1": self.w.restrictToAxisText, "attribute1": "centerY", "view2": self.w.restrictToAxis, "attribute2": "centerY"},
+				{"view1": self.w.restrictToAxisUpdate, "attribute1": "centerY", "view2": self.w.restrictToAxis, "attribute2": "centerY"},
 				{"view1": self.w.findKinksWhereText, "attribute1": "width", "view2": self.w.text_1, "attribute2": "width"},
+				{"view1": self.w.restrictToAxisText, "attribute1": "width", "view2": self.w.text_1, "attribute2": "width"},
 			],
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5, "headlineGap": 10, "barGap": 12},
 		)
@@ -221,11 +235,58 @@ class KinkFinder(mekkaObject):
 		else:
 			self.w.markKinks.setTitle("Mark kinky nodes in first layer")
 
+		# the axis restriction selects pairs of masters, so it applies to the first two options only:
+		self.w.restrictToAxis.enable(self.pref("findKinksWhere") in (0, 1))
+		self.w.restrictToAxisUpdate.enable(self.pref("findKinksWhere") in (0, 1))
+
 		if self.pref("allGlyphs"):
 			self.w.runButton.setTitle("Open Tab")
 		else:
 			self.w.runButton.setTitle("Find Kinks")
 
+
+	def axisTagsInFont(self):
+		"""Axis tags of the frontmost font, the one the script tests."""
+		thisFont = Glyphs.font
+		if thisFont is None or Glyphs.versionNumber < 3:
+			return []
+		return [axis.axisTag for axis in thisFont.axes]
+
+	def updateAxes(self, sender=None):
+		self.w.restrictToAxis.setItems(self.axisTagsInFont())
+
+	def masterPairs(self, thisFont, betweenAdjacentMastersOnly):
+		"""
+		Returns (index, index) pairs of masters to test between. If an axis tag is entered under
+		Restrict to axis, only masters that differ along that axis alone are paired.
+		"""
+		masterIndexes = range(len(thisFont.masters))
+		axisTag = self.pref("restrictToAxis").strip()
+		if not axisTag or Glyphs.versionNumber < 3:
+			return [(i, j) for i in masterIndexes for j in masterIndexes if i < j and (abs(i - j) == 1 or not betweenAdjacentMastersOnly)]
+
+		axes = [axis for axis in thisFont.axes if axis.axisTag == axisTag]
+		if not axes:
+			print(f"⚠️ Font has no axis '{axisTag}', testing all axes.")
+			self.w.restrictToAxis.set("")
+			return self.masterPairs(thisFont, betweenAdjacentMastersOnly)
+		axisId = axes[0].axisId
+
+		# masters with the same coordinates on all other axes form a line along the chosen axis:
+		lines = {}
+		for index in masterIndexes:
+			master = thisFont.masters[index]
+			otherCoordinates = tuple(master.internalAxesValues[axis.axisId] for axis in thisFont.axes if axis.axisId != axisId)
+			lines.setdefault(otherCoordinates, []).append(index)
+		pairs = []
+		for indexes in lines.values():
+			indexes.sort(key=lambda index: thisFont.masters[index].internalAxesValues[axisId])
+			for position, i in enumerate(indexes[:-1]):
+				for j in indexes[position + 1:]:
+					pairs.append((i, j))
+					if betweenAdjacentMastersOnly:
+						break
+		return sorted(pairs)
 
 	def kinkSizeForNode(self, kinkNode):
 		# print "node nr.", kinkNode.index, "pos:", kinkNode.position, "handles:", kinkNode.prevNode.type, kinkNode.nextNode.type
@@ -302,31 +363,27 @@ class KinkFinder(mekkaObject):
 				self.instances.append(testInstance)
 		else:
 			betweenAdjacentMastersOnly = findKinksWhere == 1
-			numOfMasters = len(thisFont.masters)
-			r = range(numOfMasters)
-			for i in r[:-1]:
-				for j in r[i + 1:]:
-					if abs(i - j) == 1 or not betweenAdjacentMastersOnly:
-						master1 = thisFont.masters[i]
-						master2 = thisFont.masters[j]
-						interpolationDict = {
-							master1.id: 0.5,
-							master2.id: 0.5
-						}
-						instanceName = "%i-%i-%s" % (i, j, tempMarker)
-						testInstance = self.buildInstance(instanceName, interpolationDict, thisFont)
+			for i, j in self.masterPairs(thisFont, betweenAdjacentMastersOnly):
+				master1 = thisFont.masters[i]
+				master2 = thisFont.masters[j]
+				interpolationDict = {
+					master1.id: 0.5,
+					master2.id: 0.5
+				}
+				instanceName = "%i-%i-%s" % (i, j, tempMarker)
+				testInstance = self.buildInstance(instanceName, interpolationDict, thisFont)
 
-						# disable other masters:
-						disabledMasters = []
-						for m in range(len(thisFont.masters)):
-							if m != i and m != j:
-								disabledMasters.append(thisFont.masters[m].name)
-						if disabledMasters:
-							disabledMasters = tuple(disabledMasters)
-							testInstance.customParameters["Disable Masters"] = disabledMasters
+				# disable other masters:
+				disabledMasters = []
+				for m in range(len(thisFont.masters)):
+					if m != i and m != j:
+						disabledMasters.append(thisFont.masters[m].name)
+				if disabledMasters:
+					disabledMasters = tuple(disabledMasters)
+					testInstance.customParameters["Disable Masters"] = disabledMasters
 
-						# collect the instance in self.instance:
-						self.instances.append(testInstance)
+				# collect the instance in self.instance:
+				self.instances.append(testInstance)
 
 		# report:
 		print(f"Testing in {len(self.instances)} instance{'s' if len(self.instances) != 1 else ''}:")
