@@ -116,6 +116,7 @@ class KinkFinder(mekkaObject):
 		self.w.maxKinkSize.setToolTip(tooltipText)
 
 		self.findKinksWhereOptions = (
+			"between all masters, one axis at a time",
 			"between all masters (false positives with 6+ masters)",
 			"between adjacent masters only (single axis, 3+ masters)",
 			"in all current active instances",
@@ -231,20 +232,21 @@ class KinkFinder(mekkaObject):
 		self.w.makeKey()
 
 	def updateUI(self, sender=None):
-		# 0: between all masters (false positives with 6+ masters)
-		# 1: between adjacent masters only (single axis, 3+ masters)
-		# 2: in all current active instances
-		# 3: in all current active and inactive instances
-		# 4: in masters instead (not in interpolations)
+		# 0: between all masters, one axis at a time
+		# 1: between all masters (false positives with 6+ masters)
+		# 2: between adjacent masters only (single axis, 3+ masters)
+		# 3: in all current active instances
+		# 4: in all current active and inactive instances
+		# 5: in masters instead (not in interpolations)
 
-		if self.pref("findKinksWhere") == 4:
+		if self.pref("findKinksWhere") == 5:
 			self.w.markKinks.setTitle("Mark kinky nodes")
 		else:
 			self.w.markKinks.setTitle("Mark kinky nodes in first layer")
 
 		# the axis restriction selects pairs of masters, so it applies to the first two options only:
-		self.w.restrictToAxis.enable(self.pref("findKinksWhere") in (0, 1))
-		self.w.restrictToAxisUpdate.enable(self.pref("findKinksWhere") in (0, 1))
+		self.w.restrictToAxis.enable(self.pref("findKinksWhere") in (1, 2))
+		self.w.restrictToAxisUpdate.enable(self.pref("findKinksWhere") in (1, 2))
 
 		# non-exporting glyphs are only ignored when more than the selection is tested:
 		self.w.exportingOnly.enable(self.pref("scope") > 0)
@@ -274,13 +276,14 @@ class KinkFinder(mekkaObject):
 	def updateAxes(self, sender=None):
 		self.w.restrictToAxis.setItems(self.axisTagsInFont())
 
-	def masterPairs(self, thisFont, betweenAdjacentMastersOnly):
+	def masterPairs(self, thisFont, betweenAdjacentMastersOnly, axisTag=None):
 		"""
 		Returns (index, index) pairs of masters to test between. If an axis tag is entered under
-		Restrict to axis, only masters that differ along that axis alone are paired.
+		Restrict to axis (or axisTag, if given), only masters that differ along that axis alone are paired.
 		"""
 		masterIndexes = range(len(thisFont.masters))
-		axisTag = self.pref("restrictToAxis").strip()
+		if axisTag is None:
+			axisTag = self.pref("restrictToAxis").strip()
 		if not axisTag or Glyphs.versionNumber < 3:
 			return [(i, j) for i in masterIndexes for j in masterIndexes if i < j and (abs(i - j) == 1 or not betweenAdjacentMastersOnly)]
 
@@ -351,25 +354,26 @@ class KinkFinder(mekkaObject):
 
 
 	def buildHalfWayInstances(self, thisFont):
-		# 0: between all masters (false positives with 6+ masters)
-		# 1: between adjacent masters only (single axis, 3+ masters)
-		# 2: in all current active instances
-		# 3: in all current active and inactive instances
-		# 4: in masters instead (not in interpolations)
+		# 0: between all masters, one axis at a time
+		# 1: between all masters (false positives with 6+ masters)
+		# 2: between adjacent masters only (single axis, 3+ masters)
+		# 3: in all current active instances
+		# 4: in all current active and inactive instances
+		# 5: in masters instead (not in interpolations)
 		self.instances = []
 		findKinksWhere = self.pref("findKinksWhere")
-		if findKinksWhere in (2, 3):
+		if findKinksWhere in (3, 4):
 			for i, thisInstance in enumerate(thisFont.instances):
 				if Glyphs.buildNumber > 3198:
 					instanceIsExporting = thisInstance.exports
 				else:
 					instanceIsExporting = thisInstance.active
-				if instanceIsExporting or findKinksWhere == 3:
+				if instanceIsExporting or findKinksWhere == 4:
 					interpolationDict = thisInstance.instanceInterpolations
 					instanceName = "%03i-%s-%s" % (i, thisInstance.name, tempMarker)
 					testInstance = self.buildInstance(instanceName, interpolationDict, thisFont)
 					self.instances.append(testInstance)
-		elif findKinksWhere == 4:
+		elif findKinksWhere == 5:
 			for i, m in enumerate(thisFont.masters):
 				interpolationDict = {
 					m.id: 1.0
@@ -380,8 +384,18 @@ class KinkFinder(mekkaObject):
 					testInstance.axes = m.axes
 				self.instances.append(testInstance)
 		else:
-			betweenAdjacentMastersOnly = findKinksWhere == 1
-			for i, j in self.masterPairs(thisFont, betweenAdjacentMastersOnly):
+			betweenAdjacentMastersOnly = findKinksWhere == 2
+			if findKinksWhere == 0:
+				# all masters, repeated for every axis; each pair differs along one axis at most:
+				pairs = set()
+				for axis in (thisFont.axes if Glyphs.versionNumber >= 3 else ()):
+					pairs.update(self.masterPairs(thisFont, False, axis.axisTag))
+				if not pairs:
+					pairs = self.masterPairs(thisFont, False, "")
+				pairs = sorted(pairs)
+			else:
+				pairs = self.masterPairs(thisFont, betweenAdjacentMastersOnly)
+			for i, j in pairs:
 				master1 = thisFont.masters[i]
 				master2 = thisFont.masters[j]
 				interpolationDict = {
@@ -459,7 +473,7 @@ class KinkFinder(mekkaObject):
 		glyphsToProbe = glyphsInScope(thisFont, allGlyphs)
 
 		# prepare instances:
-		findKinksInMastersInstead = self.pref("findKinksWhere") == 4
+		findKinksInMastersInstead = self.pref("findKinksWhere") == 5
 		if not findKinksInMastersInstead:
 			self.buildHalfWayInstances(thisFont)
 
@@ -620,12 +634,17 @@ class KinkFinder(mekkaObject):
 			print(f"Added {hoiCount} HOI intermediate point{'s' if hoiCount != 1 else ''} in {len(dekinkedGlyphNames)} glyph{'s' if len(dekinkedGlyphNames) != 1 else ''}.")
 			Glyphs.showNotification("Kink Finder", f"Added {hoiCount} HOI intermediate points. Details in Macro Window.")
 
+		# a single glyph reports in the status line instead of a dialog:
+		singleGlyph = len(glyphsToProbe) == 1
 		if hoi and kinkyNodes:
 			self.setStatus(f"✅ Added {hoiCount} HOI intermediate point{'s' if hoiCount != 1 else ''}.")
 		elif kinkyNodes:
 			self.setStatus(f"✅ Found kinks in {len(kinkyNodes)} glyph{'s' if len(kinkyNodes) != 1 else ''}.")
 		else:
-			self.setStatus("✅ No kinks found.")
+			if singleGlyph:
+				self.setStatus(f"✅ No kinks found in {glyphsToProbe[0].name}.")
+			else:
+				self.setStatus("✅ No kinks found.")
 
 		if kinkyLayers:
 			kinkyTab = thisFont.newTab()
@@ -633,7 +652,7 @@ class KinkFinder(mekkaObject):
 		elif uniqueKinkyGlyphNames:
 			tabText = "/" + "/".join(uniqueKinkyGlyphNames)
 			thisFont.newTab(tabText)
-		else:
+		elif not singleGlyph:
 			Message(
 				title="No Kinks Found 🎉",
 				message="Could not find any kinks larger than %.1f units in %s of %s. Congratulations!" % (
