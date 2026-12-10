@@ -663,13 +663,24 @@ class KinkFinder(mekkaObject):
 				self.setStatus("✅ No kinks found.")
 
 		if self.pref("reportAllMasters") and kinkyNodes:
-			# one glyph per line, followed by all its interpolating layers:
+			# one glyph per line, followed by all its interpolating layers; with one axis at a time,
+			# each group starts with a line with the axis tag, and an empty line separates the groups:
+			groups = list(kinkyGlyphNamesPerAxis.items()) if kinkyGlyphNamesPerAxis else [("", list(kinkyNodes))]
+			lines = []
+			for axisTag, glyphNames in groups:
+				if lines:
+					lines.append([])
+				if axisTag:
+					lines.append(self.textLayers(thisFont, f"{axisTag}:"))
+				for glyphName in glyphNames:
+					lines.append([layer for layer in thisFont.glyphs[glyphName].layers if layer.isMasterLayer or layer.isBraceLayer])
 			reportLayers = []
-			for glyphName in kinkyNodes:
-				reportLayers += [layer for layer in thisFont.glyphs[glyphName].layers if layer.isMasterLayer or layer.isBraceLayer]
-				reportLayers.append(newLineControlLayer())
+			for index, line in enumerate(lines):
+				if index:
+					reportLayers.append(newLineControlLayer())
+				reportLayers += line
 			kinkyTab = thisFont.newTab()
-			kinkyTab.layers = reportLayers[:-1]
+			kinkyTab.layers = reportLayers
 		elif kinkyLayers:
 			kinkyTab = thisFont.newTab()
 			kinkyTab.layers = kinkyLayers
@@ -691,6 +702,16 @@ class KinkFinder(mekkaObject):
 				OKButton="🥂 Cheers!",
 			)
 
+
+	def textLayers(self, thisFont, text):
+		"""Layers of the current master that spell out the text, skipping characters the font has no glyph for."""
+		layers = []
+		for character in text:
+			glyphInfo = Glyphs.glyphInfoForUnicode(ord(character))
+			glyph = thisFont.glyphs[glyphInfo.name] if glyphInfo else None
+			if glyph:
+				layers.append(glyph.layers[thisFont.selectedFontMaster.id])
+		return layers
 
 	def HOIDekink(self, sender):
 		self.KinkFinderMain(sender, hoi=True)
