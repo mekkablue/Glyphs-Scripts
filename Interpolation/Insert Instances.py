@@ -797,6 +797,37 @@ def externalAxisValue(font, axisId, internalValue):
 	return external1 + (float(internalValue) - internal1) * (external2 - external1) / (internal2 - internal1)
 
 
+def internalAxisValue(font, axisId, externalValue):
+	"""
+	Returns the design-space (internal) value on this axis for a user-space (external) value,
+	the inverse of externalAxisValue(). Without a mapping, they are the same.
+	"""
+	pairs = sorted({(float(master.externalAxesValues[axisId]), float(master.internalAxesValues[axisId])) for master in font.masters})
+	if len(pairs) < 2:
+		return float(externalValue)
+	index = 1
+	while index < len(pairs) - 1 and externalValue > pairs[index][0]:
+		index += 1
+	(external1, internal1), (external2, internal2) = pairs[index - 1], pairs[index]
+	return internal1 + (float(externalValue) - external1) * (internal2 - internal1) / (external2 - external1)
+
+
+# where the elidable name sits on an axis, in user-space (external) values:
+elidableAnchors = {"wdth": 100, "slnt": 0, "ital": 0}
+
+
+def distributeAroundElidable(names, elidableIndex, rangeStart, elidableValue, rangeEnd):
+	"""
+	Linear distribution in two parts: from rangeStart to the elidable name, and from there to rangeEnd.
+	The elidable name sits exactly at elidableValue.
+	"""
+	countBefore = elidableIndex + 1
+	countAfter = len(names) - elidableIndex
+	before = applyDistribution("linear", rangeStart, elidableValue, countBefore) if countBefore > 1 else [elidableValue]
+	after = applyDistribution("linear", elidableValue, rangeEnd, countAfter) if countAfter > 1 else [elidableValue]
+	return before + after[1:]
+
+
 def defaultNamesForAxis(axisTag):
 	"""The particle names an axis starts with, and is reset to."""
 	return "Roman, Italic" if axisTag == "ital" else ""
@@ -1109,7 +1140,7 @@ class InstanceMakerV4(mekkaObject):
 					rangeLabelName = f"rangeLabel_{safeTag}"
 					setattr(self.w, rangeLabelName, vanilla.TextBox("auto", "Range:", sizeStyle="small"))
 					rangeField = vanilla.EditText("auto", defaultRangeForAxis(tag), callback=self.SavePreferences, sizeStyle="small")
-					rangeField.setToolTip("Distribution range as min:max. Use 'min'/'max' for the axis endpoints, or leave as 'min:max' for the full range. The first value gets the first name, the last value the last name, so 'max:min' reverses the direction (slnt defaults to '0:min', because upright is 0 and Oblique is negative). Examples: 'min:100', '200:max', '75:125', 'max:min'.")
+					rangeField.setToolTip("Distribution range as min:max. Use 'min'/'max' for the axis endpoints, or leave as 'min:max' for the full range. The first value gets the first name, the last value the last name, so 'max:min' reverses the direction. An elidable name sits at wdth=100, slnt=0 or ital=0, and splits the range in two (slnt defaults to '0:min', because upright is 0 and Oblique is negative). Examples: 'min:100', '200:max', '75:125', 'max:min'.")
 					setattr(self.w, f"{safeTag}_range", rangeField)
 
 					labelNames += [valuesLabelName, rangeLabelName]
@@ -1291,6 +1322,13 @@ class InstanceMakerV4(mekkaObject):
 
 				# Distribute names linearly across the range
 				internalVals = applyDistribution("linear", rangeMin, rangeMax, len(names))
+				# an elidable name sits at wdth=100, slnt=0 or ital=0, and splits the distribution in two:
+				if tag in elidableAnchors:
+					elidableIndexes = [i for i, name in enumerate(names) if name in elidableNames]
+					if elidableIndexes:
+						anchorInternal = internalAxisValue(thisFont, axisInfo["axis"].axisId, elidableAnchors[tag])
+						if min(rangeMin, rangeMax) <= anchorInternal <= max(rangeMin, rangeMax):
+							internalVals = distributeAroundElidable(names, elidableIndexes[0], rangeMin, anchorInternal, rangeMax)
 				particles = [
 					{"name": name, "internalValue": round(iv, 2)}
 					for name, iv in zip(names, internalVals)
