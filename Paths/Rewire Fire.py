@@ -219,7 +219,7 @@ class RewireFire(mekkaObject):
 				else:
 					allCoordinates.append(thisNode.position)
 					if thisNode.name == self.duplicateMarker:
-						thisNode.setName_(None)
+						thisNode.name = None
 
 		if duplicateCoordinates:
 			thisGlyph = thisLayer.parent

@@ -356,7 +356,7 @@ class GarbageCollection(mekkaObject):
 									for thisNode in thisPath.nodes:
 										if thisNode.name:
 											removeNodeNamesGlyph += 1
-											thisNode.setName_(None)
+											thisNode.name = None
 
 							if removeLocalGuides:
 								localGuidesGlyph += len(guidesOf(thisLayer))
