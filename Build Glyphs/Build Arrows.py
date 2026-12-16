@@ -5,7 +5,7 @@ Draws ↑↓→← (optionally also ↗↘↙↖) from a few measurements: eithe
 
 import math
 import vanilla
-from mekkablue import mekkaObject, newGlyphWithName, newAnchorWithName, SteppingEditText, integerFormatter, fontFileName, makeWindowResizable, enableRadioGroup
+from mekkablue import mekkaObject, StatusQuo, newAnchorWithName, SteppingEditText, integerFormatter, fontFileName, makeWindowResizable, enableRadioGroup
 from GlyphsApp import Glyphs, GSPath, GSNode, GSHint, GSComponent, GSLINE, GSCURVE, GSOFFCURVE, GSSMOOTH, GSMetricsTypeAscender, GSMetricsTypeCapHeight, GSMetricsTypexHeight, Message
 from AppKit import (
 	NSColor,
@@ -447,6 +447,7 @@ class BuildArrows(mekkaObject):
 			autosaveName=self.domain("mainwindow"),  # stores last window position and width
 		)
 		self.backedUp = set()  # layers whose previous outlines we already looked at in this session
+		self.statusQuo = StatusQuo()  # what the glyphs looked like before this script touched them, for Cancel
 		storedStop = Glyphs.defaults[self.domain("heightStop")]
 		self.stopIndex = 2 if storedStop is None else int(storedStop)  # the stop the height slider is snapped to, or -1
 
@@ -573,6 +574,8 @@ class BuildArrows(mekkaObject):
 		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
 		self.w.status.setToolTip("Reports what the script is doing, and what it did.")
 
+		self.w.cancelButton = vanilla.Button("auto", "Cancel", callback=self.cancel)
+		self.w.cancelButton.setToolTip("Puts all glyphs back as they were when the script started, deletes the glyphs it created, and closes the window.")
 		self.w.tabButton = vanilla.Button("auto", "Open Tab", callback=self.openTab)
 		self.w.tabButton.setToolTip("Opens a new Edit tab with the arrows.")
 		self.w.drawButton = vanilla.Button("auto", "Draw", callback=self.drawButtonCallback)
@@ -635,13 +638,14 @@ class BuildArrows(mekkaObject):
 			"H:|-inset-[scopeLabel]-gap-[scope]-inset-|",
 			"H:|-inset-[backup]-(>=inset)-|",
 			"H:|-inset-[status]-inset-|",
-			"H:|-inset-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
+			"H:|-inset-[cancelButton(>=70)]-gap-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
 			(
 				"V:|-inset-[descriptionText(42)]-row-[drawMode(radioHeight)]-row-[drawModeLine(1)]-row-[includeDiagonals]-checkRow-[includeDoubles]-checkRow-[buildComposites]"
 				"-section-[headThickness]-row-[endAngle]-row-[bodyThickness]-row-[bodyFull]-row-[butt]-row-[horizontalLength]-row-[doubleHorizontal]-section-[sidebearing]-row-[rotation]-row-[height]-tight-[heightText]"
 				"-section-[scope]-row-[backup]-section-[status]-inset-[drawButton]-inset-|"
 			),
 			"V:[tabButton]-inset-|",
+			"V:[cancelButton]-inset-|",
 			aligned("heightText", "height", "leading"),
 		]
 		# everything in a measurement row sits on the vertical center of its first field:
@@ -781,6 +785,12 @@ class BuildArrows(mekkaObject):
 			characters += [character for character, degrees in doubleArrows]
 		return characters
 
+	def cancel(self, sender):
+		"""Recreates the state from before the script started, and closes the window."""
+		self.w.close()  # first, so that no live preview draws again
+		layers, deleted = self.statusQuo.restore()
+		Glyphs.showNotification("Build Arrows", f"Cancelled: restored {layers} layers, deleted {deleted} new glyphs.")
+
 	def openTab(self, sender):
 		font = Glyphs.font
 		if font:
@@ -838,12 +848,10 @@ class BuildArrows(mekkaObject):
 		layer.background.decomposeComponents()
 
 	def glyphNamed(self, font, glyphName, report):
-		glyph = font.glyphs[glyphName]
-		if glyph is None:
-			font.glyphs.append(newGlyphWithName(glyphName))
-			glyph = font.glyphs[glyphName]
-			if report:
-				print(f"\t🔠 Created {glyphName}")
+		existed = font.glyphs[glyphName] is not None
+		glyph = self.statusQuo.glyphNamed(font, glyphName)
+		if not existed and report:
+			print(f"\t🔠 Created {glyphName}")
 		return glyph
 
 	def heightInMaster(self, font, master, settings):
@@ -975,6 +983,7 @@ class BuildArrows(mekkaObject):
 				heightY = self.heightInMaster(font, master, settings)
 				if headGlyph is not None:
 					self.setStatus(f"🔠 {headGlyph.name}")
+					self.statusQuo.layer(font, headGlyph, headGlyph.layers[master.id])
 					self.drawHeadGlyph(headGlyph, headGlyph.layers[master.id], geometry, settings)
 					count += 1
 				for character, degrees in settings["arrows"]:
@@ -985,6 +994,7 @@ class BuildArrows(mekkaObject):
 					glyph.rightMetricsKey = "=|"
 					glyph.widthMetricsKey = None
 					layer = glyph.layers[master.id]
+					self.statusQuo.layer(font, glyph, layer)
 					double = (character, degrees) in doubleArrows
 					northCharacter = doubleArrows[0][0] if double else cardinalArrows[0][0]
 					if settings["composites"] and character != northCharacter:

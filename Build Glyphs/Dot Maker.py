@@ -5,7 +5,7 @@ Draws the Arabic dot marks (one, two and three dots, above, below and centered) 
 
 import math
 import vanilla
-from mekkablue import mekkaObject, newGlyphWithName, newAnchorWithName, SteppingEditText, integerFormatter, decimalFormatter, fontFileName, makeWindowResizable
+from mekkablue import mekkaObject, StatusQuo, newAnchorWithName, SteppingEditText, integerFormatter, decimalFormatter, fontFileName, makeWindowResizable
 from mekkablue.geometry import italicize
 from GlyphsApp import Glyphs, GSPath, GSNode, GSLINE, GSCURVE, GSOFFCURVE, GSMetricsTypexHeight, Message
 from AppKit import (
@@ -306,6 +306,7 @@ class DotMaker(mekkaObject):
 			autosaveName=self.domain("mainwindow"),  # stores last window position and width
 		)
 		self.backedUp = set()  # layers whose previous outlines we already looked at in this session
+		self.statusQuo = StatusQuo()  # what the glyphs looked like before this script touched them, for Cancel
 		self.templates = {}  # custom dots by layer ID of dotabove-ar
 		self.fingerprints = {}  # what dotabove-ar looked like by layer ID when this script last drew it
 		self.references = {}  # size of the custom dot that the Size field belongs to, by font (ID of its first master)
@@ -401,6 +402,10 @@ class DotMaker(mekkaObject):
 
 		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
 		self.w.status.setToolTip("Reports what the script is doing, and how it ended.")
+		self.w.cancelButton = vanilla.Button("auto", "Cancel", callback=self.cancel)
+		self.w.cancelButton.setToolTip("Puts all dot glyphs back as they were when the script started, deletes the ones it created, and closes the window.")
+		self.w.cancelButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.cancelButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 		self.w.redrawButton = vanilla.Button("auto", "Redraw", callback=self.redraw)
 		self.w.redrawButton.setToolTip("Forces a redraw of all dot glyphs with the current values. With a custom shape, it takes your changes of dotabove-ar first.")
 		self.w.tabButton = vanilla.Button("auto", "Open Tab", callback=self.openTab)
@@ -460,10 +465,11 @@ class DotMaker(mekkaObject):
 			"H:|-inset-[fineTuneLabel]-gap-[radius(fineWidth)]-tight-[firstFineText]-pair-[cornerCurvature(fineWidth)]-tight-[secondFineText]-pair-[slant(fineWidth)]-tight-[thirdFineText]-(>=inset)-|",
 			"H:|-inset-[scopeLabel]-gap-[scope]-inset-|",
 			"H:[backup]-(>=inset)-|",
-			"H:|-inset-[status]-gap-[redrawButton(>=70)]-gap-[tabButton(>=70)]-inset-|",
+			"H:|-inset-[status]-inset-|",
+			"H:|-inset-[cancelButton(>=70)]-(>=inset)-[redrawButton(>=70)]-gap-[tabButton(>=70)]-inset-|",
 			(
 				"V:|-inset-[descriptionText(42)]-section-[shape]-row-[distance]-row-[size]-row-[rotation]-row-[verticalGap]-row-[twoDotsOffset]-row-[radius]"
-				"-section-[scope]-checkRow-[backup]-section-[tabButton]-inset-|"
+				"-section-[scope]-checkRow-[backup]-section-[status]-inset-[tabButton]-inset-|"
 			),
 			# the circle's curvature takes the place of the radius, and n/a the place of both:
 			aligned("curvature", "radius", "leading"),
@@ -471,9 +477,9 @@ class DotMaker(mekkaObject):
 			aligned("notApplicableText", "radius", "leading"),
 			# the backup checkbox under the Scope popup:
 			aligned("backup", "scope", "leading"),
-			# the status line sits on the vertical center of the button:
-			aligned("status", "tabButton", "centerY"),
+			# the buttons of the row sit on one line:
 			aligned("redrawButton", "tabButton", "centerY"),
+			aligned("cancelButton", "tabButton", "centerY"),
 		]
 		rules += [aligned(labelName, widestLabel, "width") for labelName in labelNames if labelName != widestLabel]
 		# everything in a row sits on the vertical center of its field:
@@ -556,6 +562,12 @@ class DotMaker(mekkaObject):
 		"""Sets the status line and redraws it right away, so it shows while the script is busy."""
 		self.w.status.set(text)
 		self.w.status.getNSTextField().display()
+
+	def cancel(self, sender):
+		"""Recreates the state from before the script started, and closes the window."""
+		self.w.close()  # first, so that no live preview draws again
+		layers, deleted = self.statusQuo.restore()
+		Glyphs.showNotification("Dot Maker", f"Cancelled: restored {layers} layers, deleted {deleted} new glyphs.")
 
 	def redraw(self, sender):
 		self.draw()
@@ -688,11 +700,7 @@ class DotMaker(mekkaObject):
 
 		glyphs = {}
 		for glyphName, arrangement, position in dotGlyphs:
-			glyph = font.glyphs[glyphName]
-			if glyph is None:
-				font.glyphs.append(newGlyphWithName(glyphName))
-				glyph = font.glyphs[glyphName]
-			glyphs[glyphName] = glyph
+			glyphs[glyphName] = self.statusQuo.glyphNamed(font, glyphName)
 
 		count = 0
 		font.disableUpdateInterface()
@@ -702,6 +710,7 @@ class DotMaker(mekkaObject):
 					self.setStatus(f"🔠 {glyphName}")
 					glyph = glyphs[glyphName]
 					layer = glyph.layers[master.id]
+					self.statusQuo.layer(font, glyph, layer)
 					if settings["backup"]:
 						self.backUp(glyph, layer)
 					# LSB 50, RSB equals LSB, so the sidebearings follow the dots when they change:

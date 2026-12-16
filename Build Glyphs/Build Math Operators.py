@@ -5,7 +5,7 @@ Draws +−×÷=≠±≈¬ (optionally also <>≤≥ and ~^) from a few measureme
 
 import math
 import vanilla
-from mekkablue import mekkaObject, newGlyphWithName, UpdateButton, SteppingEditText, integerFormatter, decimalFormatter, fontFileName, makeWindowResizable
+from mekkablue import mekkaObject, StatusQuo, UpdateButton, SteppingEditText, integerFormatter, decimalFormatter, fontFileName, makeWindowResizable
 from GlyphsApp import Glyphs, GSPath, GSNode, GSLINE, GSCURVE, GSOFFCURVE, GSMetricsTypeCapHeight, GSMetricsTypexHeight, Message
 from AppKit import (
 	NSAlert,
@@ -738,6 +738,7 @@ class BuildMathOperators(mekkaObject):
 			autosaveName=self.domain("mainwindow"),  # stores last window position and width
 		)
 		self.backedUp = set()  # layers whose previous outlines we already looked at in this session
+		self.statusQuo = StatusQuo()  # what the glyphs looked like before this script touched them, for Cancel
 		self.drawnLayers = set()  # layers drawn by this script in this session: the live preview may always redraw them
 		font = Glyphs.font
 		self.figureSuffixes = figureSuffixesOfFont(font)
@@ -885,6 +886,8 @@ class BuildMathOperators(mekkaObject):
 		self.w.deriveValuesButton = vanilla.Button("auto", "Derive values", callback=self.deriveValues, sizeStyle="small")
 		self.w.deriveValuesButton.setToolTip("Takes width, sidebearings and stroke from the minus of the current master (assumed centered). Use it after editing the minus.")
 		self.w.editMinusButton.setToolTip("Switches to ‘Derive from minus’ and opens the minus for editing. Change its thickness, then click Draw.")
+		self.w.cancelButton = vanilla.Button("auto", "Cancel", callback=self.cancel)
+		self.w.cancelButton.setToolTip("Puts all glyphs back as they were when the script started, deletes the glyphs it created, and closes the window.")
 		self.w.tabButton = vanilla.Button("auto", "Open Tab", callback=self.openTab)
 		self.w.tabButton.setToolTip("Opens a new Edit tab with the operators.")
 		self.w.drawButton = vanilla.Button("auto", "Draw", callback=self.drawButtonCallback)
@@ -942,12 +945,13 @@ class BuildMathOperators(mekkaObject):
 			"H:|-inset-[drawLabel]-gap-[operatorsText]-gap-[includeLessGreater]-gap-[includeAscii]-(>=inset)-|",
 			"H:|-inset-[scopeLabel]-gap-[scope]-inset-|",
 			"H:|-inset-[status]-inset-|",
-			"H:|-inset-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
+			"H:|-inset-[cancelButton(>=70)]-gap-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
 			(
 				"V:|-inset-[descriptionText(42)]-row-[drawMode(radioHeight)]-section-[includeLessGreater]-row-[widthMode]-row-[centerMode]-section-[sidebearing]-row-[stroke]-row-[dotDistance]-row-[multiplyAngle]-row-[dotOvershoot]-row-[miter]"
 				"-section-[italic]-row-[wiper]-row-[angleAdjustment]-section-[scope]-section-[overwrite]-checkRow-[backup]-section-[status]-inset-[drawButton]-inset-|"
 			),
 			"V:[tabButton]-inset-|",
+			"V:[cancelButton]-inset-|",
 			aligned("widthMode", "centerMode", "width"),
 			# the two italic fields are indented like the checkbox
 			aligned("wiper", "italic", "leading"),
@@ -1115,6 +1119,12 @@ class BuildMathOperators(mekkaObject):
 		super().SavePreferences(sender)  # take the current UI state, but do not preview twice
 		self.setPref("figureStyle", self.figureSuffix())
 		self.draw(report=True)
+
+	def cancel(self, sender):
+		"""Recreates the state from before the script started, and closes the window."""
+		self.w.close()  # first, so that no live preview draws again
+		layers, deleted = self.statusQuo.restore()
+		Glyphs.showNotification("Build Math Operators", f"Cancelled: restored {layers} layers, deleted {deleted} new glyphs.")
 
 	def tabText(self):
 		lines = [mathOperators]
@@ -1391,12 +1401,10 @@ class BuildMathOperators(mekkaObject):
 		glyphs = {}
 		for character in settings["characters"]:
 			glyphName = Glyphs.niceGlyphName(character)
-			glyph = font.glyphs[glyphName]
-			if glyph is None:
-				font.glyphs.append(newGlyphWithName(glyphName))
-				glyph = font.glyphs[glyphName]
-				if report:
-					print("\t🔠 Created %s" % glyphName)
+			existed = font.glyphs[glyphName] is not None
+			glyph = self.statusQuo.glyphNamed(font, glyphName)
+			if not existed and report:
+				print("\t🔠 Created %s" % glyphName)
 			glyphs[character] = glyph
 
 		count = 0
@@ -1420,6 +1428,7 @@ class BuildMathOperators(mekkaObject):
 						glyph.rightMetricsKey = "=|"
 						glyph.widthMetricsKey = None
 					self.drawnLayers.add(layer.layerId)
+					self.statusQuo.layer(font, glyph, layer)
 					if settings["backup"]:
 						self.backUp(glyph, layer)
 					layer.shapes = None
