@@ -9,12 +9,18 @@ from AppKit import (
 )
 import vanilla
 from GlyphsApp import Glyphs, Message
-from mekkablue import mekkaObject, newAnchorWithName, UpdateButton, fontFileName, setMacroDivider, SteppingEditText, integerFormatter, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
+from mekkablue import mekkaObject, newAnchorWithName, UpdateButton, fontFileName, setMacroDivider, SteppingEditText, integerFormatter, makeWindowResizable, scopeFlags, fontsInScope, glyphsInScope
 
 
 def moveMacroWindowSeparator(pos=20):
 	setMacroDivider(pos / 100.0)
 
+
+scopes = (
+	"Selected marks",
+	"All marks in frontmost font",
+	"All marks in all open fonts",
+)
 
 positions = (
 	"right sidebearing",  # 0
@@ -78,9 +84,9 @@ class AddZWROOriginAnchors(mekkaObject):
 		self.w.excludeComposites = vanilla.CheckBox("auto", "Exclude composites", value=True, callback=self.SavePreferences, sizeStyle="small")
 		self.w.excludeComposites.setToolTip("Ignore marks that contain components.")
 
-		tooltip = "Which marks to process: the glyphs currently selected in the frontmost font, all glyphs of the frontmost font, or all glyphs of all open fonts. Only combining marks of the listed scripts get an *origin anchor."
+		tooltip = "Which marks to process: the marks currently selected in the frontmost font, all marks of the frontmost font, or all marks of all open fonts. Only combining marks of the listed scripts get an *origin anchor."
 		self.w.textScope = vanilla.TextBox("auto", "Scope", sizeStyle="small", selectable=True)
-		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=False, warn=(2, )), callback=self.SavePreferences, sizeStyle="small")
+		self.w.scope = vanilla.PopUpButton("auto", tuple(f"⚠️ {choice}" if index == 2 else choice for index, choice in enumerate(scopes)), callback=self.SavePreferences, sizeStyle="small")
 		self.w.textScope.setToolTip(tooltip)
 		self.w.scope.setToolTip(tooltip)
 
@@ -163,15 +169,42 @@ class AddZWROOriginAnchors(mekkaObject):
 		self.w.scripts.set(", ".join(scripts))
 		self.SavePreferences()
 
-	def isTransformed(self, componentName, font):
+	def updateUI(self, sender=None):
+		self.w.status.set(self.prediction())
+
+	def transformedNames(self, font):
+		"""Names of all glyphs that are used as scaled, slanted or rotated component somewhere in the font."""
+		names = set()
 		for glyph in font.glyphs:
 			for layer in glyph.layers:
 				if layer.isMasterLayer or layer.isSpecialLayer:
 					for component in layer.components:
-						if component.componentName == componentName:
-							if component.transform[:4] != (1.0, 0.0, 0.0, 1.0):
-								return True
-		return False
+						if component.transform[:4] != (1.0, 0.0, 0.0, 1.0):
+							names.add(component.componentName)
+		return names
+
+	def prediction(self):
+		allFonts, allGlyphs, _ = scopeFlags(self.prefInt("scope"))
+		theseFonts = fontsInScope(allFonts)
+		if not theseFonts:
+			return "⚠️ No font open."
+		excludeComposites = bool(self.pref("excludeComposites"))
+		excludeTransformed = bool(self.pref("excludeTransformed"))
+		scriptNames = [scriptName.strip() for scriptName in self.pref("scripts").split(",") if scriptName.strip()]
+		markCount = 0
+		for thisFont in theseFonts:
+			transformed = self.transformedNames(thisFont) if excludeTransformed else set()
+			for glyph in glyphsInScope(thisFont, allGlyphs):
+				if glyph.category != "Mark" or glyph.subCategory != "Nonspacing":
+					continue
+				if not (glyph.script in scriptNames or ("latin" in scriptNames and glyph.script is None) or not scriptNames):
+					continue
+				if excludeComposites and any(layer.components for layer in glyph.layers if layer.isMasterLayer or layer.isSpecialLayer):
+					continue
+				if glyph.name in transformed:
+					continue
+				markCount += 1
+		return f"🔮 Will add *origin to {markCount} mark{'' if markCount == 1 else 's'}."
 
 	def AddZWROOriginAnchorsMain(self, sender=None):
 		try:
@@ -202,6 +235,7 @@ class AddZWROOriginAnchors(mekkaObject):
 			for thisFont in theseFonts:
 				print(f"📄 {fontFileName(thisFont)}")
 				glyphsForTab = []
+				transformedNames = self.transformedNames(thisFont) if excludeTransformed else set()
 
 				for glyph in glyphsInScope(thisFont, allGlyphs):
 					self.setStatus(f"🔠 {glyph.name}")
@@ -214,7 +248,7 @@ class AddZWROOriginAnchors(mekkaObject):
 							continue
 
 						if excludeTransformed:
-							if self.isTransformed(glyph.name, thisFont):
+							if glyph.name in transformedNames:
 								print(f"⚠️ Skipping {glyph.name} because it is used in a transformed component.")
 								countAnchors = 0
 								for layer in glyph.layers:
