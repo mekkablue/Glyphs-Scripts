@@ -3,7 +3,7 @@ from typing import Any
 import objc
 from AppKit import NSUserDefaults, NSFont, NSImage, NSImageLeading, NSPasteboard, NSStringPboardType, NSLineBreakByClipping, NSWindowStyleMaskResizable, NSLineBreakByTruncatingTail
 from Foundation import NSPoint, NSClassFromString, NSMutableSet, NSHeight, NSNumberFormatter
-from GlyphsApp import Glyphs, GSAnchor, GSFeature, GSClass, GSControlLayer, GSGlyph
+from GlyphsApp import Glyphs, GSAnchor, GSFeature, GSClass, GSControlLayer, GSGlyph, GSHint
 from vanilla import Button, EditText
 
 if Glyphs.versionNumber >= 3:
@@ -692,6 +692,127 @@ def integerFormatter(minimum=None, maximum=None):
 def decimalFormatter(minimum=None, maximum=None, fractionDigits=None):
 	"""Number formatter that accepts decimals, optionally within a range and with a limit of fraction digits."""
 	return numberFormatter(minimum, maximum, fractionDigits=fractionDigits)
+
+
+class StatusQuo:
+	"""
+	Records glyphs and layers the first time a script is about to change them, so that Cancel can recreate the state from before.
+	Call glyphNamed() instead of looking up or appending glyphs, and layer() before a layer is changed; both do nothing the second time,
+	so the record is always the state before the script's first change. restore() brings everything back and returns the number of glyphs
+	and layers it restored.
+	What is recorded of a layer: outlines and components, anchors, hints (type, name and the nodes they are attached to), width and
+	background. Of a glyph: whether it existed at all, and its metrics keys. A glyph the script created is deleted again.
+	"""
+
+	def __init__(self):
+		self.glyphRecords = {}  # (id of the font, glyph name) → record
+		self.layerRecords = {}  # (id of the font, glyph name, layer ID) → record
+
+	@staticmethod
+	def _fontKey(font):
+		return id(font)
+
+	def glyphNamed(self, font, glyphName):
+		"""Returns the glyph, creating it if the font has none. Records whether it existed, before anything is changed."""
+		key = (self._fontKey(font), glyphName)
+		glyph = font.glyphs[glyphName]
+		if key not in self.glyphRecords:
+			record = {"font": font, "name": glyphName, "existed": glyph is not None}
+			if glyph is not None:
+				record["keys"] = (glyph.leftMetricsKey, glyph.rightMetricsKey, glyph.widthMetricsKey)
+			self.glyphRecords[key] = record
+		if glyph is None:
+			font.glyphs.append(newGlyphWithName(glyphName))
+			glyph = font.glyphs[glyphName]
+		return glyph
+
+	def layer(self, font, glyph, layer):
+		"""Records the layer, once. Call it before the first change."""
+		key = (self._fontKey(font), glyph.name, layer.layerId)
+		if key in self.layerRecords:
+			return
+		paths = list(layer.paths)
+
+		def nodeAddress(node):
+			"""Where a node is in the layer: (index of its path, index of the node), or None."""
+			if node is None:
+				return None
+			for pathIndex, path in enumerate(paths):
+				for nodeIndex, pathNode in enumerate(path.nodes):
+					if pathNode == node:
+						return (pathIndex, nodeIndex)
+			return None
+
+		self.layerRecords[key] = {
+			"font": font,
+			"glyphName": glyph.name,
+			"layerId": layer.layerId,
+			"shapes": [shape.copy() for shape in layer.shapes],
+			"anchors": [anchor.copy() for anchor in layer.anchors],
+			"hints": [(hint.type, hint.name, nodeAddress(hint.originNode), nodeAddress(hint.targetNode)) for hint in layer.hints],
+			"width": layer.width,
+			"background": [shape.copy() for shape in layer.background.shapes],
+		}
+
+	def restore(self):
+		"""Recreates the recorded state. Returns (number of layers restored, number of created glyphs deleted)."""
+		restoredLayers, deletedGlyphs = 0, 0
+		openFonts = list(Glyphs.fonts)
+		for record in self.layerRecords.values():
+			font = record["font"]
+			if font not in openFonts:
+				continue
+			glyph = font.glyphs[record["glyphName"]]
+			if glyph is None or self.glyphRecords.get((self._fontKey(font), record["glyphName"]), {}).get("existed", True) is False:
+				continue  # created by the script: the glyph is deleted below
+			layer = glyph.layers[record["layerId"]]
+			if layer is None:
+				continue
+			layer.shapes = None
+			for shape in record["shapes"]:
+				layer.shapes.append(shape.copy())
+			for anchorName in [anchor.name for anchor in layer.anchors]:
+				del layer.anchors[anchorName]
+			for anchor in record["anchors"]:
+				layer.anchors.append(anchor.copy())
+			for index in reversed(range(len(layer.hints))):
+				del layer.hints[index]
+			paths = list(layer.paths)
+
+			def nodeAt(address):
+				return paths[address[0]].nodes[address[1]] if address else None
+
+			for hintType, hintName, originAddress, targetAddress in record["hints"]:
+				hint = GSHint()
+				hint.type = hintType
+				if hintName:
+					hint.name = hintName
+				if originAddress:
+					hint.originNode = nodeAt(originAddress)
+				if targetAddress:
+					hint.targetNode = nodeAt(targetAddress)
+				layer.hints.append(hint)
+			layer.width = record["width"]
+			layer.background.clear()
+			for shape in record["background"]:
+				layer.background.shapes.append(shape.copy())
+			restoredLayers += 1
+		for record in self.glyphRecords.values():
+			font = record["font"]
+			if font not in openFonts:
+				continue
+			glyph = font.glyphs[record["name"]]
+			if glyph is None:
+				continue
+			if record["existed"]:
+				glyph.leftMetricsKey, glyph.rightMetricsKey, glyph.widthMetricsKey = record["keys"]
+			else:
+				del font.glyphs[record["name"]]
+				deletedGlyphs += 1
+		for font in openFonts:
+			if font.currentTab:
+				font.currentTab.redraw()
+		return restoredLayers, deletedGlyphs
 
 
 class _SteppingTextFieldClass:

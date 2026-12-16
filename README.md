@@ -118,7 +118,7 @@ All the scripts show a **tooltip** when you hover the mouse pointer over their m
 
 * **Add Adobe Symbol Glyphs:** Will add Adobe’s interpolations for a number of symbol glyphs if they are missing from the font: *Omega, Delta, Ohm, increment, asciicircum, greaterequal, infinity, partialdiff, lessequal, notequal, product, approxequal, plus, lozenge, integral, summation, radical, daggerdbl, perthousand, logicalnot, plusminus, asciitilde, divide, minus, multiply, dagger, less, equal, greater, literSign, .notdef.* Requires makeotf (AFDKO) to be installed.
 * **Build APL Greek:** Create APL Greek glyphs.
-* **Build Arrows:** Draws `↑↓→←` (optionally also `↗↘↙↖`) from a few measurements, with live preview. As a stroke with a `_head.arrow` component (Glyphs 4+) or as plain outlines.
+* **Build Arrows:** Draws `↑↓→←` (optionally also `↗↘↙↖`) from a few measurements, with live preview. As a stroke with a `_head.arrow` component (Glyphs 4+) or as plain outlines. Cancel restores the previous state.
 * **Build asterisk:** Builds `asterisk` from rotated components of `_part.asterisk` (a trapezoid ray with a `#connect` anchor, created if missing). Set the number of rays, the inclination of the first ray, and which height the top ray butts against (cap height, ascender, with or without overshoot, or the height of any glyph). Live preview in all masters, Redraw after editing `_part.asterisk`, and the previous `asterisk` shapes are backed up in the background layer.
 * **Build Circled Glyphs:** Builds circled numbers and letters (U+24B6...24EA and U+2460...2473) from `_part.circle` and your letters and figures.
 * **Build Dotted Numbers:** Build dotted numbers from your default figures and the period.
@@ -126,7 +126,7 @@ All the scripts show a **tooltip** when you hover the mouse pointer over their m
 * **Build exclamdown and questiondown:** Builds inverted Spanish punctuation ¡¿ for mixed and upper case. Hold down Cmd-Shift for all open fonts. Attention: decomposes all period components used in other glyphs (e.g., colon).
 * **Build Extra Math Symbols:** Builds `lessoverequal`, `greateroverequal`, `bulletoperator`, `rightanglearc`, `righttriangle`, `sphericalangle`, `measuredangle`, `sunWithRays`, `positionIndicator`, `diameterSign`, `viewdataSquare`, `control`, `downArrowHead`, `emptyset`. Measures the zero, or falls back to the cap height if there is none. Never leaves sidebearings below 50 units: falls back to `=50` metrics keys.
 * **Build Ldot and ldot:** Builds `Ldot`, `ldot` and `ldot.sc` from existing `L` and `periodcentered.loclCAT` (`.case`/`.sc`). Assumes that you have already created and properly spaced `L`-`periodcentered.loclCAT`-`L`, etc.
-* **Build Math Operators:** Draws `+−×÷=≠±≈¬` (optionally also `<>≤≥` and `~^`) from a few measurements, or from the thickness of your own minus. With live preview and italic angle support.
+* **Build Math Operators:** Draws `+−×÷=≠±≈¬` (optionally also `<>≤≥` and `~^`) from a few measurements, or from the thickness of your own minus. With live preview, italic angle support and Cancel to restore the previous state.
 * **Build numero:** Builds `numero` (№) from `N`, `ordmasculine` and `period`, with anchors and kerning.
 * **Build Parenthesized Glyphs:** Creates parenthesized numbers and letters (`one.paren` … `z.paren`).
 * **Build Q from O and _tail.Q:** Run this script *after* doing *Component from Selection* on the Q tail and naming it `_tail.Q`.

@@ -557,6 +557,7 @@ one contributed from elsewhere), convert the window to Auto Layout as described 
 | `macroConsoleSplitView()` | Returns the split view separating the code entry field from the log, or `None` |
 | `macroDividerPosition()` | Returns the Macro Panel divider position as a fraction of the panel height, or `None`; `None` also for a zero-height panel, so the caller never divides by zero |
 | `setMacroDivider(position=0.1)` | Moves the Macro Panel divider, e.g. `0.1` to leave the top 10% to the code entry field; returns `True` if it moved, `False` if the panel is not accessible |
+| `StatusQuo()` | For a Cancel button: `glyphNamed(font, name)` gets or creates a glyph, `layer(font, glyph, layer)` records a layer before its first change (both only once), `restore()` recreates the recorded state (outlines, anchors, hints, width, background, metrics keys) and deletes glyphs the script created. See `Build Glyphs/Dot Maker.py` |
 | `UpdateButton(posSize, callback, title="")` | Creates a refresh button with an NSRefreshTemplate icon; `posSize` may be `"auto"` |
 
 ### Version-dependent APIs

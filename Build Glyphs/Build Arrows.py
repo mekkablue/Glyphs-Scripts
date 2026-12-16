@@ -5,7 +5,7 @@ Draws ↑↓→← (optionally also ↗↘↙↖) from a few measurements: eithe
 
 import math
 import vanilla
-from mekkablue import mekkaObject, newGlyphWithName, newAnchorWithName, SteppingEditText, integerFormatter, fontFileName, makeWindowResizable, enableRadioGroup
+from mekkablue import mekkaObject, StatusQuo, newAnchorWithName, SteppingEditText, integerFormatter, fontFileName, makeWindowResizable, enableRadioGroup
 from GlyphsApp import Glyphs, GSPath, GSNode, GSHint, GSComponent, GSLINE, GSCURVE, GSOFFCURVE, GSSMOOTH, GSMetricsTypeAscender, GSMetricsTypeCapHeight, GSMetricsTypexHeight, Message
 from AppKit import (
 	NSColor,
@@ -447,6 +447,7 @@ class BuildArrows(mekkaObject):
 			autosaveName=self.domain("mainwindow"),  # stores last window position and width
 		)
 		self.backedUp = set()  # layers whose previous outlines we already looked at in this session
+		self.statusQuo = StatusQuo()  # what the glyphs looked like before this script touched them, for Cancel
 		storedStop = Glyphs.defaults[self.domain("heightStop")]
 		self.stopIndex = 2 if storedStop is None else int(storedStop)  # the stop the height slider is snapped to, or -1
 
@@ -458,30 +459,30 @@ class BuildArrows(mekkaObject):
 		)
 
 		self.w.drawMode = vanilla.VerticalRadioGroup("auto", ("Stroked path and _head component (Glyphs 4)", "Outlines: separate paths for head and body"), callback=self.SavePreferences, sizeStyle="small")
-		self.w.drawMode.setToolTip("Stroked: the body is an open path with a stroke width, and the head is the glyph %s, attached to the end of the path (anchors: origin and direction). Outlines: the body is a rectangle and the head a contour that overlaps it, both filled outlines." % headGlyphName)
+		self.w.drawMode.setToolTip("Stroked: open path with the head glyph %s docked to its end. Outlines: filled body and head contours that overlap." % headGlyphName)
 
 		self.w.includeDiagonals = vanilla.CheckBox("auto", "Also build diagonal arrows ↗↘↙↖", value=False, callback=self.SavePreferences, sizeStyle="small")
 		self.w.includeDiagonals.setToolTip("Off: only the arrows facing north, south, east and west. On: also the four diagonal ones.")
 
 		self.w.includeDoubles = vanilla.CheckBox("auto", "Also build double arrows ↔↕", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.includeDoubles.setToolTip("Also draws leftrightarrow and updownarrow, with a head at each end. Their lengths are set in the Adjustments row.")
+		self.w.includeDoubles.setToolTip("Also draws ↔ and ↕, with a head at each end. Their lengths are set in the Adjustments row.")
 
 		self.w.drawModeLine = vanilla.HorizontalLine("auto")
 
 		self.w.buildComposites = vanilla.CheckBox("auto", "Build composites", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.buildComposites.setToolTip("Off: every arrow gets its own outlines. On: the north-facing arrow is drawn, and the other arrows are made of it as unaligned components, rotated around its #rotation anchor, so the anchor stays at its height. The horizontal placement comes from the sidebearings, which are metrics keys. Then the adjustments of the lengths do not apply.")
+		self.w.buildComposites.setToolTip("On: only the north arrow is drawn, the others are rotated components of it. Off: every arrow gets its own outlines.")
 
 		# the measurements: one row for the head, one for the body, a mini label behind each field
 		measurements = (
-			("headThickness", "Thick", "Thickness of the head arms where the inner edges meet at the axis, in units.", integerFormatter(1, 999), "50"),
-			("headThin", "Thin", "Thickness of the head arms at their outer ends, in units. The smaller it is, the more the arms taper.", integerFormatter(1, 999), "40"),
+			("headThickness", "Thick", "Thickness of the head arms where the inner edges meet at the axis.", integerFormatter(1, 999), "50"),
+			("headThin", "Thin", "Thickness of the head arms at their outer ends. Smaller means more taper.", integerFormatter(1, 999), "40"),
 			("headSize", "Size", "Size of the head in units: from its tip to the lowest point of its outer ends.", integerFormatter(1, 3000), "300"),
-			("endAngle", "Ends", "Angle of the cut at the outer ends of the head arms in degrees. 0 cuts vertically, 90 horizontally.", integerFormatter(0, 90), "0"),
-			("headAngle", "Thighs", "Opening angle of the head in degrees. 90 means 45° to the left and 45° to the right of the axis.", integerFormatter(10, 170), "90"),
+			("endAngle", "Ends", "Cut angle at the outer ends of the head arms: 0° vertical, 90° horizontal.", integerFormatter(0, 90), "0"),
+			("headAngle", "Thighs", "Opening angle of the head: 90° is 45° to each side of the axis.", integerFormatter(10, 170), "90"),
 			("bodyThickness", "Thick", "Thickness of the body in units. It is the stroke width in the stroked mode.", integerFormatter(1, 999), "50"),
-			("bodyLength", "Length", "Length of the arrow in units: from the bottom end of the body to the tip of the head (in the north-facing arrow).", integerFormatter(1, 3000), "500"),
-			("bodyFull", "% full width", "Outlines only. How much of the body, from its bottom end to the head, keeps the full thickness. Below 100% the body stays parallel up to there and then tapers. 100% is a body that does not taper.", integerFormatter(0, 100), "100"),
-			("bodyTaper", "% at head", "Outlines only. Thickness of the body where it meets the head, in percent of the body thickness. 100% is no taper, 0% a body that tapers to a point. Works only if the full width is below 100%.", integerFormatter(0, 100), "100"),
+			("bodyLength", "Length", "Length of the north arrow, from the bottom end of the body to the tip.", integerFormatter(1, 3000), "500"),
+			("bodyFull", "% full width", "Outlines only. Share of the body, from the bottom, that keeps full thickness before it tapers. 100% is no taper.", integerFormatter(0, 100), "100"),
+			("bodyTaper", "% at head", "Outlines only. Body thickness at the head in percent of its thickness. Needs % full width below 100.", integerFormatter(0, 100), "100"),
 		)
 		self.measurementNames = [name for name, label, tooltip, formatter, value in measurements]
 		for name, label, tooltip, formatter, value in measurements:
@@ -489,61 +490,61 @@ class BuildArrows(mekkaObject):
 			labelView.setToolTip(tooltip)
 			setattr(self.w, name + "Text", labelView)
 			field = SteppingEditText("auto", value, formatter=formatter, callback=self.SavePreferences, sizeStyle="small")
-			field.setToolTip(tooltip + " Use the arrow keys to step.")
+			field.setToolTip(tooltip)
 			field.getNSTextField().setAlignment_(NSTextAlignmentRight)
 			setattr(self.w, name, field)
 		for rowName, rowText in (("head", "Head"), ("angles", "Angles"), ("body", "Body"), ("taper", "Taper")):
 			rowLabel = vanilla.TextBox("auto", rowText, sizeStyle="small")
-			rowLabel.setToolTip("The %s of the arrow." % {"angles": "angles of the head", "taper": "taper of the outline body (outlines only)"}.get(rowName, "measurements of the " + rowName))
+			rowLabel.setToolTip({"head": "Measurements of the head.", "angles": "Angles of the head.", "body": "Measurements of the body.", "taper": "Taper of the body (outlines only)."}[rowName])
 			setattr(self.w, rowName + "Label", rowLabel)
 
 		self.w.adjustmentsLabel = vanilla.TextBox("auto", "Adjustments", sizeStyle="small")
-		tooltipText = "Stretches the body, including the position of the #rotation anchor on it, before the ends are rounded, so that the arches are not distorted. The head does not change."
+		tooltipText = "Stretches the body (and the anchor on it) before the ends are rounded. The head does not change."
 		self.w.adjustmentsLabel.setToolTip(tooltipText)
 		self.w.horizontalLength = SteppingEditText("auto", "100", formatter=integerFormatter(10, 500), callback=self.SavePreferences, sizeStyle="small")
-		self.w.horizontalLength.setToolTip("Length of the body of the horizontal arrows (east and west) in percent of the Length above. " + tooltipText + " Use the arrow keys to step.")
+		self.w.horizontalLength.setToolTip("Body length of ← and → in percent of Length. " + tooltipText)
 		self.w.horizontalLengthText = vanilla.TextBox("auto", "% ←→", sizeStyle="small")
-		self.w.horizontalLengthText.setToolTip("Length of the body of the horizontal arrows (east and west) in percent of the Length above. " + tooltipText)
+		self.w.horizontalLengthText.setToolTip("Body length of ← and → in percent of Length. " + tooltipText)
 		self.w.diagonalLength = SteppingEditText("auto", "100", formatter=integerFormatter(10, 500), callback=self.SavePreferences, sizeStyle="small")
-		self.w.diagonalLength.setToolTip("Length of the body of the diagonal arrows in percent of the Length above. " + tooltipText + " Use the arrow keys to step.")
+		self.w.diagonalLength.setToolTip("Body length of the diagonal arrows in percent of Length. " + tooltipText)
 		self.w.diagonalLengthText = vanilla.TextBox("auto", "% ↖↘↙↗", sizeStyle="small")
-		self.w.diagonalLengthText.setToolTip("Length of the body of the diagonal arrows in percent of the Length above. " + tooltipText)
-		tooltipText = "Length of the double arrows in percent of the single arrow body of the same direction. The thick middle of the body stays as long as in the single arrow, the tapers get squeezed into the rest."
+		self.w.diagonalLengthText.setToolTip("Body length of the diagonal arrows in percent of Length. " + tooltipText)
+		tooltipText = "Length of the double arrow in percent of the single arrow body in the same direction."
 		self.w.doubleLabel = vanilla.TextBox("auto", "", sizeStyle="small")
 		self.w.doubleHorizontal = SteppingEditText("auto", "140", formatter=integerFormatter(10, 500), callback=self.SavePreferences, sizeStyle="small")
-		self.w.doubleHorizontal.setToolTip("Length of ↔. " + tooltipText + " Use the arrow keys to step.")
+		self.w.doubleHorizontal.setToolTip("Length of ↔. " + tooltipText)
 		self.w.doubleHorizontalText = vanilla.TextBox("auto", "% ↔", sizeStyle="small")
 		self.w.doubleHorizontalText.setToolTip("Length of ↔. " + tooltipText)
 		self.w.doubleVertical = SteppingEditText("auto", "140", formatter=integerFormatter(10, 500), callback=self.SavePreferences, sizeStyle="small")
-		self.w.doubleVertical.setToolTip("Length of ↕. " + tooltipText + " Use the arrow keys to step.")
+		self.w.doubleVertical.setToolTip("Length of ↕. " + tooltipText)
 		self.w.doubleVerticalText = vanilla.TextBox("auto", "% ↕", sizeStyle="small")
 		self.w.doubleVerticalText.setToolTip("Length of ↕. " + tooltipText)
 		for field in (self.w.horizontalLength, self.w.diagonalLength, self.w.doubleHorizontal, self.w.doubleVertical):
 			field.getNSTextField().setAlignment_(NSTextAlignmentRight)
 
-		tooltipText = "The ends of the arrow: the bottom end of the body and the outer ends of the thighs of the head. Straight: cut off. Round: arches with the curvature next to it. In the stroked mode the body gets a round line cap instead, and only the head is drawn with the arches."
+		tooltipText = "Bottom end of the body and outer ends of the head thighs: cut off, or round with the curvature next to it."
 		self.w.buttLabel = vanilla.TextBox("auto", "Butts", sizeStyle="small")
 		self.w.buttLabel.setToolTip(tooltipText)
 		self.w.butt = vanilla.PopUpButton("auto", ("Straight", "Round"), callback=self.SavePreferences, sizeStyle="small")
 		self.w.butt.setToolTip(tooltipText)
-		tooltipText = "Curv. is short for curvature. Only with round butts: length of the handles of the arches in percent of their radius (in the stroked mode: only those of the head). 55% is closest to a circle; 0% turns the round end into a bevel."
+		tooltipText = "Round butts only: handle length of the arches in percent of their radius. 55% is closest to a circle, 0% a bevel."
 		self.w.buttCurvature = SteppingEditText("auto", "58", formatter=integerFormatter(0, 100), callback=self.SavePreferences, sizeStyle="small")
-		self.w.buttCurvature.setToolTip(tooltipText + " Use the arrow keys to step.")
+		self.w.buttCurvature.setToolTip(tooltipText)
 		self.w.buttCurvature.getNSTextField().setAlignment_(NSTextAlignmentRight)
 		self.w.buttCurvatureText = vanilla.TextBox("auto", "% curv.", sizeStyle="small")
 		self.w.buttCurvatureText.setToolTip(tooltipText)
 		self.w.keepHeadStraight = vanilla.CheckBox("auto", "Keep head butts straight", value=False, callback=self.SavePreferences, sizeStyle="small")
-		self.w.keepHeadStraight.setToolTip("Only with round butts: the ends of the head thighs stay cut off, and only the bottom end of the body is round, with the curv. (curvature) next to it.")
+		self.w.keepHeadStraight.setToolTip("Round butts only: the head thighs stay cut off, and only the bottom end of the body is round.")
 
-		tooltipText = "Distance between the arrow and the edge of the glyph, on each side, in units. The right sidebearing is kept as =|, the left one."
+		tooltipText = "Distance between arrow and glyph edge in units. The right sidebearing is =|, the left one."
 		self.w.sidebearingLabel = vanilla.TextBox("auto", "Sidebearings", sizeStyle="small")
 		self.w.sidebearingLabel.setToolTip(tooltipText)
 		self.w.sidebearing = SteppingEditText("auto", "70", formatter=integerFormatter(0, 999), callback=self.SavePreferences, sizeStyle="small")
-		self.w.sidebearing.setToolTip(tooltipText + " Use the arrow keys to step.")
+		self.w.sidebearing.setToolTip(tooltipText)
 		self.w.sidebearing.getNSTextField().setAlignment_(NSTextAlignmentRight)
 		self.w.sidebearingText = vanilla.TextBox("auto", "units, RSB =|", sizeStyle="small")
 
-		tooltipText = "Where the #rotation anchor sits along the body of the north-facing arrow: 0% is the bottom end, 100% the tip. All other arrows are this arrow rotated around the anchor."
+		tooltipText = "Position of the #rotation anchor along the body: 0% is the bottom end, 100% the tip. Other arrows rotate around it."
 		self.w.rotationLabel = vanilla.TextBox("auto", "Rotation", sizeStyle="small")
 		self.w.rotationLabel.setToolTip(tooltipText)
 		self.w.rotation = vanilla.Slider("auto", minValue=0, maxValue=100, value=50, callback=self.SavePreferences, sizeStyle="small")
@@ -551,7 +552,7 @@ class BuildArrows(mekkaObject):
 		self.w.rotationValue = vanilla.TextBox("auto", "50%", sizeStyle="small")
 		self.w.rotationValue.setToolTip(tooltipText)
 
-		tooltipText = "The height of the #rotation anchor: the north-facing arrow is moved up or down until the anchor sits here. From the baseline to the ascender. The slider snaps to useful heights of the master, and the text below tells which one."
+		tooltipText = "Height of the #rotation anchor, from baseline to ascender. The slider snaps to useful heights of the master."
 		self.w.heightLabel = vanilla.TextBox("auto", "Height", sizeStyle="small")
 		self.w.heightLabel.setToolTip(tooltipText)
 		self.w.height = vanilla.Slider("auto", minValue=0, maxValue=1000, value=500, callback=self.heightChanged, sizeStyle="small")
@@ -562,9 +563,9 @@ class BuildArrows(mekkaObject):
 		self.w.heightText.setToolTip("Names the height the slider is snapped to. Stops: " + ", ".join(heightStopNames) + ".")
 
 		self.w.backup = vanilla.CheckBox("auto", "Backup in background", value=True, callback=self.SavePreferences, sizeStyle="small")
-		self.w.backup.setToolTip("Before a layer is overwritten for the first time in this session, copies its outlines into the background. Does nothing if the background already holds something.")
+		self.w.backup.setToolTip("Copies outlines into the background before a layer is first overwritten, unless the background is not empty.")
 
-		tooltipText = "Which fonts and masters are drawn. All measurements are the same in all masters; only the height of the anchor follows the metrics of each master."
+		tooltipText = "Which fonts and masters are drawn. Measurements are the same everywhere; only the anchor height follows each master."
 		self.w.scopeLabel = vanilla.TextBox("auto", "Scope", sizeStyle="small")
 		self.w.scopeLabel.setToolTip(tooltipText)
 		self.w.scope = vanilla.PopUpButton("auto", scopeChoices, callback=self.SavePreferences, sizeStyle="small")
@@ -573,11 +574,17 @@ class BuildArrows(mekkaObject):
 		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
 		self.w.status.setToolTip("Reports what the script is doing, and what it did.")
 
+		self.w.cancelButton = vanilla.Button("auto", "Cancel", callback=self.cancel)
+		self.w.cancelButton.setToolTip("Restores all glyphs to their state at script start, deletes the ones it created, and closes the window.")
+		self.w.redrawButton = vanilla.Button("auto", "Redraw", callback=self.redrawButtonCallback)
+		self.w.redrawButton.setToolTip("Redraws the arrows with the current values, and reports in the Macro Window.")
 		self.w.tabButton = vanilla.Button("auto", "Open Tab", callback=self.openTab)
 		self.w.tabButton.setToolTip("Opens a new Edit tab with the arrows.")
-		self.w.drawButton = vanilla.Button("auto", "Draw", callback=self.drawButtonCallback)
-		self.w.drawButton.setToolTip("Draws the arrows with the current values, and reports in the Macro Window.")
-		self.w.setDefaultButton(self.w.drawButton)
+		self.w.setDefaultButton(self.w.tabButton)
+		for buttonName in ("cancelButton", "redrawButton", "tabButton"):
+			nsButton = getattr(self.w, buttonName).getNSButton()
+			nsButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			nsButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# secondary info text takes a semantic color:
 		for hint in (self.w.sidebearingText, self.w.heightText, self.w.rotationValue, self.w.heightValue):
@@ -635,13 +642,14 @@ class BuildArrows(mekkaObject):
 			"H:|-inset-[scopeLabel]-gap-[scope]-inset-|",
 			"H:|-inset-[backup]-(>=inset)-|",
 			"H:|-inset-[status]-inset-|",
-			"H:|-inset-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
+			"H:|-inset-[cancelButton(>=70)]-(>=inset)-[redrawButton(>=70)]-gap-[tabButton(>=70)]-inset-|",
 			(
 				"V:|-inset-[descriptionText(42)]-row-[drawMode(radioHeight)]-row-[drawModeLine(1)]-row-[includeDiagonals]-checkRow-[includeDoubles]-checkRow-[buildComposites]"
 				"-section-[headThickness]-row-[endAngle]-row-[bodyThickness]-row-[bodyFull]-row-[butt]-row-[horizontalLength]-row-[doubleHorizontal]-section-[sidebearing]-row-[rotation]-row-[height]-tight-[heightText]"
-				"-section-[scope]-row-[backup]-section-[status]-inset-[drawButton]-inset-|"
+				"-section-[scope]-row-[backup]-section-[status]-inset-[tabButton]-inset-|"
 			),
-			"V:[tabButton]-inset-|",
+			"V:[cancelButton]-inset-|",
+			{"view1": self.w.redrawButton, "attribute1": "centerY", "view2": self.w.tabButton, "attribute2": "centerY"},
 			aligned("heightText", "height", "leading"),
 		]
 		# everything in a measurement row sits on the vertical center of its first field:
@@ -768,7 +776,7 @@ class BuildArrows(mekkaObject):
 		self.w.status.set(text)
 		self.w.status.getNSTextField().display()
 
-	def drawButtonCallback(self, sender):
+	def redrawButtonCallback(self, sender):
 		super().SavePreferences(sender)  # take the current UI state, but do not preview twice
 		self.setPref("heightStop", self.stopIndex)
 		self.draw(report=True)
@@ -780,6 +788,12 @@ class BuildArrows(mekkaObject):
 		if self.prefBool("includeDoubles"):
 			characters += [character for character, degrees in doubleArrows]
 		return characters
+
+	def cancel(self, sender):
+		"""Recreates the state from before the script started, and closes the window."""
+		self.w.close()  # first, so that no live preview draws again
+		layers, deleted = self.statusQuo.restore()
+		Glyphs.showNotification("Build Arrows", f"Cancelled: restored {layers} layers, deleted {deleted} new glyphs.")
 
 	def openTab(self, sender):
 		font = Glyphs.font
@@ -838,12 +852,10 @@ class BuildArrows(mekkaObject):
 		layer.background.decomposeComponents()
 
 	def glyphNamed(self, font, glyphName, report):
-		glyph = font.glyphs[glyphName]
-		if glyph is None:
-			font.glyphs.append(newGlyphWithName(glyphName))
-			glyph = font.glyphs[glyphName]
-			if report:
-				print(f"\t🔠 Created {glyphName}")
+		existed = font.glyphs[glyphName] is not None
+		glyph = self.statusQuo.glyphNamed(font, glyphName)
+		if not existed and report:
+			print(f"\t🔠 Created {glyphName}")
 		return glyph
 
 	def heightInMaster(self, font, master, settings):
@@ -975,6 +987,7 @@ class BuildArrows(mekkaObject):
 				heightY = self.heightInMaster(font, master, settings)
 				if headGlyph is not None:
 					self.setStatus(f"🔠 {headGlyph.name}")
+					self.statusQuo.layer(font, headGlyph, headGlyph.layers[master.id])
 					self.drawHeadGlyph(headGlyph, headGlyph.layers[master.id], geometry, settings)
 					count += 1
 				for character, degrees in settings["arrows"]:
@@ -985,6 +998,7 @@ class BuildArrows(mekkaObject):
 					glyph.rightMetricsKey = "=|"
 					glyph.widthMetricsKey = None
 					layer = glyph.layers[master.id]
+					self.statusQuo.layer(font, glyph, layer)
 					double = (character, degrees) in doubleArrows
 					northCharacter = doubleArrows[0][0] if double else cardinalArrows[0][0]
 					if settings["composites"] and character != northCharacter:

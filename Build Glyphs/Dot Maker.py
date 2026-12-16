@@ -5,7 +5,7 @@ Draws the Arabic dot marks (one, two and three dots, above, below and centered) 
 
 import math
 import vanilla
-from mekkablue import mekkaObject, newGlyphWithName, newAnchorWithName, SteppingEditText, integerFormatter, decimalFormatter, fontFileName, makeWindowResizable
+from mekkablue import mekkaObject, StatusQuo, newAnchorWithName, SteppingEditText, integerFormatter, decimalFormatter, fontFileName, makeWindowResizable
 from mekkablue.geometry import italicize
 from GlyphsApp import Glyphs, GSPath, GSNode, GSLINE, GSCURVE, GSOFFCURVE, GSMetricsTypexHeight, Message
 from AppKit import (
@@ -306,6 +306,7 @@ class DotMaker(mekkaObject):
 			autosaveName=self.domain("mainwindow"),  # stores last window position and width
 		)
 		self.backedUp = set()  # layers whose previous outlines we already looked at in this session
+		self.statusQuo = StatusQuo()  # what the glyphs looked like before this script touched them, for Cancel
 		self.templates = {}  # custom dots by layer ID of dotabove-ar
 		self.fingerprints = {}  # what dotabove-ar looked like by layer ID when this script last drew it
 		self.references = {}  # size of the custom dot that the Size field belongs to, by font (ID of its first master)
@@ -323,68 +324,68 @@ class DotMaker(mekkaObject):
 		self.w.shape = vanilla.PopUpButton("auto", ("Circle", "Square", "Diamond", "Custom"), callback=self.SavePreferences, sizeStyle="small")
 		self.w.shape.setToolTip(tooltipText)
 		self.w.customButton = vanilla.Button("auto", "Open dotabove", callback=self.openDotabove, sizeStyle="small")
-		self.w.customButton.setToolTip("Custom shape: opens dotabove-ar in a tab, so you can draw your own dot. Its outlines become the dot for all 12 glyphs, and the Size field takes its size (the larger of width and height). Resizing then scales your dot. The glyphs update when you come back to this window.")
+		self.w.customButton.setToolTip("Opens dotabove-ar in a tab to draw your own dot. Its outlines become the dot of all 12 glyphs; they update when you return here.")
 
-		tooltipText = "Distance from the baseline (marks below) or from the x-height (marks above) to the nearest edge of the dots, in units. The _bottom anchor sits on the baseline, the _top anchor on the x-height. The top and bottom anchors for stacking another mark sit the same distance beyond the dots, on the italic angle through _top or _bottom. Centered marks sit in the middle of the x-height and get a _center anchor."
+		tooltipText = "Distance in units from the baseline (marks below) or x-height (marks above) to the nearest dot edge. Anchors for stacking sit as far beyond the dots."
 		self.w.distanceLabel = vanilla.TextBox("auto", "Distance", sizeStyle="small")
 		self.w.distanceLabel.setToolTip(tooltipText)
 		self.w.distance = SteppingEditText("auto", "40", formatter=integerFormatter(0, 999), callback=self.SavePreferences, sizeStyle="small")
 		self.w.distance.setToolTip(tooltipText)
 		self.w.distanceText = vanilla.TextBox("auto", "units from baseline or x-height", sizeStyle="small")
 
-		tooltipText = "Width and height of the bounding box of a single dot, in units. Use the arrow keys to step. With a custom shape, the larger of its width and height; the field takes the size of your dot when you edit it, and changing it scales your dot."
+		tooltipText = "Width and height of the bounding box of a single dot, in units. With a custom shape: its larger side; changing it scales your dot."
 		self.w.sizeLabel = vanilla.TextBox("auto", "Size", sizeStyle="small")
 		self.w.sizeLabel.setToolTip(tooltipText)
 		self.w.size = SteppingEditText("auto", "100", formatter=integerFormatter(1, 999), callback=self.SavePreferences, sizeStyle="small")
 		self.w.size.setToolTip(tooltipText)
 
-		tooltipText = "Size compensation: size of the dots in the marks with two or three dots, in percent of the size at the left. The corner radius shrinks along; the gaps stay as they are."
+		tooltipText = "Size of the dots in marks with two or three dots, in percent of Size. Corner radii shrink along, the gaps stay."
 		self.w.compensationLabel = vanilla.TextBox("auto", "Compensation", sizeStyle="small")
 		self.w.compensationLabel.setToolTip(tooltipText)
 		self.w.compensation = SteppingEditText("auto", "90", formatter=integerFormatter(10, 200), callback=self.SavePreferences, sizeStyle="small")
 		self.w.compensation.setToolTip(tooltipText)
 		self.w.compensationText = vanilla.TextBox("auto", "%", sizeStyle="small")
 
-		tooltipText = "Rotation of every single dot, in degrees clockwise, around the center of its bounding box. Negative values rotate counterclockwise. The gaps are measured between the bounding boxes of the rotated dots."
+		tooltipText = "Rotation of each dot around the center of its bounding box, in degrees clockwise. Gaps are measured between the rotated boxes."
 		self.w.rotationLabel = vanilla.TextBox("auto", "Rotation", sizeStyle="small")
 		self.w.rotationLabel.setToolTip(tooltipText)
 		self.w.rotation = SteppingEditText("auto", "0", formatter=decimalFormatter(-360, 360), callback=self.SavePreferences, sizeStyle="small")
 		self.w.rotation.setToolTip(tooltipText)
 		self.w.rotationText = vanilla.TextBox("auto", "° clockwise, around the center of each dot", sizeStyle="small")
 
-		tooltipText = "Space between the dots, from edge to edge, in units (negative values overlap the dots): vertical between two stacked dots and between the rows of three dots, horizontal between two dots next to each other."
+		tooltipText = "Space between dots, edge to edge, in units; negative values overlap them. Vertical: between rows. Horizontal: side by side."
 		self.w.gapsLabel = vanilla.TextBox("auto", "Gaps", sizeStyle="small")
 		self.w.gapsLabel.setToolTip(tooltipText)
 		self.w.verticalGap = SteppingEditText("auto", "20", formatter=integerFormatter(-999, 999), callback=self.SavePreferences, sizeStyle="small")
-		self.w.verticalGap.setToolTip("Vertical space between the dots, edge to edge, in units: between two stacked dots and between the rows of three dots.")
+		self.w.verticalGap.setToolTip("Vertical space between stacked dots and between the rows of three dots, edge to edge.")
 		self.w.verticalGapText = vanilla.TextBox("auto", "vertical", sizeStyle="small")
 		self.w.horizontalGap = SteppingEditText("auto", "30", formatter=integerFormatter(-999, 999), callback=self.SavePreferences, sizeStyle="small")
 		self.w.horizontalGap.setToolTip("Horizontal space between the dots, edge to edge, in units: between two dots next to each other.")
 		self.w.horizontalGapText = vanilla.TextBox("auto", "horizontal", sizeStyle="small")
 
-		tooltipText = "Horizontal offset of the top row against the bottom row, in units. Negative moves the top row to the left, e.g. -5 moves it 5 units left of where it would be centered."
+		tooltipText = "Horizontal offset of the top row against the bottom row, in units. Negative moves it left."
 		self.w.offsetLabel = vanilla.TextBox("auto", "Offset", sizeStyle="small")
 		self.w.offsetLabel.setToolTip(tooltipText)
 		self.w.twoDotsOffset = SteppingEditText("auto", "0", formatter=integerFormatter(-999, 999), callback=self.SavePreferences, sizeStyle="small")
-		self.w.twoDotsOffset.setToolTip("Two dots stacked vertically: moves the top dot horizontally against the bottom dot, in units. Negative moves it to the left.")
+		self.w.twoDotsOffset.setToolTip("Two stacked dots: moves the top dot horizontally against the bottom one. Negative moves it left.")
 		self.w.twoDotsOffsetText = vanilla.TextBox("auto", "two dots", sizeStyle="small")
 		self.w.threeDotsOffset = SteppingEditText("auto", "0", formatter=integerFormatter(-999, 999), callback=self.SavePreferences, sizeStyle="small")
-		self.w.threeDotsOffset.setToolTip("Three dots: moves the top row (the single dot, or the two dots) horizontally against the bottom row, in units. Negative moves it to the left.")
+		self.w.threeDotsOffset.setToolTip("Three dots: moves the top row horizontally against the bottom row. Negative moves it left.")
 		self.w.threeDotsOffsetText = vanilla.TextBox("auto", "three dots", sizeStyle="small")
 
 		# Fine tune shows only what applies to the shape. The fields take turns on three places, from left to right:
 		# circle: curvature | square: radius, corner curvature | diamond: radius, corner curvature, slant | custom: n/a
-		tooltipText = "Fine tune: settings that apply to the selected shape. Circle: curvature. Square: corner radius and curvature. Diamond: also slant. Custom: none."
+		tooltipText = "Settings for the selected shape: curvature (circle), corner radius and curvature (square), plus slant (diamond)."
 		self.w.fineTuneLabel = vanilla.TextBox("auto", "Fine tune", sizeStyle="small")
 		self.w.fineTuneLabel.setToolTip(tooltipText)
 		self.w.curvature = SteppingEditText("auto", "58", formatter=decimalFormatter(1, 100), callback=self.SavePreferences, sizeStyle="small")
-		self.w.curvature.setToolTip("Circle: length of the handles in percent of the radius. 55 is a round circle; more makes it squarer, less more pointed.")
+		self.w.curvature.setToolTip("Circle: handle length in percent of the radius. 55 is round; more is squarer, less more pointed.")
 		self.w.radius = SteppingEditText("auto", "0", formatter=integerFormatter(0, 500), callback=self.SavePreferences, sizeStyle="small")
-		self.w.radius.setToolTip("Square and diamond: radius of the rounded corners, in units. 0 keeps the corners sharp. Where the sides are too short for the radius, it shrinks.")
+		self.w.radius.setToolTip("Square and diamond: corner radius in units. 0 is sharp; it shrinks where sides are too short.")
 		self.w.cornerCurvature = SteppingEditText("auto", "58", formatter=decimalFormatter(1, 100), callback=self.SavePreferences, sizeStyle="small")
-		self.w.cornerCurvature.setToolTip("Square and diamond: curvature of the rounded corners, in percent. The handles are this part of the way from the ends of the curve to the corner. 55 is a circular arc in a right angle; 100 is the sharpest, 1 the roundest.")
+		self.w.cornerCurvature.setToolTip("Square and diamond: curvature of rounded corners in percent. 55 is a circular arc, 100 the sharpest, 1 the roundest.")
 		self.w.slant = SteppingEditText("auto", "0", formatter=decimalFormatter(-45, 45), callback=self.SavePreferences, sizeStyle="small")
-		self.w.slant.setToolTip("Diamond: shears the diamond horizontally by this angle, from -45° to 45°. Positive leans to the right. The bounding box keeps its size.")
+		self.w.slant.setToolTip("Diamond: shear angle, -45° to 45°. Positive leans right. The bounding box keeps its size.")
 		self.w.firstFineText = vanilla.TextBox("auto", "", sizeStyle="small")
 		self.w.secondFineText = vanilla.TextBox("auto", "", sizeStyle="small")
 		self.w.thirdFineText = vanilla.TextBox("auto", "", sizeStyle="small")
@@ -397,12 +398,16 @@ class DotMaker(mekkaObject):
 		self.w.scope = vanilla.PopUpButton("auto", scopeChoices, callback=self.SavePreferences, sizeStyle="small")
 		self.w.scope.setToolTip(tooltipText)
 		self.w.backup = vanilla.CheckBox("auto", "Backup in background", value=True, callback=self.SavePreferences, sizeStyle="small")
-		self.w.backup.setToolTip("Before the first redraw in this session, copies existing outlines of the dot glyphs into the background, unless the background holds something already.")
+		self.w.backup.setToolTip("Copies outlines into the background before the first redraw, unless the background is not empty.")
 
 		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
 		self.w.status.setToolTip("Reports what the script is doing, and how it ended.")
+		self.w.cancelButton = vanilla.Button("auto", "Cancel", callback=self.cancel)
+		self.w.cancelButton.setToolTip("Restores all dot glyphs to their state at script start, deletes the ones it created, and closes the window.")
+		self.w.cancelButton.getNSButton().setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+		self.w.cancelButton.getNSButton().setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 		self.w.redrawButton = vanilla.Button("auto", "Redraw", callback=self.redraw)
-		self.w.redrawButton.setToolTip("Forces a redraw of all dot glyphs with the current values. With a custom shape, it takes your changes of dotabove-ar first.")
+		self.w.redrawButton.setToolTip("Redraws all dot glyphs with the current values. With a custom shape, takes your edits of dotabove-ar first.")
 		self.w.tabButton = vanilla.Button("auto", "Open Tab", callback=self.openTab)
 		self.w.tabButton.setToolTip("Opens a new Edit tab with the dot glyphs.")
 		self.w.setDefaultButton(self.w.tabButton)
@@ -460,10 +465,11 @@ class DotMaker(mekkaObject):
 			"H:|-inset-[fineTuneLabel]-gap-[radius(fineWidth)]-tight-[firstFineText]-pair-[cornerCurvature(fineWidth)]-tight-[secondFineText]-pair-[slant(fineWidth)]-tight-[thirdFineText]-(>=inset)-|",
 			"H:|-inset-[scopeLabel]-gap-[scope]-inset-|",
 			"H:[backup]-(>=inset)-|",
-			"H:|-inset-[status]-gap-[redrawButton(>=70)]-gap-[tabButton(>=70)]-inset-|",
+			"H:|-inset-[status]-inset-|",
+			"H:|-inset-[cancelButton(>=70)]-(>=inset)-[redrawButton(>=70)]-gap-[tabButton(>=70)]-inset-|",
 			(
 				"V:|-inset-[descriptionText(42)]-section-[shape]-row-[distance]-row-[size]-row-[rotation]-row-[verticalGap]-row-[twoDotsOffset]-row-[radius]"
-				"-section-[scope]-checkRow-[backup]-section-[tabButton]-inset-|"
+				"-section-[scope]-checkRow-[backup]-section-[status]-inset-[tabButton]-inset-|"
 			),
 			# the circle's curvature takes the place of the radius, and n/a the place of both:
 			aligned("curvature", "radius", "leading"),
@@ -471,9 +477,9 @@ class DotMaker(mekkaObject):
 			aligned("notApplicableText", "radius", "leading"),
 			# the backup checkbox under the Scope popup:
 			aligned("backup", "scope", "leading"),
-			# the status line sits on the vertical center of the button:
-			aligned("status", "tabButton", "centerY"),
+			# the buttons of the row sit on one line:
 			aligned("redrawButton", "tabButton", "centerY"),
+			aligned("cancelButton", "tabButton", "centerY"),
 		]
 		rules += [aligned(labelName, widestLabel, "width") for labelName in labelNames if labelName != widestLabel]
 		# everything in a row sits on the vertical center of its field:
@@ -556,6 +562,12 @@ class DotMaker(mekkaObject):
 		"""Sets the status line and redraws it right away, so it shows while the script is busy."""
 		self.w.status.set(text)
 		self.w.status.getNSTextField().display()
+
+	def cancel(self, sender):
+		"""Recreates the state from before the script started, and closes the window."""
+		self.w.close()  # first, so that no live preview draws again
+		layers, deleted = self.statusQuo.restore()
+		Glyphs.showNotification("Dot Maker", f"Cancelled: restored {layers} layers, deleted {deleted} new glyphs.")
 
 	def redraw(self, sender):
 		self.draw()
@@ -688,11 +700,7 @@ class DotMaker(mekkaObject):
 
 		glyphs = {}
 		for glyphName, arrangement, position in dotGlyphs:
-			glyph = font.glyphs[glyphName]
-			if glyph is None:
-				font.glyphs.append(newGlyphWithName(glyphName))
-				glyph = font.glyphs[glyphName]
-			glyphs[glyphName] = glyph
+			glyphs[glyphName] = self.statusQuo.glyphNamed(font, glyphName)
 
 		count = 0
 		font.disableUpdateInterface()
@@ -702,6 +710,7 @@ class DotMaker(mekkaObject):
 					self.setStatus(f"🔠 {glyphName}")
 					glyph = glyphs[glyphName]
 					layer = glyph.layers[master.id]
+					self.statusQuo.layer(font, glyph, layer)
 					if settings["backup"]:
 						self.backUp(glyph, layer)
 					# LSB 50, RSB equals LSB, so the sidebearings follow the dots when they change:
