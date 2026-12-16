@@ -3,25 +3,42 @@ __doc__ = """
 Remove anchors from glyphs: by anchor name, from suffixed glyphs, or strip non-standard anchors. Consolidates 'Remove Anchors', 'Remove Anchors in Suffixed Glyphs', and 'Remove Non-Standard Anchors from Selected Glyphs'.
 """
 
+import re
+
 import vanilla
 from AppKit import NSColor, NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical, NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSLayoutPriorityWindowSizeStayPut, NSTextAlignmentRight
 from GlyphsApp import Glyphs, Message
 from mekkablue import mekkaObject, UpdateButton, match, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 
 allAnchors = "All Anchors"
-literalAnchorName = "*origin"  # the only pattern with an asterisk that is not a wildcard
+literalAnchorNames = ("*origin",)  # anchor names that contain an asterisk and are never patterns
+categoryChoices = ("Any glyph", "Letters", "Marks", "Anything except letters and marks")
 
 
 def hasWildcard(pattern):
-	"""True if the pattern contains * or ?, except for the anchor name *origin, which is taken literally."""
-	return pattern != literalAnchorName and ("*" in pattern or "?" in pattern)
+	"""True if the pattern is a wildcard pattern: it has an unescaped * or ?, and is not a literal anchor name."""
+	return pattern not in literalAnchorNames and re.search(r"(?<!\\)[*?]", pattern) is not None
 
 
 def matchesAnchor(anchorName, pattern):
-	"""Wildcard match of an anchor name; *origin is compared literally."""
-	if pattern == literalAnchorName:
+	"""
+	Wildcard match of an anchor name: * is any string, ? is one character.
+	A backslash makes the next character literal (\\* or \\?), and the names in literalAnchorNames are compared literally.
+	"""
+	if pattern in literalAnchorNames:
 		return anchorName == pattern
-	return match(anchorName, pattern)
+	expression = ""
+	characters = iter(pattern)
+	for character in characters:
+		if character == "\\":
+			expression += re.escape(next(characters, "\\"))
+		elif character == "*":
+			expression += ".*"
+		elif character == "?":
+			expression += "."
+		else:
+			expression += re.escape(character)
+	return re.fullmatch(expression, anchorName) is not None
 
 
 class AnchorRemover(mekkaObject):
@@ -34,10 +51,11 @@ class AnchorRemover(mekkaObject):
 		"keepCarets": 1,
 		"keepNoDefaults": 0,
 		"scope": 1,
+		"category": 0,
 	}
 
 	def __init__(self):
-		windowWidth = 520
+		windowWidth = 560
 		windowHeight = 1  # Auto Layout grows the window to the height the content needs
 		self.w = vanilla.FloatingWindow(
 			(windowWidth, windowHeight),
@@ -48,7 +66,7 @@ class AnchorRemover(mekkaObject):
 		inset = 15
 
 		# --- Row 1: Remove anchor by name ---
-		anchorTooltip = "Anchor name, wildcard pattern (e.g. top*, *viet; *origin is literal), or 'All Anchors'. Click the refresh button to populate the dropdown from the current font."
+		anchorTooltip = "Anchor name, wildcard pattern (e.g. top*, *viet; *origin is literal; escape a literal * as \\*), or 'All Anchors'. Click the refresh button to populate the dropdown from the current font."
 		self.w.anchorText = vanilla.TextBox("auto", "Remove anchor:", selectable=True)
 		self.w.anchorText.setToolTip(anchorTooltip)
 		self.w.anchorName = vanilla.ComboBox("auto", [], callback=self.SavePreferences)
@@ -59,8 +77,8 @@ class AnchorRemover(mekkaObject):
 		self.w.removeAnchorButton.setToolTip("Remove the selected anchor from glyphs. Scope is determined by the Scope popup below.")
 
 		# --- Row 2: Remove from suffixed glyphs ---
-		suffixTooltip = "Comma-separated suffixes. All anchors are removed from every glyph whose name ends in one of these suffixes. Applies font-wide across all layers, ignoring the Scope popup below."
-		self.w.suffixText = vanilla.TextBox("auto", "By glyph suffix:", selectable=True)
+		suffixTooltip = "Comma-separated suffixes. Removes ALL anchors from every glyph whose name ends in one of these suffixes, font-wide on all layers. Ignores Scope and Category below."
+		self.w.suffixText = vanilla.TextBox("auto", "All anchors in glyphs with suffix:", selectable=True)
 		self.w.suffixText.setToolTip(suffixTooltip)
 		self.w.suffixList = vanilla.EditText("auto", ".sups, .sinf, superior, inferior", callback=self.SavePreferences)
 		self.w.suffixList.setToolTip(suffixTooltip)
@@ -68,7 +86,7 @@ class AnchorRemover(mekkaObject):
 		self.w.removeSuffixButton.setToolTip("Remove all anchors from every glyph whose name ends in one of the listed suffixes. Always operates font-wide on all layers.")
 
 		# --- Row 3: Remove non-standard anchors ---
-		exceptTooltip = "Comma-separated anchor names or wildcard patterns to keep even if non-standard (e.g. top_*, caret*). Wildcards: * matches any string, ? one character; *origin is taken literally."
+		exceptTooltip = "Comma-separated anchor names or wildcard patterns to keep even if non-standard (e.g. top_*, caret*). Wildcards: * matches any string, ? one character; *origin is literal, and \\* or \\? matches a real asterisk or question mark."
 		self.w.nonStandardText = vanilla.TextBox("auto", "Non-standard, keep:", selectable=True)
 		self.w.nonStandardText.setToolTip(exceptTooltip)
 		self.w.exceptAnchors = vanilla.EditText("auto", "", callback=self.SavePreferences)
@@ -96,11 +114,17 @@ class AnchorRemover(mekkaObject):
 		self.w.separator = vanilla.HorizontalLine("auto")
 
 		# Scope popup (entries that go beyond the selected glyphs or the current master carry a warning)
-		scopeTooltip = "Which glyphs and masters the Remove buttons work on: current or all masters of the selected glyphs, of all glyphs in the frontmost font, or all masters of all glyphs in all open fonts. 'By glyph suffix' always works font-wide on all layers, but follows the font choice."
+		scopeTooltip = "Which glyphs and masters the Remove buttons work on (see also Category): current or all masters of the selected glyphs, of all glyphs in the frontmost font, or all masters of all glyphs in all open fonts. 'By glyph suffix' always works font-wide on all layers, but follows the font choice."
 		self.w.scopeText = vanilla.TextBox("auto", "Scope", selectable=True)
 		self.w.scopeText.setToolTip(scopeTooltip)
 		self.w.scope = vanilla.PopUpButton("auto", scopeChoices(withMasters=True, warn=(1, 2, 3, 4)), callback=self.SavePreferences)
 		self.w.scope.setToolTip(scopeTooltip)
+
+		categoryTooltip = "Further restricts the Scope to glyphs of this category. Not used by the suffix row, which works on all glyphs with the suffixes."
+		self.w.categoryText = vanilla.TextBox("auto", "Category", selectable=True)
+		self.w.categoryText.setToolTip(categoryTooltip)
+		self.w.category = vanilla.PopUpButton("auto", categoryChoices, callback=self.SavePreferences)
+		self.w.category.setToolTip(categoryTooltip)
 
 		self.w.status = vanilla.TextBox("auto", "🤖 Ready. 💬 See tooltips for help.", sizeStyle="small")
 		self.w.status.getNSTextField().setTextColor_(NSColor.tertiaryLabelColor())
@@ -111,8 +135,8 @@ class AnchorRemover(mekkaObject):
 			view.setContentHuggingPriority_forOrientation_(NSLayoutPriorityWindowSizeStayPut, NSLayoutConstraintOrientationVertical)
 
 		# labels in front of fields: right-aligned, all as wide as the widest one
-		labelNames = ("anchorText", "suffixText", "nonStandardText", "scopeText")
-		widestLabel = "nonStandardText"
+		labelNames = ("anchorText", "suffixText", "nonStandardText", "scopeText", "categoryText")
+		widestLabel = "suffixText"
 		for labelName in labelNames:
 			nsLabel = getattr(self.w, labelName).getNSTextField()
 			nsLabel.setAlignment_(NSTextAlignmentRight)
@@ -143,6 +167,7 @@ class AnchorRemover(mekkaObject):
 				("removeSuffixButton", "suffixList"),
 				("nonStandardText", "exceptAnchors"),
 				("scopeText", "scope"),
+					("categoryText", "category"),
 				("removeNonStandardButton", "exceptAnchors"),
 				("traversingText", "removeTraversingButton"),
 			)
@@ -170,8 +195,9 @@ class AnchorRemover(mekkaObject):
 				"H:|-inset-[traversingText]-(>=gap)-[removeTraversingButton]-inset-|",
 				"H:|-inset-[separator]-inset-|",
 				"H:|-inset-[scopeText]-gap-[scope]-inset-|",
+					"H:|-inset-[categoryText]-gap-[category]-inset-|",
 				"H:|-inset-[status]-inset-|",
-				"V:|-gap-[anchorName]-section-[suffixList]-section-[exceptAnchors]-row-[keepExtensions]-checkRow-[keepExitAndEntry]-checkRow-[keepCarets]-checkRow-[keepNoDefaults]-section-[removeTraversingButton]-section-[separator(1)]-row-[scope]-inset-[status]-inset-|",
+				"V:|-gap-[anchorName]-section-[suffixList]-section-[exceptAnchors]-row-[keepExtensions]-checkRow-[keepExitAndEntry]-checkRow-[keepCarets]-checkRow-[keepNoDefaults]-section-[removeTraversingButton]-section-[separator(1)]-row-[scope]-row-[category]-inset-[status]-inset-|",
 			] + widthRules + alignRules + centerRules,
 			metrics={"inset": inset, "gap": 8, "row": 6, "checkRow": 5, "section": 12},
 		)
@@ -196,9 +222,17 @@ class AnchorRemover(mekkaObject):
 		return fontsInScope(allFonts)
 
 	def getGlyphs(self, font):
-		"""Returns glyphs of the font to process: all glyphs or current selection."""
+		"""Returns glyphs of the font to process: all glyphs or current selection, restricted by the Category popup."""
 		allFonts, allGlyphs, allMasters = self.scopeFlagsOfPopup()
-		return glyphsInScope(font, allGlyphs)
+		glyphs = glyphsInScope(font, allGlyphs)
+		categoryIndex = self.prefInt("category")
+		if categoryIndex == 1:
+			return [glyph for glyph in glyphs if glyph.category == "Letter"]
+		if categoryIndex == 2:
+			return [glyph for glyph in glyphs if glyph.category == "Mark"]
+		if categoryIndex == 3:
+			return [glyph for glyph in glyphs if glyph.category not in ("Letter", "Mark")]
+		return glyphs
 
 	def layersForGlyph(self, font, glyph):
 		"""Returns layers to process: all masters or current master only."""
