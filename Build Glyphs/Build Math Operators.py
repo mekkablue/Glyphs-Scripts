@@ -888,11 +888,15 @@ class BuildMathOperators(mekkaObject):
 		self.w.editMinusButton.setToolTip("Switches to ‘Derive from minus’ and opens the minus for editing. Change its thickness, then click Draw.")
 		self.w.cancelButton = vanilla.Button("auto", "Cancel", callback=self.cancel)
 		self.w.cancelButton.setToolTip("Restores all glyphs to their state at script start, deletes the ones it created, and closes the window.")
+		self.w.redrawButton = vanilla.Button("auto", "Redraw", callback=self.redrawButtonCallback)
+		self.w.redrawButton.setToolTip("Redraws all operators with the current values, and reports in the Macro Window.")
 		self.w.tabButton = vanilla.Button("auto", "Open Tab", callback=self.openTab)
 		self.w.tabButton.setToolTip("Opens a new Edit tab with the operators.")
-		self.w.drawButton = vanilla.Button("auto", "Draw", callback=self.drawButtonCallback)
-		self.w.drawButton.setToolTip("Draws all operators with the current values, and reports in the Macro Window.")
-		self.w.setDefaultButton(self.w.drawButton)
+		self.w.setDefaultButton(self.w.tabButton)
+		for buttonName in ("cancelButton", "redrawButton", "tabButton"):
+			nsButton = getattr(self.w, buttonName).getNSButton()
+			nsButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			nsButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# secondary info text takes a semantic color:
 		for hint in (self.w.sidebearingText, self.w.strokeText, self.w.miterText):
@@ -945,13 +949,13 @@ class BuildMathOperators(mekkaObject):
 			"H:|-inset-[drawLabel]-gap-[operatorsText]-gap-[includeLessGreater]-gap-[includeAscii]-(>=inset)-|",
 			"H:|-inset-[scopeLabel]-gap-[scope]-inset-|",
 			"H:|-inset-[status]-inset-|",
-			"H:|-inset-[cancelButton(>=70)]-gap-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
+			"H:|-inset-[cancelButton(>=70)]-(>=inset)-[redrawButton(>=70)]-gap-[tabButton(>=70)]-inset-|",
 			(
 				"V:|-inset-[descriptionText(42)]-row-[drawMode(radioHeight)]-section-[includeLessGreater]-row-[widthMode]-row-[centerMode]-section-[sidebearing]-row-[stroke]-row-[dotDistance]-row-[multiplyAngle]-row-[dotOvershoot]-row-[miter]"
-				"-section-[italic]-row-[wiper]-row-[angleAdjustment]-section-[scope]-section-[overwrite]-checkRow-[backup]-section-[status]-inset-[drawButton]-inset-|"
+				"-section-[italic]-row-[wiper]-row-[angleAdjustment]-section-[scope]-section-[overwrite]-checkRow-[backup]-section-[status]-inset-[tabButton]-inset-|"
 			),
-			"V:[tabButton]-inset-|",
 			"V:[cancelButton]-inset-|",
+			{"view1": self.w.redrawButton, "attribute1": "centerY", "view2": self.w.tabButton, "attribute2": "centerY"},
 			aligned("widthMode", "centerMode", "width"),
 			# the two italic fields are indented like the checkbox
 			aligned("wiper", "italic", "leading"),
@@ -1114,7 +1118,7 @@ class BuildMathOperators(mekkaObject):
 			self.w.stroke.set(str(self.presetStroke(font)))
 			self.draw()
 
-	def drawButtonCallback(self, sender):
+	def redrawButtonCallback(self, sender):
 		self.limitButt()
 		super().SavePreferences(sender)  # take the current UI state, but do not preview twice
 		self.setPref("figureStyle", self.figureSuffix())

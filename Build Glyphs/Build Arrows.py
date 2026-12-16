@@ -576,11 +576,15 @@ class BuildArrows(mekkaObject):
 
 		self.w.cancelButton = vanilla.Button("auto", "Cancel", callback=self.cancel)
 		self.w.cancelButton.setToolTip("Restores all glyphs to their state at script start, deletes the ones it created, and closes the window.")
+		self.w.redrawButton = vanilla.Button("auto", "Redraw", callback=self.redrawButtonCallback)
+		self.w.redrawButton.setToolTip("Redraws the arrows with the current values, and reports in the Macro Window.")
 		self.w.tabButton = vanilla.Button("auto", "Open Tab", callback=self.openTab)
 		self.w.tabButton.setToolTip("Opens a new Edit tab with the arrows.")
-		self.w.drawButton = vanilla.Button("auto", "Draw", callback=self.drawButtonCallback)
-		self.w.drawButton.setToolTip("Draws the arrows with the current values, and reports in the Macro Window.")
-		self.w.setDefaultButton(self.w.drawButton)
+		self.w.setDefaultButton(self.w.tabButton)
+		for buttonName in ("cancelButton", "redrawButton", "tabButton"):
+			nsButton = getattr(self.w, buttonName).getNSButton()
+			nsButton.setContentHuggingPriority_forOrientation_(NSLayoutPriorityDefaultHigh, NSLayoutConstraintOrientationHorizontal)
+			nsButton.setContentCompressionResistancePriority_forOrientation_(NSLayoutPriorityRequired, NSLayoutConstraintOrientationHorizontal)
 
 		# secondary info text takes a semantic color:
 		for hint in (self.w.sidebearingText, self.w.heightText, self.w.rotationValue, self.w.heightValue):
@@ -638,14 +642,14 @@ class BuildArrows(mekkaObject):
 			"H:|-inset-[scopeLabel]-gap-[scope]-inset-|",
 			"H:|-inset-[backup]-(>=inset)-|",
 			"H:|-inset-[status]-inset-|",
-			"H:|-inset-[cancelButton(>=70)]-gap-[tabButton]-(>=inset)-[drawButton(>=70)]-inset-|",
+			"H:|-inset-[cancelButton(>=70)]-(>=inset)-[redrawButton(>=70)]-gap-[tabButton(>=70)]-inset-|",
 			(
 				"V:|-inset-[descriptionText(42)]-row-[drawMode(radioHeight)]-row-[drawModeLine(1)]-row-[includeDiagonals]-checkRow-[includeDoubles]-checkRow-[buildComposites]"
 				"-section-[headThickness]-row-[endAngle]-row-[bodyThickness]-row-[bodyFull]-row-[butt]-row-[horizontalLength]-row-[doubleHorizontal]-section-[sidebearing]-row-[rotation]-row-[height]-tight-[heightText]"
-				"-section-[scope]-row-[backup]-section-[status]-inset-[drawButton]-inset-|"
+				"-section-[scope]-row-[backup]-section-[status]-inset-[tabButton]-inset-|"
 			),
-			"V:[tabButton]-inset-|",
 			"V:[cancelButton]-inset-|",
+			{"view1": self.w.redrawButton, "attribute1": "centerY", "view2": self.w.tabButton, "attribute2": "centerY"},
 			aligned("heightText", "height", "leading"),
 		]
 		# everything in a measurement row sits on the vertical center of its first field:
@@ -772,7 +776,7 @@ class BuildArrows(mekkaObject):
 		self.w.status.set(text)
 		self.w.status.getNSTextField().display()
 
-	def drawButtonCallback(self, sender):
+	def redrawButtonCallback(self, sender):
 		super().SavePreferences(sender)  # take the current UI state, but do not preview twice
 		self.setPref("heightStop", self.stopIndex)
 		self.draw(report=True)
