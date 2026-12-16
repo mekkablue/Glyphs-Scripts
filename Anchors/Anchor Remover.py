@@ -9,6 +9,19 @@ from GlyphsApp import Glyphs, Message
 from mekkablue import mekkaObject, UpdateButton, match, makeWindowResizable, scopeChoices, scopeFlags, fontsInScope, glyphsInScope
 
 allAnchors = "All Anchors"
+literalAnchorName = "*origin"  # the only pattern with an asterisk that is not a wildcard
+
+
+def hasWildcard(pattern):
+	"""True if the pattern contains * or ?, except for the anchor name *origin, which is taken literally."""
+	return pattern != literalAnchorName and ("*" in pattern or "?" in pattern)
+
+
+def matchesAnchor(anchorName, pattern):
+	"""Wildcard match of an anchor name; *origin is compared literally."""
+	if pattern == literalAnchorName:
+		return anchorName == pattern
+	return match(anchorName, pattern)
 
 
 class AnchorRemover(mekkaObject):
@@ -35,7 +48,7 @@ class AnchorRemover(mekkaObject):
 		inset = 15
 
 		# --- Row 1: Remove anchor by name ---
-		anchorTooltip = "Anchor name, wildcard pattern (e.g. top*, *viet), or 'All Anchors'. Click the refresh button to populate the dropdown from the current font."
+		anchorTooltip = "Anchor name, wildcard pattern (e.g. top*, *viet; *origin is literal), or 'All Anchors'. Click the refresh button to populate the dropdown from the current font."
 		self.w.anchorText = vanilla.TextBox("auto", "Remove anchor:", selectable=True)
 		self.w.anchorText.setToolTip(anchorTooltip)
 		self.w.anchorName = vanilla.ComboBox("auto", [], callback=self.SavePreferences)
@@ -55,7 +68,7 @@ class AnchorRemover(mekkaObject):
 		self.w.removeSuffixButton.setToolTip("Remove all anchors from every glyph whose name ends in one of the listed suffixes. Always operates font-wide on all layers.")
 
 		# --- Row 3: Remove non-standard anchors ---
-		exceptTooltip = "Comma-separated anchor names or wildcard patterns to keep even if non-standard (e.g. top_*, caret*). Wildcards: * matches any string, ? matches one character."
+		exceptTooltip = "Comma-separated anchor names or wildcard patterns to keep even if non-standard (e.g. top_*, caret*). Wildcards: * matches any string, ? one character; *origin is taken literally."
 		self.w.nonStandardText = vanilla.TextBox("auto", "Non-standard, keep:", selectable=True)
 		self.w.nonStandardText.setToolTip(exceptTooltip)
 		self.w.exceptAnchors = vanilla.EditText("auto", "", callback=self.SavePreferences)
@@ -267,8 +280,8 @@ class AnchorRemover(mekkaObject):
 			return
 
 		removeAll = anchorName == allAnchors
-		hasWildcard = not removeAll and ("*" in anchorName or "?" in anchorName)
-		what = "all anchors" if removeAll else "anchors matching '%s'" % anchorName if hasWildcard else "anchor '%s'" % anchorName
+		isPattern = not removeAll and hasWildcard(anchorName)
+		what = "all anchors" if removeAll else "anchors matching '%s'" % anchorName if isPattern else "anchor '%s'" % anchorName
 
 		def processFont(font):
 			glyphs = self.getGlyphs(font)
@@ -282,8 +295,8 @@ class AnchorRemover(mekkaObject):
 					if removeAll:
 						deleted += len(layer.anchors)
 						layer.anchors = None
-					elif hasWildcard:
-						toDelete = [a.name for a in layer.anchors if match(a.name, anchorName)]
+					elif isPattern:
+						toDelete = [a.name for a in layer.anchors if matchesAnchor(a.name, anchorName)]
 						for name in toDelete:
 							del layer.anchors[name]
 						deleted += len(toDelete)
@@ -377,7 +390,7 @@ class AnchorRemover(mekkaObject):
 							continue
 						keep = False
 						# User-specified except patterns (wildcards)
-						if any(match(anchorName, pattern) for pattern in exceptPatterns):
+						if any(matchesAnchor(anchorName, pattern) for pattern in exceptPatterns):
 							keep = True
 						# Underscore variants (e.g. top_low when top is standard)
 						if keepExtensions and "_" in anchorName:
