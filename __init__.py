@@ -429,7 +429,11 @@ def macroConsoleSplitView():
 	if controller is None:
 		return None
 	if Glyphs.versionNumber >= 4:
-		return controller.consoleSplitViewController().splitView()
+		# consoleSplitViewController() returns None while the Macro Panel is not set up (Glyphs 4.0)
+		splitViewController = controller.consoleSplitViewController()
+		if splitViewController is None:
+			return None
+		return splitViewController.splitView()
 	else:
 		return controller.consoleSplitView()
 
