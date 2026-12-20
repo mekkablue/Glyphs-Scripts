@@ -97,6 +97,7 @@ All the scripts show a **tooltip** when you hover the mouse pointer over their m
 * **Decrease** and **Increase Line Height:** Increases the Edit View line height by a quarter, or decreases it by a fifth. Useful for setting shortcuts if you need to switch between line heights a lot.
 * **Method Reporter:** GUI for filtering through the method names of Python and PyObjC Classes available from within Glyphs. You can use multiple space-separated search terms (for an AND concatenation) and asterisk as jokers (at the beginning, in the middle and at the end). Double click to put the method name in your clipboard and open help in the Macro window. Useful for coders.
 * **Parameter Reporter:** Like Method Reporter, but for custom parameters. Double click to copy a parameter in the clipboard, ready for pasting in Font Info.
+* **Prepare Report Font:** Opens a lean copy of the frontmost font for bug reports: selected glyphs plus their dependencies, with reduced features and kerning.
 * **Print Window:** Print the frontmost window. Useful for saving a vector PDF of your window content, including the renderings of reporter plug-ins (extensions for the *View* menu).
 * **Reset Plugin Manager Repo:** Deletes the selected Plugin Manager repository. Fixes the dreaded ‘Failed to get HEAD (unborn)’ error in Plugin Manager.
 * **Resetter:** Resets Quicklook preview, keyboard shortcuts, and clearing out app prefs, saved app states, autosaves.
